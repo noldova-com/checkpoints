@@ -3799,8 +3799,8 @@ export declare class CheckpointsNames {
    * import { CheckpointsNames, CheckpointsService } from "@noldova/checkpoints.protocol";
    * import type { IRuntimePartContext } from "@noldova/desktop.runtime";
    *
-   * export function getCheckpoints(context: IRuntimePartContext): CheckpointsService {
-   *   return context.getService(CheckpointsNames.service, CheckpointsService);
+   * export function findCheckpoints(context: IRuntimePartContext): CheckpointsService | null {
+   *   return context.findService(CheckpointsNames.service, t => CheckpointsService.is(t));
    * }
    * ```
    */
@@ -3826,17 +3826,20 @@ export declare class CheckpointsNames {
  * call starts with always runs to its end.
  *
  * It is abstract: the runtime part publishes the module's own instance under {@link CheckpointsNames.service}. A module that lists
- * `checkpoints` among its dependencies gets it with `getService`, which takes the class. One that lists it among its optional
- * dependencies finds it with `findService` and {@link CheckpointsService.is}, which takes the instance by its brand, so it holds
- * when the app has two copies of this protocol, where `instanceof` would refuse it.
+ * `checkpoints` among its dependencies or its optional ones finds it with `findService` and {@link CheckpointsService.is}, which
+ * takes the instance by its brand, so it holds when the app has two copies of this protocol, as it does whenever the module's pin
+ * of the protocol and the other module's differ. `getService` with this class checks with `instanceof`, which refuses an instance
+ * that another copy of the protocol made.
  *
  * @example
  * ```ts
- * import { CaptureRequest, CheckpointsService, FolderReference } from "@noldova/checkpoints.protocol";
+ * import { CaptureRequest, CheckpointsNames, CheckpointsService, FolderReference } from "@noldova/checkpoints.protocol";
  * import type { IRuntimePartContext } from "@noldova/desktop.runtime";
  *
  * export async function captureAsync(context: IRuntimePartContext): Promise<void> {
- *   const checkpoints = context.getService("checkpoints.service", CheckpointsService);
+ *   const checkpoints = context.findService(CheckpointsNames.service, t => CheckpointsService.is(t));
+ *   if (checkpoints === null)
+ *     return;
  *   const result = await checkpoints.captureAsync(new CaptureRequest(new FolderReference("project-1", "/work/project"), "Turn 3"));
  *   console.log(result.outcome.value);
  * }

@@ -29,7 +29,7 @@ export abstract class CheckpointsService {
   public readonly [CheckpointsNames.serviceBrand]: true = true;
 
   public static is(value: unknown): value is CheckpointsService {
-    return typeof value === "object" && !Object.isNull(value) && Reflect.get(value, CheckpointsNames.serviceBrand) === true;
+    return typeof value === "object" && !Object.isNull(value) && CheckpointsNames.serviceBrand in value && value[CheckpointsNames.serviceBrand] === true;
   }
 
   public abstract captureAsync(request: CaptureRequest, signal?: AbortSignal): Promise<CaptureResult>;
