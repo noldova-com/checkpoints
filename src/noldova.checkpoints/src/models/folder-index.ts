@@ -15,24 +15,29 @@ import { IndexEntry } from "./index-entry.ts";
 import type { WalkedEntry } from "./walked-entry.ts";
 
 export class FolderIndex {
-  public static readonly Empty: FolderIndex = new FolderIndex(0n, []);
+  public static readonly Empty: FolderIndex = new FolderIndex(0n, [], null);
 
-  private static readonly FIELDS: readonly string[] = [Resources.formatVersionField, Resources.startField, Resources.entriesField];
+  private static readonly FIELDS: readonly string[] = [Resources.formatVersionField, Resources.startField, Resources.checkpointField, Resources.entriesField];
+  private static readonly VERSION_1_FIELDS: readonly string[] = FolderIndex.FIELDS.filter(t => t !== Resources.checkpointField);
   private readonly byPath: ReadonlyMap<string, IndexEntry>;
 
+  public readonly checkpoint: string | null;
   public readonly entries: readonly IndexEntry[];
   public readonly start: bigint;
 
-  public constructor(start: bigint, entries: readonly IndexEntry[]) {
+  public constructor(start: bigint, entries: readonly IndexEntry[], checkpoint: string | null) {
     this.byPath = new Map(entries.map(t => [t.path, t]));
+    this.checkpoint = checkpoint;
     this.entries = [...entries];
     this.start = start;
   }
 
   public static fromJson(value: unknown): FolderIndex {
-    const reader = StoreFormat.read(value, Resources.folderIndexModel, FolderIndex.FIELDS);
-    StoreFormat.check(reader);
-    return new FolderIndex(BigInt(reader.readString(Resources.startField)), StoreFormat.readArray(reader, Resources.entriesField).map(t => IndexEntry.fromJson(t)));
+    const version = StoreFormat.readVersion(StoreFormat.read(value, Resources.folderIndexModel, FolderIndex.FIELDS),
+      [Resources.formatVersion, Resources.folderIndexFormatVersion]);
+    const reader = StoreFormat.read(value, Resources.folderIndexModel, version === Resources.formatVersion ? FolderIndex.VERSION_1_FIELDS : FolderIndex.FIELDS);
+    return new FolderIndex(BigInt(reader.readString(Resources.startField)), StoreFormat.readArray(reader, Resources.entriesField).map(t => IndexEntry.fromJson(t)),
+      version === Resources.formatVersion ? null : reader.readNullableString(Resources.checkpointField));
   }
 
   public find(path: string): IndexEntry | null {
@@ -46,8 +51,9 @@ export class FolderIndex {
 
   public toJson(): JsonObject {
     return {
-      [Resources.formatVersionField]: Resources.formatVersion,
+      [Resources.formatVersionField]: Resources.folderIndexFormatVersion,
       [Resources.startField]: String(this.start),
+      [Resources.checkpointField]: this.checkpoint,
       [Resources.entriesField]: this.entries.map(t => t.toJson())
     };
   }

@@ -15,6 +15,7 @@ import { describe, it, type TestContext } from "node:test";
 import "@noldova/context.core";
 import {
   CaptureOutcome,
+  ChangeStatus,
   KeepReason,
   KeptPath,
   PreviewOutcome,
@@ -449,6 +450,25 @@ describe("RestoreRunner", { concurrency: true }, () => {
     assert.equal(await readFile(path.join(harness.folder, "a.txt"), "utf8"), "a");
     assert.equal(Buffer.from((await harness.readAsync(RestoreFolder.presentOf(result.recovered), "a.txt", null)).content).toString("utf8"), "written after it was moved aside");
     await RestoreFolder.of(harness).assertCleanAsync();
+  });
+
+  it("keeps what a later capture of paths lists outside them as the restore's own checkpoint had it, not as the recovered one", async t => {
+    const harness = await CheckpointsHarness.startAsync(t);
+    await mkdir(path.join(harness.folder, "logs"));
+    const { checkpoint } = await PreparedRestore.prepareAsync(harness);
+    const service = await harness.createServiceAsync(ServiceSeams.system.withJournals(file => new ScriptedJournal(file, async record => {
+      if (record.type === JournalRecordType.Cleaning)
+        await writeFile(await asideOfAsync(harness, "a.txt"), "written after it was moved aside");
+    })));
+    const result = await harness.restoreAsync(await harness.planAsync(checkpoint), service);
+    const before = result.before ?? assert.fail("The restore took no checkpoint first.");
+
+    const taken = await harness.checkpointAsync("Before discard", ["a.txt"]);
+    const changes = await harness.compareAsync(before, taken);
+
+    assert.equal(result.recovered?.label, "Recovered after restore");
+    assert.deepEqual(changes.changes.map(u => `${u.path}|${u.status.value}`), [`a.txt|${ChangeStatus.Modified.value}`]);
+    assert.equal((await harness.readStoreFileAsync("index"))["checkpoint"], taken.id);
   });
 
   it("moves back a moved-aside folder in which a .git appeared", async t => {

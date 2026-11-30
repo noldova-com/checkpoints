@@ -113,7 +113,7 @@ describe("CheckpointCapture", { concurrency: true }, () => {
     const stats = await lstat(location, { bigint: true });
     const index = await harness.readStoreFileAsync("index");
 
-    assert.equal(index["start"], String(harness.clock.fileTime()));
+    assert.deepEqual([index["start"], index["checkpoint"]], [String(harness.clock.fileTime()), checkpoint.id]);
     assert.deepEqual(index["entries"], [{
       path: "a.txt",
       kind: "File",
