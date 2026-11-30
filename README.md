@@ -33,7 +33,7 @@ import type { IRuntimePartContext } from "@noldova/desktop.runtime";
 
 export async function captureAsync(context: IRuntimePartContext): Promise<void> {
   const checkpoints = context.findService(CheckpointsNames.service, t => CheckpointsService.is(t));
-  if (checkpoints === null)
+  if (Object.isNull(checkpoints))
     return;
   const result = await checkpoints.captureAsync(new CaptureRequest(new FolderReference("project-1", "/work/project"), "Turn 3"));
   console.log(result.outcome.value);
