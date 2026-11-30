@@ -4,6 +4,13 @@
 
 Each version's section is written by the pull request that changes the version, from the pull requests merged since the previous version; other pull requests don't edit this file.
 
+## 0.0.6
+
+- A module that uses checkpoints can find its service with the protocol alone, even when the app holds another copy of the protocol:
+  - `@noldova/checkpoints.protocol` exports `CheckpointsService`, the abstract service that `@noldova/checkpoints` still re-exports, and `CheckpointsNames`, with the service's name, `CheckpointsNames.service`, and its brand, `CheckpointsNames.serviceBrand`, `Symbol.for("noldova.checkpoints.service.v1")`;
+  - every instance carries the brand, and `CheckpointsService.is(value)` is true only for an object whose brand is `true`, so `context.findService(CheckpointsNames.service, t => CheckpointsService.is(t))` takes the service where `getService` with the class's `instanceof` check throws for an instance of another copy.
+- A capture of given paths after a restore that recovered its folder keeps the empty folders, unread paths and links outside its paths, rather than losing them, so a compare no longer shows those folders as `Deleted`: the module's index names the checkpoint its capture took, and a paths capture reads what lies outside its paths from that checkpoint's record.
+
 ## 0.0.5
 
 - A capture can be limited to given paths, so an app that changes a few files itself, such as a discard in a source control app, takes its checkpoint without waiting for or being refused by the rest of a large folder.
