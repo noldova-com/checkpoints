@@ -14,6 +14,7 @@ import {
   CaptureOutcome,
   CaptureResult,
   CheckpointList,
+  CheckpointsService,
   DeleteFolderOutcome,
   DeleteFolderResult,
   PreviewOutcome,
@@ -45,7 +46,6 @@ import { CheckpointComparer } from "./checkpoint-comparer.ts";
 import { CheckpointFileReader } from "./checkpoint-file.reader.ts";
 import { CheckpointIdSource } from "./checkpoint-id-source.ts";
 import { CheckpointLister } from "./checkpoint-lister.ts";
-import { CheckpointsService } from "./checkpoints.service.ts";
 import type { Clock } from "./clock.ts";
 import { EntryReader } from "./entry.reader.ts";
 import { Failures } from "./failures.ts";

@@ -3786,3 +3786,297 @@ export declare class RestoreHeldUpEvent {
    */
   public toJson(): JsonObject;
 }
+
+/**
+ * The names a module uses to find the checkpoints service: its name, and the key of the brand every instance carries.
+ */
+export declare class CheckpointsNames {
+  /**
+   * The name the runtime part publishes the service under, `checkpoints.service`.
+   *
+   * @example
+   * ```ts
+   * import { CheckpointsNames, CheckpointsService } from "@noldova/checkpoints.protocol";
+   * import type { IRuntimePartContext } from "@noldova/desktop.runtime";
+   *
+   * export function findCheckpoints(context: IRuntimePartContext): CheckpointsService | null {
+   *   return context.findService(CheckpointsNames.service, t => CheckpointsService.is(t));
+   * }
+   * ```
+   */
+  public static readonly service: string;
+
+  /**
+   * The key of the service's brand, `Symbol.for("noldova.checkpoints.service.v1")`, which every copy of this protocol shares; its
+   * version changes only with a change to the service that breaks its callers.
+   */
+  public static readonly serviceBrand: unique symbol;
+}
+
+/**
+ * The checkpoints service, which the runtime part publishes as `checkpoints.service` for other runtime parts, and with which it
+ * answers the `checkpoints.*` methods. Each folder's operations run one at a time; a request that arrives during one waits for it.
+ * Each first finishes or undoes any restore of the folder that was interrupted; while that can't finish, the folder's captures and
+ * restores are refused with the outcome `HeldUp`.
+ *
+ * Each call takes an optional signal, such as its request's. A call whose signal aborts while it waits never runs; one that runs
+ * stops before its next file or Git command, ends the Git commands it started, and rejects with the signal's reason once they have
+ * exited, and the folder's next call runs. A capture so stopped leaves no checkpoint and the folder's index as it was. A restore
+ * stops so only until it starts writing its journal; from then on it runs to its end. The recovery of an interrupted restore that a
+ * call starts with always runs to its end.
+ *
+ * It is abstract: the runtime part publishes the module's own instance under {@link CheckpointsNames.service}. A module that lists
+ * `checkpoints` among its dependencies or its optional ones finds it with `findService` and {@link CheckpointsService.is}, which
+ * takes the instance by its brand, so it holds when the app has two copies of this protocol, as it does whenever the module's pin
+ * of the protocol and the other module's differ. `getService` with this class checks with `instanceof`, which refuses an instance
+ * that another copy of the protocol made.
+ *
+ * @example
+ * ```ts
+ * import { CaptureRequest, CheckpointsNames, CheckpointsService, FolderReference } from "@noldova/checkpoints.protocol";
+ * import type { IRuntimePartContext } from "@noldova/desktop.runtime";
+ *
+ * export async function captureAsync(context: IRuntimePartContext): Promise<void> {
+ *   const checkpoints = context.findService(CheckpointsNames.service, t => CheckpointsService.is(t));
+ *   if (Object.isNull(checkpoints))
+ *     return;
+ *   const result = await checkpoints.captureAsync(new CaptureRequest(new FolderReference("project-1", "/work/project"), "Turn 3"));
+ *   console.log(result.outcome.value);
+ * }
+ * ```
+ */
+export declare abstract class CheckpointsService {
+  /**
+   * The brand that {@link CheckpointsService.is} looks for, under {@link CheckpointsNames.serviceBrand}; every instance has it.
+   */
+  public readonly [CheckpointsNames.serviceBrand]: true;
+
+  /**
+   * Tells whether a value is the checkpoints service, by its brand rather than by `instanceof`, so it takes an instance that another
+   * copy of this protocol made.
+   *
+   * @param value Any value, such as what `findService` passes its guard.
+   * @returns `true` when the value is an object whose {@link CheckpointsNames.serviceBrand} is `true`.
+   * @example
+   * ```ts
+   * import { CheckpointsNames, CheckpointsService } from "@noldova/checkpoints.protocol";
+   * import type { IRuntimePartContext } from "@noldova/desktop.runtime";
+   *
+   * export function findCheckpoints(context: IRuntimePartContext): CheckpointsService | null {
+   *   return context.findService(CheckpointsNames.service, t => CheckpointsService.is(t));
+   * }
+   * ```
+   */
+  public static is(value: unknown): value is CheckpointsService;
+
+  /**
+   * Takes a checkpoint of a folder: every file, link and folder in it but each `.git`, or, while the setting
+   * `checkpoints.followIgnoreFiles` is on, only those its `.gitignore` files don't ignore, matched as Git matches them. The
+   * checkpoint's `mode` says which. It needs, on the store's volume, 2 GiB free beyond the size of the new and changed files it
+   * adds, before it streams and while it does; one without the space takes no checkpoint, posts the folder's
+   * `checkpoints.lowDiskSpace` notification and raises `checkpoints.capturePaused`, and the folder's next capture that is taken
+   * dismisses the notification and raises `checkpoints.captureResumed`. It leaves out each file over 10 MiB, listing it as
+   * `TooLarge`, and takes no checkpoint when the new and changed files come to over 1 GiB. With the request's `asOf`, it keeps each
+   * file changed at or after that time, less two seconds, as the folder's last checkpoint had it, and leaves out one that checkpoint
+   * didn't hold, so an app can take a turn's checkpoint after the turn has started, without holding the turn. With the request's
+   * `paths`, it reads only those paths and keeps every other path as the folder's last checkpoint had it, and the size of the new and
+   * changed files, for the limit and the free space, counts only what it reads, so a capture of a few files succeeds in a folder too
+   * large to capture whole.
+   *
+   * @param request The folder, the label to attach, the time the turn started, if any, and the paths to read, if limited.
+   * @param signal Stops the call; none by default.
+   * @returns The checkpoint taken; or the outcome `LowDiskSpace`, with the space free and the space needed in bytes, `TooLarge`,
+   *   with the size of the new and changed files and its limit, `FolderMissing` when the folder's path is missing, or `HeldUp` while an interrupted restore of the folder can't finish.
+   * @throws {GitException} When a Git command fails; no checkpoint is left.
+   * @throws {StoreException} When the folder's store holds a file the module can't read.
+   * @throws {Error} When the system refuses the module a step of its own, such as reading the folder itself (EACCES), writing its
+   *   store (ENOSPC) or finishing an interrupted restore of the folder; a path the capture can't read is listed in the checkpoint instead.
+   * @example
+   * ```ts
+   * import { CaptureRequest, FolderReference, type CheckpointsService } from "@noldova/checkpoints.protocol";
+   *
+   * export async function captureAsync(checkpoints: CheckpointsService, signal: AbortSignal): Promise<string | null> {
+   *   const result = await checkpoints.captureAsync(new CaptureRequest(new FolderReference("project-1", "/work/project"), "Turn 3"), signal);
+   *   return result.checkpoint?.id ?? null;
+   * }
+   * ```
+   */
+  public abstract captureAsync(request: CaptureRequest, signal?: AbortSignal): Promise<CaptureResult>;
+
+  /**
+   * Compares one of a folder's checkpoints with another, or with the folder now, which it walks in the checkpoint's own mode. A path
+   * either side's rules ignore is on neither side, a `.git` never is, and a path the module couldn't read on either side is
+   * `Unknown`, never `Deleted`. It writes nothing.
+   *
+   * @param request The folder, the checkpoint the changes start from, and the one they lead to, or `null` for the folder now.
+   * @param signal Stops the call; none by default.
+   * @returns The changes, in the byte order of their paths; or the outcome `CheckpointMissing` when either checkpoint is missing,
+   *   or `FolderMissing` when the folder now is asked for and its path is missing.
+   * @throws {GitException} When a Git command fails.
+   * @throws {StoreException} When the folder's store holds a checkpoint the module can't read.
+   * @throws {Error} When the system refuses the module a step of its own, such as reading its store, finishing an interrupted restore of the folder, or,
+   *   for the folder now, reading the folder itself (EACCES).
+   * @example
+   * ```ts
+   * import { CompareRequest, FolderReference, type CheckpointsService } from "@noldova/checkpoints.protocol";
+   *
+   * export async function changedPathsAsync(checkpoints: CheckpointsService, from: string): Promise<readonly string[]> {
+   *   const result = await checkpoints.compareAsync(new CompareRequest(new FolderReference("project-1", "/work/project"), from, null));
+   *   return result.changes.map(t => t.path);
+   * }
+   * ```
+   */
+  public abstract compareAsync(request: CompareRequest, signal?: AbortSignal): Promise<CompareResult>;
+
+  /**
+   * Deletes all of a folder's checkpoints by removing its store whole, after the folder's earlier calls; a housekeeping pass running
+   * on the store is stopped first. It first finishes or undoes a restore of the folder that was interrupted, and while that can't
+   * finish it deletes nothing, since the restore's journal is what puts the folder's files right. A crash mid-delete never leaves a
+   * half store: the store is moved aside whole before it is removed, once a `storageAsync` reading it has, and what a crash leaves
+   * there is removed when the module next starts. The folder's next capture starts a new store. The module stopping stops the call as
+   * its signal would, and waits for it.
+   *
+   * @param request The folder.
+   * @param signal Stops the call until the store is moved aside; none by default.
+   * @returns The outcome `Deleted`, also for a folder that has no checkpoints, or `HeldUp` while an interrupted restore of the folder
+   *   can't finish.
+   * @throws {Error} When the system refuses to move the store aside, after trying for about 5 s while it holds a file; the store is
+   *   left whole.
+   * @example
+   * ```ts
+   * import { DeleteFolderRequest, FolderReference, type CheckpointsService } from "@noldova/checkpoints.protocol";
+   *
+   * export async function forgetAsync(checkpoints: CheckpointsService): Promise<string> {
+   *   const result = await checkpoints.deleteFolderAsync(new DeleteFolderRequest(new FolderReference("project-1", "/work/project")));
+   *   return result.outcome.value;
+   * }
+   * ```
+   */
+  public abstract deleteFolderAsync(request: DeleteFolderRequest, signal?: AbortSignal): Promise<DeleteFolderResult>;
+
+  /**
+   * Lists a folder's checkpoints.
+   *
+   * @param request The folder.
+   * @param signal Stops the call; none by default.
+   * @returns The folder's checkpoints, newest first; none for a folder never captured.
+   * @throws {GitException} When a Git command fails.
+   * @throws {StoreException} When the folder's store holds a checkpoint the module can't read.
+   * @throws {Error} When the system refuses the module a step of its own, such as reading its store or finishing an interrupted restore of the folder.
+   * @example
+   * ```ts
+   * import { FolderReference, ListRequest, type CheckpointsService } from "@noldova/checkpoints.protocol";
+   *
+   * export async function newestAsync(checkpoints: CheckpointsService): Promise<string | null> {
+   *   const list = await checkpoints.listAsync(new ListRequest(new FolderReference("project-1", "/work/project")));
+   *   return list.checkpoints[0]?.id ?? null;
+   * }
+   * ```
+   */
+  public abstract listAsync(request: ListRequest, signal?: AbortSignal): Promise<CheckpointList>;
+
+  /**
+   * Plans a restore of one of a folder's checkpoints over the folder now, which it walks in the checkpoint's own mode: each path the
+   * restore writes, replaces or deletes, with its side now and in the checkpoint, and each path that stays as it is, with its reason:
+   * a `.git` or another name for one, a folder that holds a `.git` at any depth or one above it, a path either side's rules ignore,
+   * one either side couldn't read, or a link this system won't let the module create. It writes nothing to the folder.
+   *
+   * @param request The folder and the checkpoint to restore.
+   * @param signal Stops the call; none by default.
+   * @returns The plan, with the state of the folder it was planned on; or the outcome `HeldUp` while a restore holds the folder,
+   *   `CheckpointMissing` when the checkpoint is missing, or `FolderMissing` when the folder's path is missing.
+   * @throws {GitException} When a Git command fails.
+   * @throws {StoreException} When the folder's store holds a checkpoint the module can't read.
+   * @throws {Error} When the system refuses the module a step of its own, such as reading its store, finishing an interrupted restore of the folder or
+   *   reading the folder itself (EACCES).
+   * @example
+   * ```ts
+   * import { FolderReference, PreviewRequest, type CheckpointsService } from "@noldova/checkpoints.protocol";
+   *
+   * export async function stepCountAsync(checkpoints: CheckpointsService, checkpoint: string): Promise<number> {
+   *   const result = await checkpoints.previewRestoreAsync(new PreviewRequest(new FolderReference("project-1", "/work/project"), checkpoint, ["src"]));
+   *   return result.plan?.steps.length ?? 0;
+   * }
+   * ```
+   */
+  public abstract previewRestoreAsync(request: PreviewRequest, signal?: AbortSignal): Promise<PreviewResult>;
+
+  /**
+   * Reads one file of a checkpoint: its content, or its line diff to another checkpoint or to the folder now, cut at the request's
+   * limit. A diff to the folder now writes the file's content there into the store as one object no checkpoint names; nothing else
+   * is written.
+   *
+   * @param request The folder, the checkpoint, the path, what to diff against, if anything, and the most bytes to give.
+   * @param signal Stops the call; none by default.
+   * @returns The content or the diff, with its whole size, so a result shorter than its size is cut; or why there's none.
+   * @throws {GitException} When a Git command fails.
+   * @throws {StoreException} When the folder's store holds a checkpoint the module can't read.
+   * @throws {Error} When the system refuses the module a step of its own, such as reading its store, finishing an interrupted restore of the folder, or,
+   *   for the folder now, reading the folder itself (EACCES).
+   * @example
+   * ```ts
+   * import { DiffTarget, FolderReference, ReadRequest, type CheckpointsService } from "@noldova/checkpoints.protocol";
+   *
+   * export async function diffToNowAsync(checkpoints: CheckpointsService, checkpoint: string): Promise<Uint8Array> {
+   *   const request = new ReadRequest(new FolderReference("project-1", "/work/project"), checkpoint, "src/main.ts", new DiffTarget(null), 65536);
+   *   return (await checkpoints.readAsync(request)).content;
+   * }
+   * ```
+   */
+  public abstract readAsync(request: ReadRequest, signal?: AbortSignal): Promise<ReadResult>;
+
+  /**
+   * Restores one of a folder's checkpoints by the plan its preview gave, whole or not at all. It plans again and refuses a plan the
+   * folder has moved on from, then takes a checkpoint of the folder labelled `Before restore`, limited to the paths the restore may
+   * change when it is limited, which undoes the restore. A checkpoint captured with paths restores only those. It stages
+   * new content in a folder of its own at the folder's root, moves each file it replaces or deletes aside and compares it with that
+   * checkpoint, so a file another program wrote is never lost; it never writes through a link, never changes a `.git`, and never
+   * moves, renames or removes a folder that holds one. A restore that fails rolls back; one interrupted is finished or undone when the folder is next
+   * opened. It raises `checkpoints.restored` when it finishes, and `checkpoints.restoreHeldUp` when its rollback can't.
+   *
+   * @param request The folder and the plan its preview gave.
+   * @param signal Stops the call until the restore starts writing its journal; none by default.
+   * @returns The outcome, with the checkpoint taken before the restore when it restored or rolled back, and, when it restored, the
+   *   checkpoint labelled `Recovered after restore` that keeps what another program changed in a file the restore had moved aside;
+   *   or `MovedOn` when the folder no longer matches the plan, `LowDiskSpace`, `TooLarge`, with the size of the new and changed files
+   *   and its limit, when the checkpoint taken before the restore would add over 1 GiB, `CheckpointMissing`, `FolderMissing` or `HeldUp`.
+   * @throws {GitException} When a Git command fails before the restore changes anything.
+   * @throws {StoreException} When the folder's store holds a file the module can't read.
+   * @throws {Error} When the system refuses the module a step of its own before the restore changes anything, such as reading the
+   *   folder itself (EACCES), writing its store (ENOSPC) or finishing an interrupted restore of the folder.
+   * @example
+   * ```ts
+   * import { FolderReference, PreviewRequest, RestoreRequest, type CheckpointsService } from "@noldova/checkpoints.protocol";
+   *
+   * export async function restoreAsync(checkpoints: CheckpointsService, checkpoint: string): Promise<string> {
+   *   const folder = new FolderReference("project-1", "/work/project");
+   *   const preview = await checkpoints.previewRestoreAsync(new PreviewRequest(folder, checkpoint, null));
+   *   if (Object.isNull(preview.plan))
+   *     return preview.outcome.value;
+   *   return (await checkpoints.restoreAsync(new RestoreRequest(folder, preview.plan))).outcome.value;
+   * }
+   * ```
+   */
+  public abstract restoreAsync(request: RestoreRequest, signal?: AbortSignal): Promise<RestoreResult>;
+
+  /**
+   * Lists every folder's space used: the sum of the sizes of its store's files, and the path the folder had at its last capture. It
+   * reads outside the folders' calls, so it never waits for one; a capture or a housekeeping pass running meanwhile may change the
+   * sizes at once. A folder whose store a delete is moving aside is left out, and a delete waits for a call reading it. Space a delete
+   * couldn't free yet isn't listed.
+   *
+   * @param signal Stops the call; none by default.
+   * @returns The folders, the largest first; none when no folder was ever captured.
+   * @throws {Error} When the system refuses to list the module's stores, or a store's files, other than one that is gone.
+   * @example
+   * ```ts
+   * import type { CheckpointsService } from "@noldova/checkpoints.protocol";
+   *
+   * export async function usedBytesAsync(checkpoints: CheckpointsService): Promise<number> {
+   *   const list = await checkpoints.storageAsync();
+   *   return list.folders.reduce((total, t) => total + t.bytes, 0);
+   * }
+   * ```
+   */
+  public abstract storageAsync(signal?: AbortSignal): Promise<StorageList>;
+}
