@@ -13,7 +13,7 @@ import path from "node:path";
 import { describe, it } from "node:test";
 
 import "@noldova/context.core";
-import { CaptureMode, CaptureOutcome, CaptureRequest, KeepReason, KeptPath, UnreadPath, UnreadReason, type CaptureResult, type Checkpoint } from "@noldova/checkpoints.protocol";
+import { CaptureMode, CaptureOutcome, CaptureRequest, ChangeStatus, KeepReason, KeptPath, UnreadPath, UnreadReason, type CaptureResult, type Checkpoint } from "@noldova/checkpoints.protocol";
 
 import { GitExitedException } from "../../src/api/index.ts";
 import { AccessFixture } from "../fixtures/access.fixture.ts";
@@ -694,5 +694,78 @@ describe("CheckpointCapture", { concurrency: true }, () => {
 
     assert.deepEqual([...(await harness.treeAsync(result.checkpoint)).keys()].sort(), ["checkpoint.json", "files/.gitignore", "files/a.txt", "rules/.gitignore"]);
     assert.deepEqual(earlier, []);
+  });
+
+  it("keeps the given paths as they are now, an absent one as absent, and every other path as the last checkpoint had it", async t => {
+    const harness = await CheckpointsHarness.startAsync(t);
+    await harness.writeAsync("a.txt", "alpha");
+    await harness.writeAsync("src/b.txt", "beta");
+    await harness.writeAsync("src/c.txt", "gamma");
+    await harness.writeAsync("d.txt", "delta");
+    await harness.checkpointAsync(null);
+    await harness.writeAsync("a.txt", "alpha 2");
+    await harness.writeAsync("src/b.txt", "beta 2");
+    await rm(path.join(harness.folder, "d.txt"));
+    await harness.writeAsync("e.txt", "epsilon");
+
+    const checkpoint = await harness.checkpointAsync("Before discard", ["src", "d.txt", "f.txt"]);
+
+    assert.deepEqual([...(await harness.treeAsync(checkpoint)).keys()].sort(), ["checkpoint.json", "files/a.txt", "files/src/b.txt", "files/src/c.txt"]);
+    assert.deepEqual([(await harness.contentAsync(checkpoint, "files/a.txt")).toString(), (await harness.contentAsync(checkpoint, "files/src/b.txt")).toString()],
+      ["alpha", "beta 2"]);
+    assert.deepEqual(JSON.parse((await harness.contentAsync(checkpoint, "checkpoint.json")).toString())["paths"], ["src", "d.txt", "f.txt"]);
+  });
+
+  it("keeps the empty folders and the files left out as too large outside the paths as the last checkpoint had them, so a compare shows only the paths changing besides what neither side read", async t => {
+    const harness = await CheckpointsHarness.startAsync(t);
+    await harness.writeAsync("src/b.txt", "beta");
+    await mkdir(path.join(harness.folder, "logs"));
+    truncateSync(await harness.writeAsync("big.bin", ""), 10 * 1024 * 1024 + 1);
+    const whole = await harness.checkpointAsync(null);
+    await harness.writeAsync("src/b.txt", "beta 2");
+
+    const checkpoint = await harness.checkpointAsync("Before discard", ["src"]);
+    const sinceWhole = await harness.compareAsync(whole, checkpoint);
+    const untilNow = await harness.compareAsync(checkpoint, null);
+
+    assert.deepEqual(checkpoint.unreadPaths, [new UnreadPath("big.bin", UnreadReason.TooLarge, null)]);
+    assert.deepEqual(sinceWhole.changes.map(u => `${u.path}|${u.status.value}`), [`big.bin|${ChangeStatus.Unknown.value}`, `src/b.txt|${ChangeStatus.Modified.value}`]);
+    assert.deepEqual(untilNow.changes.map(u => `${u.path}|${u.status.value}`), [`big.bin|${ChangeStatus.Unknown.value}`]);
+  });
+
+  it("keeps the last whole capture's start in the index, so a file outside the paths is still read again, and its own start when there was no index", async t => {
+    const harness = await CheckpointsHarness.startAsync(t);
+    const first = await CheckpointsHarness.startAsync(t);
+    await harness.writeAsync("a.txt", "alpha");
+    await harness.writeAsync("src/b.txt", "beta");
+    await first.writeAsync("src/b.txt", "beta");
+    await harness.checkpointAsync(null);
+    const start = String(harness.clock.fileTime());
+    harness.clock.tick(5_000);
+
+    await harness.checkpointAsync("Before discard", ["src"]);
+    await first.checkpointAsync("Before discard", ["src"]);
+
+    assert.equal((await harness.readStoreFileAsync("index"))["start"], start);
+    assert.equal((await first.readStoreFileAsync("index"))["start"], String(first.clock.fileTime()));
+  });
+
+  it("keeps the earlier copy only of a path inside the given ones that is gone since the turn's start", async t => {
+    const harness = await CheckpointsHarness.startAsync(t);
+    await harness.writeAsync("a.txt", "alpha");
+    await harness.writeAsync("src/b.txt", "beta");
+    await harness.writeAsync("src/c.txt", "gamma");
+    await harness.checkpointAsync(null);
+    const asOf = new Date(Date.now() + 60_000);
+    await rm(path.join(harness.folder, "a.txt"));
+    await rm(path.join(harness.folder, "src", "c.txt"));
+    await utimes(path.join(harness.folder, "src"), asOf, asOf);
+    await utimes(harness.folder, asOf, asOf);
+
+    const result = await harness.captureAsync("Before discard", asOf, ["src"]);
+    const checkpoint = result.checkpoint ?? assert.fail("The capture took no checkpoint.");
+
+    assert.deepEqual(JsonFixture.listOf(JsonFixture.parse((await harness.contentAsync(checkpoint, "checkpoint.json")).toString())["earlierPaths"]), ["src/c.txt"]);
+    assert.deepEqual([...(await harness.treeAsync(checkpoint)).keys()].sort(), ["checkpoint.json", "files/a.txt", "files/src/b.txt", "files/src/c.txt"]);
   });
 });

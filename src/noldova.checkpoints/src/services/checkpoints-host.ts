@@ -6,7 +6,7 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import type { RmOptions } from "node:fs";
+import type { RmOptions, Stats } from "node:fs";
 import { readdir, type link } from "node:fs/promises";
 
 import {
@@ -103,7 +103,7 @@ export class CheckpointsHost extends CheckpointsService {
     readFreeAsync: typeof FreeSpace.readAsync,
     renameFolderAsync: (from: string, to: string) => Promise<void>,
     removeFolderAsync: (folder: string, options: RmOptions) => Promise<void>,
-    statFileAsync: (file: string) => Promise<{ readonly size: number }>,
+    statFileAsync: (file: string) => Promise<Pick<Stats, "size">>,
     clock: Clock) {
     super();
     const git = new GitRunner(context, build,

@@ -54,10 +54,15 @@ export class CheckpointLister {
     if (!await StoreOpener.existsAsync(store))
       return [];
 
-    const commits = await this.readCommitsAsync(store, signal);
+    return (await this.readRecordsAsync(store, await this.readCommitsAsync(store, signal), signal)).map(t => t.checkpoint);
+  }
+
+  public async readRecordsAsync(store: FolderStore, commits: readonly string[], signal: AbortSignal): Promise<readonly CheckpointRecord[]> {
+    if (commits.length === 0)
+      return [];
     const output = await this.git.runAsync(store, Resources.catFileCommand, [Resources.batchOption, Resources.bufferOption],
       commits.map(t => `${Resources.formatRevisionPath(t, Resources.checkpointFile)}${Resources.lineFeed}`).join(""), signal);
-    const checkpoints: Checkpoint[] = [];
+    const records: CheckpointRecord[] = [];
     let offset = 0;
     for (const commit of commits) {
       const headerEnd = output.indexOf(Resources.lineFeed, offset);
@@ -65,10 +70,10 @@ export class CheckpointLister {
       if (type !== Resources.blobType)
         throw new CheckpointFileMissingException(commit);
       const contentEnd = headerEnd + 1 + Number(size);
-      checkpoints.push(StoreFile.parse(Resources.checkpointFile, output.subarray(headerEnd + 1, contentEnd).toString(Resources.utf8Encoding), u => CheckpointRecord.fromJson(u)).checkpoint);
+      records.push(StoreFile.parse(Resources.checkpointFile, output.subarray(headerEnd + 1, contentEnd).toString(Resources.utf8Encoding), u => CheckpointRecord.fromJson(u)));
       offset = contentEnd + 1;
     }
-    return checkpoints;
+    return records;
   }
 
   private async readCommitsAsync(store: FolderStore, signal: AbortSignal): Promise<readonly string[]> {

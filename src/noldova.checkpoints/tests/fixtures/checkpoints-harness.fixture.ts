@@ -6,7 +6,7 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import { existsSync } from "node:fs";
+import { existsSync, truncateSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, readFile, readlink, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -159,8 +159,8 @@ export class CheckpointsHarness {
     return git;
   }
 
-  public async checkpointAsync(label: string | null): Promise<Checkpoint> {
-    const result = await this.captureAsync(label);
+  public async checkpointAsync(label: string | null, paths: readonly string[] | null = null): Promise<Checkpoint> {
+    const result = await this.captureAsync(label, null, paths);
     if (Object.isNull(result.checkpoint))
       throw new Error(`The capture gave ${result.outcome.value}.`);
     return result.checkpoint;
@@ -186,6 +186,19 @@ export class CheckpointsHarness {
 
   public async contentAsync(checkpoint: Checkpoint, treePath: string): Promise<Buffer> {
     return await this.gitAsync(["cat-file", "blob", `refs/checkpoints/${checkpoint.id}:${treePath}`]);
+  }
+
+  public async fileTextAsync(relativePath: string): Promise<string | null> {
+    return await readFile(path.join(this.folder, ...relativePath.split("/")), "utf8").catch((error: unknown) => {
+      if (!FailureFixture.hasCode(error, "ENOENT"))
+        throw error;
+      return null;
+    });
+  }
+
+  public async fillPastCaptureLimitAsync(): Promise<void> {
+    for (let count = 0; count < 103; count++)
+      truncateSync(await this.writeAsync(`part-${String(count).padStart(3, "0")}.bin`, ""), 10 * 1024 * 1024);
   }
 
   public async gitAsync(args: readonly string[], input: string | Uint8Array = ""): Promise<Buffer> {

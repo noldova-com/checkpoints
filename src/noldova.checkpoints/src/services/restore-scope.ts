@@ -9,6 +9,7 @@
 import "@noldova/context.core";
 import { PathKind } from "@noldova/checkpoints.protocol";
 
+import type { PathEntry } from "../models/path-entry.ts";
 import type { PendingChange } from "../models/pending-change.ts";
 import type { WalkResult } from "../models/walk-result.ts";
 import { Resources } from "../resources.ts";
@@ -54,7 +55,7 @@ export class RestoreScope {
     return !Object.isNull(this.paths) && this.paths.some(t => RestoreScope.isUnder(t, relativePath));
   }
 
-  private static pathOf(found: { readonly path: string }): string {
+  private static pathOf(found: PathEntry): string {
     return found.path;
   }
 
