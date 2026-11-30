@@ -64,6 +64,7 @@ The runtime part publishes one service, and the same calls as `checkpoints.*` me
 - `capture` takes a checkpoint of a folder and returns it; the app may attach a label of up to 1 KiB, such as the turn it belongs to.
   It answers `Captured` with the checkpoint, or `LowDiskSpace` with the space free and the space needed, in bytes ([Low disk space](#low-disk-space)), or `TooLarge` with the size of the new and changed files and its 1 GiB limit, or `FolderMissing` or `HeldUp`.
   The app may also give the time a turn started, `asOf`, and take the checkpoint after the turn starts, which keeps the folder as it was at that time ([The turn's start](#the-turns-start)).
+  It may limit the capture to given paths, `paths`, such as the files a discard changes, which keeps every other path as the last checkpoint had it ([Given paths](#given-paths)).
 - `list` returns a folder's checkpoints, newest first.
 - `compare` gives the changes between two checkpoints, or between one and the folder now, and `read` gives one file's content at a checkpoint, or its line diff against another checkpoint or the folder now, up to a size the caller sets.
   `compare` answers `Compared` with its changes, or `CheckpointMissing` or `FolderMissing`; `read` answers `Read` with the bytes, the whole size and whether the bytes are cut, or `CheckpointMissing`, `FolderMissing`, `PathMissing`, `Unknown` or `Binary` ([Changes](#changes)).
@@ -118,8 +119,8 @@ modules/checkpoints/
 - Each checkpoint is one commit, whose parent is the folder's previous checkpoint, and one reference, `refs/checkpoints/<id>`.
 - The commit's tree holds these entries:
   - `files/`, the folder's files, as [Which files a checkpoint keeps](#which-files-a-checkpoint-keeps) says;
-  - `checkpoint.json`, the format version, the mode, the label, the folders that were empty, each link's kind, each path that couldn't be read, with its reason and, for an unreadable one, the system's error code, `ignoreRules`: for a checkpoint that followed the ignore files, whether letter case was ignored and the folders of the nested repositories, and `null` for one of every file, and `earlierPaths`, each path kept as the checkpoint before had it ([The turn's start](#the-turns-start));
-    format version 3 added `earlierPaths`, and a record of version 2 reads as one with none;
+  - `checkpoint.json`, the format version, the mode, the label, the folders that were empty, each link's kind, each path that couldn't be read, with its reason and, for an unreadable one, the system's error code, `ignoreRules`: for a checkpoint that followed the ignore files, whether letter case was ignored and the folders of the nested repositories, and `null` for one of every file, `earlierPaths`, each path kept as the checkpoint before had it ([The turn's start](#the-turns-start)), and `paths`, the paths a capture was limited to, or `null` for a whole capture ([Given paths](#given-paths));
+    format version 3 added `earlierPaths`, and a record of version 2 reads as one with none; format version 4 added `paths`, and a record of version 3 reads as a whole capture;
   - `rules/`, only in a checkpoint that followed the ignore files: each `.gitignore` the capture followed, at `rules/<folder>/.gitignore`, as it read it ([Following the ignore files](#following-the-ignore-files)).
 - The commit's author and committer name the module, with the time of the capture, and its message is `Checkpoint <id>`.
 - `list` reads the references and their `checkpoint.json` in one `for-each-ref` and one `cat-file --batch`.
@@ -259,7 +260,7 @@ The module walks the folder itself, reading names as bytes, and never follows a 
 ## Taking a checkpoint
 
 1. Check the folder exists.
-2. Walk the folder and compare each file with the index, which gives the size of the new and changed files, leaving out each file over 10 MiB and, with `asOf`, each file the turn changed ([The turn's start](#the-turns-start)).
+2. Walk the folder and compare each file with the index, which gives the size of the new and changed files, leaving out each file over 10 MiB, with `asOf`, each file the turn changed ([The turn's start](#the-turns-start)), and, with `paths`, each file outside them ([Given paths](#given-paths)).
 3. Answer `TooLarge` when that size is over 1 GiB, and otherwise check the free space for it ([Low disk space](#low-disk-space)).
 4. Stream each new or changed file's content to the store's `fast-import`, hashing it on the way for the index; Git skips content its store already holds.
 5. Then write the commit, listing every path's object, with the store's newest checkpoint as its parent, and ask for a `checkpoint`, which writes the pack and the reference, then for the commit's mark, which `fast-import` tells once both are written.
@@ -304,6 +305,21 @@ The module walks the folder itself, reading names as bytes, and never follows a 
   A program that sets a file's times back, as an unpacker may, can likewise make the checkpoint keep that file as the turn left it.
 - A capture without `asOf`, such as the one before a restore, keeps the folder as it reads it.
 - Tests: "keeps the earlier copy of a file changed at or after the turn's start, leaves out a file new since then, and its restore preview names the earlier copies"; "counts a file changed within two seconds before the turn's start as the turn's, since a filesystem may keep times to two seconds, and reads one changed earlier"; "keeps the earlier copy of each file changed since the last turn when the clock stepped back between turns"; "keeps the earlier copy of a file the turn deletes while the capture reads, and leaves out a new one it deletes"; "keeps the earlier copy of a file deleted from a folder changed at or after the turn's start, a whole deleted folder's too, and none from an older folder"; "brings back no earlier copy of a path the ignore files now ignore, a file or one under an ignored folder"; "brings back no earlier copy of a file under a folder the walk can't read"; "keeps the earlier copy of a file the turn rewrites, or a link it retargets, while the capture reads it"; "keeps the earlier copy of a file the turn replaced by a folder, and leaves out what the folder holds"; "takes a folder's time after it lists the folder, so a file deleted before the listing shows in the folder's time"; "takes a folder's time again once it has walked what the folder holds, so a later file deleted meanwhile shows in it"; "keeps no time for a folder deleted while it walks what the folder holds, so the folder above it decides"; "keeps a folder the person put in place of a file before the turn, by a file in it older than the turn's start, with what the turn added left out".
+
+### Given paths
+
+- An app that changes a few files itself, such as a discard in a source control app, gives those paths, `paths`, relative to the folder with `/` between names, and the capture reads only them, so it neither waits for nor is refused by the rest of a large folder.
+  A path may name a folder, and the capture then reads everything under it; a path that is absent is kept as absent, so a restore of it deletes what is there then.
+- The checkpoint holds the given paths as the capture reads them, and every other path as the index holds it, which is the folder as the last capture read it; with no earlier capture, it holds only the given paths.
+  So a compare with the checkpoint before shows only the given paths changing.
+- `TooLarge` and the free space count only the new and changed files inside the paths, so a capture of a few files succeeds in a folder too large to capture whole.
+  A refused capture writes nothing, the index included, so a later capture that fits, such as one of given paths, is taken as usual.
+- The walk still covers the whole folder, for the ignore files and the repositories' folders; the paths limit what is read and kept.
+- The empty folders, links and unread paths `checkpoint.json` lists are those the walk finds inside the paths, and outside them those the newest checkpoint lists, the capture the index comes from, so outside the paths the checkpoint reads as unchanged; `paths` lists the paths as given.
+- The index keeps the start of the last whole capture, so a file outside the paths that changed just after that capture is still read again by the next one ([The module's index](#the-modules-index)).
+- A preview or restore of a checkpoint captured with paths changes only paths at or under them, even when it names no paths or wider ones, so it never deletes what the checkpoint left out; paths it names narrow it further ([The preview](#the-preview)).
+- A restore limited to paths, by its request or its checkpoint, takes its `Before restore` checkpoint of those paths and of any folder above them the restore puts back, and of nothing else, so a discard's restore in a large folder isn't refused as `TooLarge` either.
+- Tests: "keeps the given paths as they are now, an absent one as absent, and every other path as the last checkpoint had it"; "keeps the empty folders and the files left out as too large outside the paths as the last checkpoint had them, so a compare shows only the paths changing besides what neither side read"; "keeps the last whole capture's start in the index, so a file outside the paths is still read again, and its own start when there was no index"; "keeps the earlier copy only of a path inside the given ones that is gone since the turn's start"; "captures given paths that fit after a whole capture was refused as over 1 GiB, counting only what it reads"; "previews and restores a checkpoint captured with paths only at those paths, even when the preview gives none"; "previews only the checkpoint's own paths for wider paths, and nothing for paths beside them"; "restores and then previews a checkpoint captured with paths and no earlier one only at its paths, leaving every other path as it is"; "takes its own checkpoint first of only the paths it restores".
 
 ## Changes
 

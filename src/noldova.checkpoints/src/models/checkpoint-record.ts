@@ -20,9 +20,10 @@ import { LinkRecord } from "./link-record.ts";
 export class CheckpointRecord {
   private static readonly FIELDS: readonly string[] = [
     Resources.formatVersionField, Resources.checkpointField, Resources.emptyFoldersField, Resources.linksField, Resources.ignoreRulesField,
-    Resources.earlierPathsField
+    Resources.earlierPathsField, Resources.pathsField
   ];
-  private static readonly VERSION_2_FIELDS: readonly string[] = CheckpointRecord.FIELDS.filter(t => t !== Resources.earlierPathsField);
+  private static readonly VERSION_3_FIELDS: readonly string[] = CheckpointRecord.FIELDS.filter(t => t !== Resources.pathsField);
+  private static readonly VERSION_2_FIELDS: readonly string[] = CheckpointRecord.VERSION_3_FIELDS.filter(t => t !== Resources.earlierPathsField);
   private static readonly VERSION_1_CHECKPOINT_FIELDS: readonly string[] = [
     Resources.idField, Resources.timeField, Resources.modeField, Resources.labelField, Resources.unreadPathsField
   ];
@@ -33,10 +34,11 @@ export class CheckpointRecord {
   public readonly emptyFolders: readonly string[];
   public readonly ignoreRules: IgnoreRecord | null;
   public readonly links: readonly LinkRecord[];
+  public readonly paths: readonly string[] | null;
 
   public constructor(
     checkpoint: Checkpoint, emptyFolders: readonly string[], links: readonly LinkRecord[], ignoreRules: IgnoreRecord | null,
-    earlierPaths: readonly string[] = []) {
+    earlierPaths: readonly string[] = [], paths: readonly string[] | null = null) {
     if ((checkpoint.mode === CaptureMode.IgnoreFiles) !== (!Object.isNull(ignoreRules)))
       throw new IgnoreRulesMismatchException(checkpoint.mode);
 
@@ -45,20 +47,21 @@ export class CheckpointRecord {
     this.emptyFolders = [...emptyFolders];
     this.ignoreRules = ignoreRules;
     this.links = [...links];
+    this.paths = Object.isNull(paths) ? null : [...paths];
   }
 
   public static fromJson(value: unknown): CheckpointRecord {
     const version = StoreFormat.readVersion(StoreFormat.read(value, Resources.checkpointRecordModel, CheckpointRecord.FIELDS),
-      [Resources.formatVersion, Resources.version2CheckpointFormat, Resources.checkpointFormatVersion]);
-    const reader = StoreFormat.read(value, Resources.checkpointRecordModel,
-      version === Resources.checkpointFormatVersion ? CheckpointRecord.FIELDS : CheckpointRecord.VERSION_2_FIELDS);
+      [Resources.formatVersion, Resources.version2CheckpointFormat, Resources.version3CheckpointFormat, Resources.checkpointFormatVersion]);
+    const reader = StoreFormat.read(value, Resources.checkpointRecordModel, CheckpointRecord.fieldsOf(version));
     const written = reader.readValue(Resources.checkpointField);
     const checkpoint = version === Resources.formatVersion ? CheckpointRecord.checkpointOfVersion1(written) : Checkpoint.fromJson(written);
     const emptyFolders = reader.readStringArray(Resources.emptyFoldersField);
     const links = StoreFormat.readArray(reader, Resources.linksField).map(t => LinkRecord.fromJson(t));
     const ignoreRules = reader.readValue(Resources.ignoreRulesField);
-    const earlierPaths = version === Resources.checkpointFormatVersion ? reader.readStringArray(Resources.earlierPathsField) : [];
-    return new CheckpointRecord(checkpoint, emptyFolders, links, Object.isNull(ignoreRules) ? null : IgnoreRecord.fromJson(ignoreRules), earlierPaths);
+    const earlierPaths = version >= Resources.version3CheckpointFormat ? reader.readStringArray(Resources.earlierPathsField) : [];
+    const paths = version === Resources.checkpointFormatVersion && !Object.isNull(reader.readValue(Resources.pathsField)) ? reader.readStringArray(Resources.pathsField) : null;
+    return new CheckpointRecord(checkpoint, emptyFolders, links, Object.isNull(ignoreRules) ? null : IgnoreRecord.fromJson(ignoreRules), earlierPaths, paths);
   }
 
   public linkKindOf(relativePath: string): LinkKind | null {
@@ -72,8 +75,15 @@ export class CheckpointRecord {
       [Resources.emptyFoldersField]: [...this.emptyFolders],
       [Resources.linksField]: this.links.map(t => t.toJson()),
       [Resources.ignoreRulesField]: Object.isNull(this.ignoreRules) ? null : this.ignoreRules.toJson(),
-      [Resources.earlierPathsField]: [...this.earlierPaths]
+      [Resources.earlierPathsField]: [...this.earlierPaths],
+      [Resources.pathsField]: Object.isNull(this.paths) ? null : [...this.paths]
     };
+  }
+
+  private static fieldsOf(version: number): readonly string[] {
+    if (version === Resources.checkpointFormatVersion)
+      return CheckpointRecord.FIELDS;
+    return version === Resources.version3CheckpointFormat ? CheckpointRecord.VERSION_3_FIELDS : CheckpointRecord.VERSION_2_FIELDS;
   }
 
   private static checkpointOfVersion1(value: unknown): Checkpoint {

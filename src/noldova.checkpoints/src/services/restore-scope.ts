@@ -9,6 +9,7 @@
 import "@noldova/context.core";
 import { PathKind } from "@noldova/checkpoints.protocol";
 
+import type { PathEntry } from "../models/path-entry.ts";
 import type { PendingChange } from "../models/pending-change.ts";
 import type { WalkResult } from "../models/walk-result.ts";
 import { Resources } from "../resources.ts";
@@ -18,6 +19,15 @@ export class RestoreScope {
 
   public constructor(paths: readonly string[] | null) {
     this.paths = paths;
+  }
+
+  public static narrow(requested: readonly string[] | null, captured: readonly string[] | null): readonly string[] | null {
+    if (Object.isNull(captured))
+      return requested;
+    if (Object.isNull(requested))
+      return captured;
+    const within = (path: string, folder: string): boolean => path === folder || RestoreScope.isUnder(path, folder);
+    return [...new Set([...requested.filter(t => captured.some(u => within(t, u))), ...captured.filter(t => requested.some(u => within(t, u)))])];
   }
 
   public includes(relativePath: string): boolean {
@@ -45,7 +55,7 @@ export class RestoreScope {
     return !Object.isNull(this.paths) && this.paths.some(t => RestoreScope.isUnder(t, relativePath));
   }
 
-  private static pathOf(found: { readonly path: string }): string {
+  private static pathOf(found: PathEntry): string {
     return found.path;
   }
 

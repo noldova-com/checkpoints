@@ -181,4 +181,81 @@ describe("A restore limited to paths", { concurrency: true }, () => {
     assert.equal((await harness.restoreAsync(plan)).outcome, RestoreOutcome.Restored);
     assert.deepEqual([await contentOf(harness, "src/a.txt"), await contentOf(harness, "tool/x.ts")], ["a", "x"]);
   });
+
+  it("previews and restores a checkpoint captured with paths only at those paths, even when the preview gives none", async t => {
+    const harness = await CheckpointsHarness.startAsync(t);
+    await harness.writeAsync("a.txt", "alpha");
+    await harness.writeAsync("src/b.txt", "beta");
+    await harness.checkpointAsync(null);
+    await harness.writeAsync("src/b.txt", "beta 2");
+    const checkpoint = await harness.checkpointAsync("Before discard", ["src", "d.txt"]);
+    await harness.writeAsync("a.txt", "alpha 2");
+    await harness.writeAsync("src/b.txt", "beta 3");
+    await harness.writeAsync("d.txt", "delta");
+    await harness.writeAsync("e.txt", "epsilon");
+
+    const narrowed = await harness.planAsync(checkpoint, ["src/b.txt", "a.txt"]);
+    const plan = await harness.planAsync(checkpoint);
+    const result = await harness.restoreAsync(plan);
+
+    assert.deepEqual(narrowed.steps.map(u => `${u.path}|${u.action.value}`), [`src/b.txt|${RestoreAction.Replace.value}`]);
+    assert.deepEqual(plan.steps.map(u => `${u.path}|${u.action.value}`), [`d.txt|${RestoreAction.Delete.value}`, `src/b.txt|${RestoreAction.Replace.value}`]);
+    assert.equal(result.outcome, RestoreOutcome.Restored);
+    assert.deepEqual(await Promise.all(["a.txt", "src/b.txt", "d.txt", "e.txt"].map(async u => await harness.fileTextAsync(u))), ["alpha 2", "beta 2", null, "epsilon"]);
+  });
+
+  it("previews only the checkpoint's own paths for wider paths, and nothing for paths beside them", async t => {
+    const harness = await CheckpointsHarness.startAsync(t);
+    await harness.writeAsync("src/b.txt", "beta");
+    await harness.writeAsync("src/c.txt", "gamma");
+    await harness.writeAsync("lib/d.txt", "delta");
+    const checkpoint = await harness.checkpointAsync("Before discard", ["src/b.txt"]);
+    await harness.writeAsync("src/b.txt", "beta 2");
+    await harness.writeAsync("src/c.txt", "gamma 2");
+    await harness.writeAsync("lib/d.txt", "delta 2");
+
+    const wider = await harness.planAsync(checkpoint, ["src"]);
+    const beside = await harness.planAsync(checkpoint, ["lib"]);
+
+    assert.deepEqual(wider.steps.map(u => `${u.path}|${u.action.value}`), [`src/b.txt|${RestoreAction.Replace.value}`]);
+    assert.deepEqual([beside.steps, beside.stays], [[], []]);
+  });
+
+  it("restores and then previews a checkpoint captured with paths and no earlier one only at its paths, leaving every other path as it is", async t => {
+    const harness = await CheckpointsHarness.startAsync(t);
+    await harness.writeAsync("a.txt", "alpha");
+    await harness.writeAsync("src/b.txt", "beta");
+    const checkpoint = await harness.checkpointAsync("Before discard", ["src"]);
+    await harness.writeAsync("a.txt", "alpha 2");
+    await harness.writeAsync("src/b.txt", "beta 2");
+    await harness.writeAsync("c.txt", "gamma");
+
+    const plan = await harness.planAsync(checkpoint);
+    const result = await harness.restoreAsync(plan);
+    const after = await harness.planAsync(checkpoint);
+
+    assert.deepEqual([...(await harness.treeAsync(checkpoint)).keys()].sort(), ["checkpoint.json", "files/src/b.txt"]);
+    assert.deepEqual(plan.steps.map(u => `${u.path}|${u.action.value}`), [`src/b.txt|${RestoreAction.Replace.value}`]);
+    assert.equal(result.outcome, RestoreOutcome.Restored);
+    assert.deepEqual(await Promise.all(["a.txt", "src/b.txt", "c.txt"].map(async u => await harness.fileTextAsync(u))), ["alpha 2", "beta", "gamma"]);
+    assert.deepEqual([after.steps, after.stays], [[], []]);
+  });
+
+  it("takes its own checkpoint first of only the paths it restores", async t => {
+    const harness = await CheckpointsHarness.startAsync(t);
+    await harness.writeAsync("a.txt", "alpha");
+    await harness.writeAsync("b.txt", "beta");
+    const checkpoint = await harness.checkpointAsync("Before discard", ["a.txt"]);
+    await harness.writeAsync("a.txt", "alpha 2");
+    await harness.writeAsync("b.txt", "beta 2");
+
+    const result = await harness.restoreAsync(await harness.planAsync(checkpoint));
+    const before = result.before ?? assert.fail("The restore took no checkpoint first.");
+
+    assert.equal(result.outcome, RestoreOutcome.Restored);
+    assert.deepEqual([await harness.fileTextAsync("a.txt"), await harness.fileTextAsync("b.txt")], ["alpha", "beta 2"]);
+    assert.deepEqual([...(await harness.treeAsync(before)).keys()].sort(), ["checkpoint.json", "files/a.txt"]);
+    assert.equal((await harness.contentAsync(before, "files/a.txt")).toString(), "alpha 2");
+    assert.deepEqual(JSON.parse((await harness.contentAsync(before, "checkpoint.json")).toString())["paths"], ["a.txt"]);
+  });
 });

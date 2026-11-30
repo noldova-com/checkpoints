@@ -6,7 +6,7 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import type { RmOptions } from "node:fs";
+import type { RmOptions, Stats } from "node:fs";
 import { readdir, type link } from "node:fs/promises";
 
 import {
@@ -103,7 +103,7 @@ export class CheckpointsHost extends CheckpointsService {
     readFreeAsync: typeof FreeSpace.readAsync,
     renameFolderAsync: (from: string, to: string) => Promise<void>,
     removeFolderAsync: (folder: string, options: RmOptions) => Promise<void>,
-    statFileAsync: (file: string) => Promise<{ readonly size: number }>,
+    statFileAsync: (file: string) => Promise<Pick<Stats, "size">>,
     clock: Clock) {
     super();
     const git = new GitRunner(context, build,
@@ -137,7 +137,7 @@ export class CheckpointsHost extends CheckpointsService {
       if (!await this.runner.recoverAsync(store, request.folder.identity, request.folder.path))
         return new CaptureResult(CaptureOutcome.HeldUp, null, null, null);
       const result = await this.capture.captureAsync(store, request.folder.path, request.label,
-        this.settings.read(Resources.followIgnoreFilesSetting) === true ? CaptureMode.IgnoreFiles : CaptureMode.EveryFile, request.asOf, stopped);
+        this.settings.read(Resources.followIgnoreFilesSetting) === true ? CaptureMode.IgnoreFiles : CaptureMode.EveryFile, request.asOf, stopped, request.paths);
       this.pause.report(request.folder.identity, result);
       return result;
     }, signal);
