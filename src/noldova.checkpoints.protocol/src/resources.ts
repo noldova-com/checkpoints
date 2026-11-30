@@ -98,6 +98,8 @@ export class Resources {
   public static readonly restoreRequestModel: string = "RestoreRequest";
   public static readonly restoreResultModel: string = "RestoreResult";
   public static readonly restoreStepModel: string = "RestoreStep";
+  public static readonly serviceBrandKey: string = "noldova.checkpoints.service.v1";
+  public static readonly serviceName: string = "checkpoints.service";
   public static readonly sizeField: string = "size";
   public static readonly spaceFreeField: string = "spaceFree";
   public static readonly spaceNeededField: string = "spaceNeeded";

@@ -58,6 +58,9 @@ The module follows Noldova Desktop's module contract, `documents/MODULES.md` in 
 
 The runtime part publishes one service, and the same calls as `checkpoints.*` methods for the window part.
 
+- The service's abstract class, `CheckpointsService`, and its name, `CheckpointsNames.service`, are in the protocol package, so a module that takes only the protocol, as one that lists `checkpoints` among its optional dependencies does, finds the service with no other package; the module's package re-exports the class.
+  Each instance carries a brand under `CheckpointsNames.serviceBrand`, `Symbol.for("noldova.checkpoints.service.v1")`, and `CheckpointsService.is` checks it, so a module that finds the service with `findService` takes it even when the app holds two copies of the protocol, where `instanceof` would refuse it; the brand's version changes only with a change that breaks the service's callers.
+
 - A folder is named by an identity the app owns and the folder's current path on this device.
   The identity is 1 to 64 characters of lower-case letters, digits and `-`, such as a project's id; the store is keyed by it, so a moved folder keeps its checkpoints.
   The protocol refuses upper case: on Windows and macOS, two identities that differ only in case would share one store but not one queue, so a delete could move the store while a capture writes it.

@@ -24,17 +24,28 @@ npm install --save-exact @noldova/checkpoints
 ```
 
 The install brings the protocol's package and the Git package for the host's target; the Git packages are optional dependencies, each limited to its target by npm's `os` and `cpu` fields.
-The module's runtime part publishes the service `checkpoints.service`, which another runtime part gets with `getService`:
+The module's runtime part publishes the service `checkpoints.service`, whose class and name are in the protocol package.
+A runtime part whose module lists `checkpoints` among its dependencies gets it with `getService`:
 
 ```ts
-import { CheckpointsService } from "@noldova/checkpoints/runtime";
-import { CaptureRequest, FolderReference } from "@noldova/checkpoints.protocol";
+import { CaptureRequest, CheckpointsNames, CheckpointsService, FolderReference } from "@noldova/checkpoints.protocol";
 import type { IRuntimePartContext } from "@noldova/desktop.runtime";
 
 export async function captureAsync(context: IRuntimePartContext): Promise<void> {
-  const checkpoints = context.getService("checkpoints.service", CheckpointsService);
+  const checkpoints = context.getService(CheckpointsNames.service, CheckpointsService);
   const result = await checkpoints.captureAsync(new CaptureRequest(new FolderReference("project-1", "/work/project"), "Turn 3"));
   console.log(result.outcome.value);
+}
+```
+
+One whose module lists it among its optional dependencies finds it with `findService` and `CheckpointsService.is`, which takes the service by its brand, so it holds when the app has two copies of the protocol:
+
+```ts
+import { CheckpointsNames, CheckpointsService } from "@noldova/checkpoints.protocol";
+import type { IRuntimePartContext } from "@noldova/desktop.runtime";
+
+export function findCheckpoints(context: IRuntimePartContext): CheckpointsService | null {
+  return context.findService(CheckpointsNames.service, t => CheckpointsService.is(t));
 }
 ```
 

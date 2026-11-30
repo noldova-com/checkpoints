@@ -12,6 +12,7 @@ import {
   CapturePausedEvent,
   CaptureRequest,
   CaptureResumedEvent,
+  CheckpointsNames,
   CompareRequest,
   DeleteFolderRequest,
   ListRequest,
@@ -27,7 +28,6 @@ import { ExceptionOptions } from "@noldova/context.exceptions";
 import { Failure, FailureCode } from "@noldova/desktop.protocol";
 import { MethodFailureException, type IRuntimePartContext } from "@noldova/desktop.runtime";
 
-import { Resources } from "../resources.ts";
 import { CheckpointsHost } from "./checkpoints-host.ts";
 import type { Clock } from "./clock.ts";
 import { FreeSpace } from "./free-space.ts";
@@ -43,7 +43,7 @@ export class ModuleActivation {
     const resumed = context.declareEvent(CaptureResumedEvent.event);
     const service = new CheckpointsHost(context, build, process.platform, restored, heldUp, paused, resumed, t => new RestoreJournal(t), FreeSpace.hasRoomAsync, link,
       FreeSpace.readAsync, rename, rm, lstat, clock);
-    context.publishService(Resources.serviceName, service);
+    context.publishService(CheckpointsNames.service, service);
     context.registerMethod(CaptureRequest.method, { handleAsync: async t => (await service.captureAsync(ModuleActivation.request(() => CaptureRequest.fromJson(t.payload)), t.signal)).toJson() });
     context.registerMethod(ListRequest.method, { handleAsync: async t => (await service.listAsync(ModuleActivation.request(() => ListRequest.fromJson(t.payload)), t.signal)).toJson() });
     context.registerMethod(CompareRequest.method, { handleAsync: async t => (await service.compareAsync(ModuleActivation.request(() => CompareRequest.fromJson(t.payload)), t.signal)).toJson() });

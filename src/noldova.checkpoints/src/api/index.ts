@@ -29,4 +29,4 @@ export { UnknownJournalRecordException } from "../exceptions/unknown-journal-rec
 export { UnknownLinkKindException } from "../exceptions/unknown-link-kind.exception.ts";
 export { UnsupportedStoreFormatException } from "../exceptions/unsupported-store-format.exception.ts";
 export { RuntimePart } from "../runtime-part.ts";
-export { CheckpointsService } from "../services/checkpoints.service.ts";
+export { CheckpointsService } from "@noldova/checkpoints.protocol";

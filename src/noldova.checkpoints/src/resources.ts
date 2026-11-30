@@ -298,7 +298,6 @@ export class Resources {
   public static readonly rulesFolder: string = "rules";
   public static readonly scriptField: string = "script";
   public static readonly scriptStepModel: string = "ScriptStep";
-  public static readonly serviceName: string = "checkpoints.service";
   public static readonly sizeField: string = "size";
   public static readonly space: string = " ";
   public static readonly spaceCheckInterval: number = 64 * 1024 * 1024;

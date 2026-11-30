@@ -154,11 +154,12 @@ describe("ModuleActivation", { concurrency: true }, () => {
     assert.deepEqual(CheckpointsContext.messagesOf(context.log), ["Starting Git once as the module started failed, so the first command it runs starts it: The program broke as it stopped."]);
   });
 
-  it("publishes the checkpoints service, registers each method and declares each event the module declares", async t => {
+  it("publishes the checkpoints service under the protocol's name, with the protocol's brand, registers each method and declares each event the module declares", async t => {
     const harness = await CheckpointsHarness.startAsync(t);
     const declared = JsonFixture.objectOf(JsonFixture.parse(await readFile(new URL("../../module.json", import.meta.url), "utf8"))["contributes"]);
+    const service = harness.context.services.get("checkpoints.service");
 
-    assert.ok(harness.context.services.get("checkpoints.service") instanceof CheckpointsService);
+    assert.ok(service instanceof CheckpointsService && CheckpointsService.is(service));
     assert.deepEqual([...harness.context.methods.keys()].sort(), JsonFixture.listOf(declared["methods"]).map(t => JsonFixture.textOf(t)).sort());
     assert.deepEqual([...harness.context.events.keys()].sort(), JsonFixture.listOf(declared["events"]).map(t => JsonFixture.textOf(t)).sort());
   });
