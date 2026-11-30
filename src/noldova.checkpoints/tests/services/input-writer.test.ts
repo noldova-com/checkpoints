@@ -85,6 +85,20 @@ describe("InputWriter", { concurrency: true }, () => {
     assert.equal(stream.destroyed, true);
   });
 
+  it("tells its owner of each write the program took, and of none after the program ended early and closed its input", async () => {
+    const stream = new PassThrough();
+    let accepted = 0;
+    const writer = new InputWriter(stream, () => accepted++);
+
+    await writer.writeAsync("ab");
+    await writer.writeAsync(Buffer.from("cd"));
+    const before = accepted;
+    stream.destroy(new PipeError("EPIPE"));
+    await writer.writeAsync("after");
+
+    assert.deepEqual([before, accepted, stream.destroyed], [2, 2, true]);
+  });
+
   it("fails the write it waits on, and each after, with an input error other than the program ending early", async () => {
     const stream = new PassThrough({ highWaterMark: 4 });
     const writer = new InputWriter(stream);

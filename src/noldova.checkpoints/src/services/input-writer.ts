@@ -15,6 +15,7 @@ import { Resources } from "../resources.ts";
 import { Failures } from "./failures.ts";
 
 export class InputWriter {
+  private readonly accepted: () => void;
   private readonly closed: Promise<void>;
   private readonly stream: Writable;
   private checked: number = 0;
@@ -23,7 +24,8 @@ export class InputWriter {
   private stopped: boolean = false;
   private written: number = 0;
 
-  public constructor(stream: Writable) {
+  public constructor(stream: Writable, accepted: () => void = () => undefined) {
+    this.accepted = accepted;
     this.stream = stream;
     this.failure = undefined;
     this.closed = new Promise(resolve => stream.once("close", () => resolve()));
@@ -67,6 +69,8 @@ export class InputWriter {
     if (!this.stream.write(chunk))
       await Promise.race([new Promise<void>(resolve => this.stream.once("drain", () => resolve())), this.closed]);
     this.throwIfFailed();
+    if (!this.stream.destroyed)
+      this.accepted();
     this.written += Object.isString(chunk) ? Buffer.byteLength(chunk) : chunk.length;
     if (!Object.isNull(this.meter) && this.written - this.checked >= this.meter.interval) {
       this.checked = this.written;

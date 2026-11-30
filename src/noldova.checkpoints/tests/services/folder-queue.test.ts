@@ -85,4 +85,69 @@ describe("FolderQueue", { concurrency: true }, () => {
     assert.deepEqual(order, ["first", "next"]);
     assert.equal(await queue.runAsync("a", async () => "again", uncancelled), "again");
   });
+
+  it("gives the cancel to an operation's caller as soon as it is cancelled while it waits, and still runs the next one only after the one before", async () => {
+    const queue = new FolderQueue();
+    const order: string[] = [];
+    const { promise: held, resolve: release } = Promise.withResolvers<void>();
+    const cancel = new AbortController();
+
+    const first = queue.runAsync("a", async () => {
+      await held;
+      order.push("first");
+    }, uncancelled);
+    const cancelled = queue.runAsync("a", async () => {
+      order.push("cancelled");
+    }, cancel.signal);
+    const next = queue.runAsync("a", async () => {
+      order.push("next");
+    }, uncancelled);
+    cancel.abort(new Error("cancelled by its caller"));
+    await assert.rejects(cancelled, /cancelled by its caller/);
+    const whileHeld = [...order];
+    release();
+    await Promise.all([first, next]);
+
+    assert.deepEqual([whileHeld, order], [[], ["first", "next"]]);
+  });
+
+  it("gives the cancel at once to an operation whose signal aborted before it was queued, without running it", async () => {
+    const queue = new FolderQueue();
+    const { promise: held, resolve: release } = Promise.withResolvers<void>();
+    const cancel = new AbortController();
+    cancel.abort(new Error("cancelled before"));
+    let ran = false;
+
+    const first = queue.runAsync("a", async () => await held, uncancelled);
+    await assert.rejects(queue.runAsync("a", async () => {
+      ran = true;
+    }, cancel.signal), /cancelled before/);
+    release();
+    await first;
+
+    assert.equal(ran, false);
+  });
+
+  it("leaves an operation's caller waiting for it when its cancel comes once it runs", async () => {
+    const queue = new FolderQueue();
+    const { promise: held, resolve: release } = Promise.withResolvers<void>();
+    const { promise: running, resolve: run } = Promise.withResolvers<void>();
+    const cancel = new AbortController();
+    let settled = false;
+
+    const operation = queue.runAsync("a", async () => {
+      run();
+      await held;
+      return "ended";
+    }, cancel.signal).finally(() => {
+      settled = true;
+    });
+    await running;
+    cancel.abort(new Error("cancelled while it runs"));
+    await Promise.resolve();
+    const before = settled;
+    release();
+
+    assert.deepEqual([before, await operation], [false, "ended"]);
+  });
 });

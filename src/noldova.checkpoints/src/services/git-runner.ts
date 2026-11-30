@@ -7,7 +7,7 @@
  */
 
 import path from "node:path";
-import type { Readable } from "node:stream";
+import { pipeline, Transform, type Readable } from "node:stream";
 
 import "@noldova/context.core";
 import { ProcessRequest, type IRuntimePartContext } from "@noldova/desktop.runtime";
@@ -43,7 +43,7 @@ export class GitRunner {
   }
 
   public async batchAsync<T>(store: FolderStore, input: string, read: (output: GitProcess) => Promise<T>, signal: AbortSignal): Promise<T> {
-    return await this.limitAsync(signal, this.limits.batchIdleMilliseconds, async deadline => await this.useAsync(store, Resources.catFileCommand,
+    return await this.limitAsync(signal, this.limits.batchIdleMilliseconds, Resources.catFileCommand, async deadline => await this.useAsync(store, Resources.catFileCommand,
       [Resources.batchCommandOption, Resources.bufferOption], "", async running => {
         const [, output] = await Promise.all([running.input.writeAsync(`${input}${Resources.batchFlush}`), read(running)]);
         return output;
@@ -51,16 +51,17 @@ export class GitRunner {
   }
 
   public async importAsync<T>(store: FolderStore, write: (input: InputWriter) => Promise<T>, signal: AbortSignal): Promise<ImportResult<T>> {
-    return await this.useAsync(store, Resources.fastImportCommand, Resources.fastImportOptions, Resources.fastImportHeader, async (running): Promise<ImportResult<T>> => {
-      const written = await write(running.input);
-      if (running.input.isStopped) {
-        await running.endAsync("", this.limits.stopMilliseconds);
-        return new ImportResult(written, null);
-      }
-      running.input.stopMetering();
-      await running.input.writeAsync(Resources.fastImportCheckpoint);
-      return new ImportResult(written, await running.readLineAsync());
-    }, signal, null);
+    return await this.limitAsync(signal, this.limits.batchIdleMilliseconds, Resources.fastImportCommand, async deadline => await this.useAsync(store, Resources.fastImportCommand,
+      Resources.fastImportOptions, Resources.fastImportHeader, async (running): Promise<ImportResult<T>> => {
+        const written = await write(running.input);
+        if (running.input.isStopped) {
+          await running.endAsync("", this.limits.stopMilliseconds);
+          return new ImportResult(written, null);
+        }
+        running.input.stopMetering();
+        await running.input.writeAsync(Resources.fastImportCheckpoint);
+        return new ImportResult(written, await running.readLineAsync());
+      }, signal, deadline));
   }
 
   public async stopStoreAsync(store: FolderStore, commands: readonly string[] = [Resources.catFileCommand, Resources.fastImportCommand]): Promise<void> {
@@ -77,7 +78,7 @@ export class GitRunner {
   }
 
   public async runLongAsync(store: FolderStore, command: string, commandArguments: readonly string[], signal: AbortSignal): Promise<Buffer> {
-    return await this.readLongAsync(store, command, commandArguments, "", t => GitRunner.readAllAsync(t), signal);
+    return await this.executeAsync(store, command, commandArguments, "", t => GitRunner.readAllAsync(t), signal, signal);
   }
 
   public async readAsync<T>(
@@ -87,7 +88,7 @@ export class GitRunner {
     input: Uint8Array | string,
     read: (output: Readable) => Promise<T>,
     signal: AbortSignal): Promise<T> {
-    return await this.limitAsync(signal, this.limits.commandMilliseconds, async deadline => await this.executeAsync(store, command, commandArguments, input, read, signal,
+    return await this.limitAsync(signal, this.limits.commandMilliseconds, command, async deadline => await this.executeAsync(store, command, commandArguments, input, read, signal,
       deadline.signal));
   }
 
@@ -98,12 +99,13 @@ export class GitRunner {
     input: Uint8Array | string,
     read: (output: Readable) => Promise<T>,
     signal: AbortSignal): Promise<T> {
-    return await this.executeAsync(store, command, commandArguments, input, read, signal, signal);
+    return await this.limitAsync(signal, this.limits.batchIdleMilliseconds, command, async deadline => await this.executeAsync(store, command, commandArguments, input,
+      async output => await read(GitRunner.watchedOf(output, deadline)), signal, deadline.signal));
   }
 
   public async startOnceAsync(moduleFolder: string, signal: AbortSignal): Promise<number> {
     const started = this.clock.elapsed();
-    return await this.limitAsync(signal, this.limits.commandMilliseconds, async deadline => {
+    return await this.limitAsync(signal, this.limits.commandMilliseconds, Resources.gitVersionArgument, async deadline => {
       const program = await this.context.startProcessAsync(new ProcessRequest(this.build.program, [Resources.gitVersionArgument], this.build.execPath,
         this.isolationOf(moduleFolder, path.join(moduleFolder, Resources.emptyFile)), [], deadline.signal));
       program.input.end();
@@ -133,11 +135,11 @@ export class GitRunner {
     });
     const writer = new InputWriter(program.input);
     const writing = writer.writeAsync(input).finally(() => writer.end());
-    const [exit, output, errors] = await Promise.all([
-      program.exited, read(program.output), GitRunner.readAllAsync(program.errors), writing
-    ]).catch(async (error: unknown) => {
-      await program.stopAsync();
-      await program.exited;
+    const work = Promise.all([program.exited, read(program.output), GitRunner.readAllAsync(program.errors), writing]);
+    const [exit, output, errors] = await GitRunner.raceStopAsync(work, stop, program.exited).catch(async (error: unknown) => {
+      if (!await this.settlesWithinAsync(program.stopAsync().then(() => program.exited), this.limits.stopMilliseconds))
+        this.context.log.write(Resources.formatGitNotExited(command, this.limits.stopMilliseconds));
+      await this.settlesWithinAsync(work, this.limits.stopMilliseconds);
       if (signal.aborted)
         throw signal.reason;
       throw stop.aborted ? new GitStoppedException(command, "") : error;
@@ -157,8 +159,8 @@ export class GitRunner {
     first: string,
     use: (running: GitProcess) => Promise<T>,
     signal: AbortSignal,
-    deadline: CommandDeadline | null): Promise<T> {
-    const stop = Object.isNull(deadline) ? signal : deadline.signal;
+    deadline: CommandDeadline): Promise<T> {
+    const stop = deadline.signal;
     if (stop.aborted)
       throw stop.reason;
     this.timers.get(store.folder)?.cancel();
@@ -180,23 +182,27 @@ export class GitRunner {
       };
       stop.addEventListener("abort", kill, { once: true });
       let failure: unknown;
+      let using: Promise<unknown> = Promise.resolve();
       try {
         if (stop.aborted)
           throw stop.reason;
-        return await use(running);
+        const used = use(running);
+        using = used;
+        return await GitRunner.raceStopAsync(used, stop);
       }
       catch (error) {
         if (live.get(command) === running)
           live.delete(command);
         if (command === Resources.fastImportCommand && !stop.aborted)
           await running.endAsync("", this.limits.stopMilliseconds);
-        else
-          await running.stopAsync();
-        failure = signal.aborted ? signal.reason : stop.aborted ? await running.stoppedAsync() : error;
+        else if (!await this.settlesWithinAsync(running.stopAsync().then(() => running.exited), this.limits.stopMilliseconds))
+          this.context.log.write(Resources.formatGitNotExited(command, this.limits.stopMilliseconds));
+        await this.settlesWithinAsync(using, this.limits.stopMilliseconds);
+        failure = signal.aborted ? signal.reason : stop.aborted ? running.hasExited ? await running.stoppedAsync() : new GitStoppedException(command, "") : error;
       }
       finally {
         stop.removeEventListener("abort", kill);
-        await killing;
+        await this.settlesWithinAsync(killing, this.limits.stopMilliseconds);
       }
       throw failure;
     }
@@ -277,14 +283,49 @@ export class GitRunner {
     };
   }
 
-  private async limitAsync<T>(signal: AbortSignal, milliseconds: number, run: (deadline: CommandDeadline) => Promise<T>): Promise<T> {
+  private async limitAsync<T>(signal: AbortSignal, milliseconds: number, command: string, run: (deadline: CommandDeadline) => Promise<T>): Promise<T> {
     const deadline = new CommandDeadline(signal, milliseconds, this.clock);
+    return await run(deadline).catch((error: unknown) => {
+      if (deadline.hasExpired)
+        this.context.log.write(Resources.formatGitTimedOut(command, milliseconds));
+      throw error;
+    }).finally(() => deadline.clear());
+  }
+
+  private static async raceStopAsync<T>(work: Promise<T>, stop: AbortSignal, ended: Promise<unknown> = work): Promise<T> {
+    const { promise: stopped, reject } = Promise.withResolvers<never>();
+    const halt = (): void => reject(stop.reason);
+    const ignore = (): void => stop.removeEventListener("abort", halt);
+    if (stop.aborted)
+      halt();
+    else
+      stop.addEventListener("abort", halt, { once: true });
+    ended.then(ignore, ignore);
     try {
-      return await run(deadline);
+      return await Promise.race([work, stopped]);
     }
     finally {
-      deadline.clear();
+      ignore();
     }
+  }
+
+  private async settlesWithinAsync(settling: Promise<unknown>, limit: number): Promise<boolean> {
+    const { promise: late, resolve } = Promise.withResolvers<boolean>();
+    const timer = this.clock.schedule(() => resolve(false), limit);
+    const settled = await Promise.race([settling.then(() => true, () => true), late]);
+    timer.cancel();
+    return settled;
+  }
+
+  private static watchedOf(output: Readable, deadline: CommandDeadline): Readable {
+    const watched = new Transform({
+      transform: (chunk: Buffer, _encoding, done) => {
+        deadline.restart();
+        done(null, chunk);
+      }
+    });
+    pipeline(output, watched, () => undefined);
+    return watched;
   }
 
   private static async readAllAsync(stream: Readable): Promise<Buffer> {

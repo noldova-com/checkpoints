@@ -26,6 +26,10 @@ export class CommandDeadline {
     this.timer = this.start();
   }
 
+  public get hasExpired(): boolean {
+    return this.limit.signal.aborted;
+  }
+
   public clear(): void {
     this.timer?.cancel();
     this.timer = undefined;
