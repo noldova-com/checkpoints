@@ -4,6 +4,19 @@
 
 Each version's section is written by the pull request that changes the version, from the pull requests merged since the previous version; other pull requests don't edit this file.
 
+## 0.0.5
+
+- A capture can be limited to given paths, so an app that changes a few files itself, such as a discard in a source control app, takes its checkpoint without waiting for or being refused by the rest of a large folder.
+  - `CaptureRequest.paths` holds the paths, relative to the folder with `/` between names, each matching the module's own path exactly, letter case and Unicode normalisation included; `null`, the default and what a request without the field reads as, captures the whole folder.
+  - The checkpoint holds the given paths, and everything under one that is a folder, as the capture reads them, an absent one as absent, and every other path as the last checkpoint had it, so a compare with the checkpoint before shows only the given paths changing.
+  - The 1 GiB limit and the free space count only what the capture reads.
+  - A preview or restore of such a checkpoint changes only paths at or under its paths, even when it names no paths or wider ones, and the restore's own `Before restore` checkpoint takes only those paths and any folder above them the restore puts back.
+  - `checkpoint.json` goes to format version 4, with `paths`; version 2 and 3 records read as whole-folder checkpoints.
+- A folder too large to capture whole no longer blocks every capture: a capture of given paths that fit is taken after a whole one is refused as over 1 GiB.
+- Checkpoints needs Noldova Desktop 0.0.21 or later and context's packages 0.0.18 or later:
+  - `@noldova/checkpoints` takes `@noldova/desktop.protocol` and `@noldova/desktop.runtime` at `>=0.0.21 <0.1.0`, and `module.json`'s `noldovaDesktop` is `>=0.0.21 <0.1.0`;
+  - both packages take `@noldova/context.core`, `@noldova/context.exceptions` and `@noldova/context.json` at `>=0.0.18 <0.1.0`.
+
 ## 0.0.4
 
 - A turn no longer has to wait for its checkpoint: `CaptureRequest.asOf`, the time the turn started, lets the app take it in the background once the turn is under way or done, and the checkpoint keeps the folder as it was at `asOf`.
