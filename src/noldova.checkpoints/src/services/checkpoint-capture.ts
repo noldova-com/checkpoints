@@ -82,7 +82,8 @@ export class CheckpointCapture {
     const parent = await this.lister.findNewestAsync(store, signal);
     const cutoff = Object.isNull(asOf) ? null : BigInt(asOf.getTime()) * Resources.nanosecondsPerMillisecond - Resources.racyWindowNanoseconds;
     const scope = new RestoreScope(paths);
-    const entries = walk.entries.filter(t => scope.includes(t.path));
+    const isInScope = (entry: { readonly path: string }): boolean => scope.includes(entry.path);
+    const entries = walk.entries.filter(isInScope);
     const adding = entries.reduce((sum, t) => CheckpointCapture.needsRead(t, index, cutoff) ? sum + t.size : sum, 0);
     if (adding > Resources.maximumCaptureContent)
       return new CaptureResult(CaptureOutcome.TooLarge, null, null, null, adding, Resources.maximumCaptureContent);
@@ -93,7 +94,7 @@ export class CheckpointCapture {
     const kept: IndexEntry[] = index.entries.filter(t => !scope.includes(t.path));
     let files: readonly IndexEntry[] = kept;
     const earlierPaths: string[] = [];
-    const unreadPaths: UnreadPath[] = walk.unreadPaths.filter(t => scope.includes(t.path));
+    const unreadPaths: UnreadPath[] = walk.unreadPaths.filter(isInScope);
     const keepEarlier = (path: string): void => {
       const earlier = index.find(path);
       if (Object.isNull(earlier))
@@ -141,7 +142,7 @@ export class CheckpointCapture {
       const taken = new Checkpoint(this.ids.next(), time, mode, label, unreadPaths.filter(isOutside));
       const ignoreRecord = Object.isNull(walk.rules) ? null : new IgnoreRecord(walk.rules.ignoresCase, walk.rules.repositoryFolders);
       const emptyFolders = walk.emptyFolders.filter(t => scope.includes(t) && !replaced.includes(t) && !isInside(t));
-      const record = new CheckpointRecord(taken, emptyFolders, walk.links.filter(t => scope.includes(t.path) && isOutside(t)), ignoreRecord, earlierPaths, paths);
+      const record = new CheckpointRecord(taken, emptyFolders, walk.links.filter(isInScope).filter(isOutside), ignoreRecord, earlierPaths, paths);
       await input.writeAsync(CheckpointCapture.formatCommit(taken, parent, files));
       for (const file of walk.rules?.files ?? [])
         await input.writeAsync(CheckpointCapture.formatInline(GitPath.ofRule(file.folderPath), file.content));
