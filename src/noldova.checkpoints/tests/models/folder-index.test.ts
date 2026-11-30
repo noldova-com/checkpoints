@@ -25,13 +25,13 @@ describe("FolderIndex", { concurrency: true }, () => {
     new WalkedEntry(path, `/project/${path}`, EntryKind.File, StatsFixture.of("file", 0o100644n, 0n, modified, modified, 1n));
 
   it("vouches for a file the walk found as it left it, more than two seconds before the last capture started", () => {
-    const index = new FolderIndex(10n * second, [IndexEntry.of(walked("a.txt", 7n * second), objectId)]);
+    const index = new FolderIndex(10n * second, [IndexEntry.of(walked("a.txt", 7n * second), objectId)], null);
 
     assert.equal(index.findUnchanged(walked("a.txt", 7n * second))?.objectId, objectId);
   });
 
   it("finds the entry it holds for a path, changed or not, and none for a path it doesn't know", () => {
-    const index = new FolderIndex(10n * second, [IndexEntry.of(walked("a.txt", 9n * second), objectId)]);
+    const index = new FolderIndex(10n * second, [IndexEntry.of(walked("a.txt", 9n * second), objectId)], null);
 
     assert.equal(index.find("a.txt")?.objectId, objectId);
     assert.equal(index.find("b.txt"), null);
@@ -39,26 +39,35 @@ describe("FolderIndex", { concurrency: true }, () => {
   });
 
   it("vouches for no file it doesn't know, nor one written within two seconds of the last capture's start", () => {
-    const index = new FolderIndex(10n * second, [IndexEntry.of(walked("a.txt", 8n * second), objectId)]);
+    const index = new FolderIndex(10n * second, [IndexEntry.of(walked("a.txt", 8n * second), objectId)], null);
 
     assert.equal(index.findUnchanged(walked("a.txt", 8n * second)), null);
     assert.equal(index.findUnchanged(walked("b.txt", 7n * second)), null);
     assert.equal(FolderIndex.Empty.findUnchanged(walked("a.txt", 7n * second)), null);
   });
 
-  it("writes and reads its start and entries, with its format version", () => {
-    const index = new FolderIndex(1760000000123456789n, [IndexEntry.of(walked("a.txt", 1n), objectId)]);
+  it("writes and reads its start, entries and the checkpoint that wrote it, with its format version", () => {
+    const index = new FolderIndex(1760000000123456789n, [IndexEntry.of(walked("a.txt", 1n), objectId)], "01890a5d-ac96-774b-bcce-b302099a8057");
     const json = index.toJson();
 
-    assert.equal(json["formatVersion"], 1);
+    assert.equal(json["formatVersion"], 2);
     assert.equal(json["start"], "1760000000123456789");
+    assert.equal(json["checkpoint"], "01890a5d-ac96-774b-bcce-b302099a8057");
     assert.deepEqual(FolderIndex.fromJson(json).toJson(), json);
     assert.deepEqual(FolderIndex.fromJson(json).entries.map(t => t.path), ["a.txt"]);
+    assert.equal(FolderIndex.fromJson({ ...json, checkpoint: null }).checkpoint, null);
+  });
+
+  it("reads an index of format version 1 as naming no checkpoint", () => {
+    const index = FolderIndex.fromJson({ formatVersion: 1, start: "5", entries: [] });
+
+    assert.deepEqual([index.start, index.entries, index.checkpoint], [5n, [], null]);
   });
 
   it("refuses an index of a format version it doesn't read", () => {
-    assert.throws(() => FolderIndex.fromJson({ formatVersion: 2, start: "0", entries: [] }),
-      new UnsupportedStoreFormatException("2"));
+    assert.throws(() => FolderIndex.fromJson({ formatVersion: 3, start: "0", checkpoint: null, entries: [] }),
+      new UnsupportedStoreFormatException("3"));
+    assert.throws(() => FolderIndex.fromJson({ formatVersion: 1, start: "0", checkpoint: null, entries: [] }), new JsonException("The field is not part of this record, which accepts no unknown fields.", "FolderIndex.checkpoint"));
     assert.throws(() => FolderIndex.fromJson({ formatVersion: 1, start: "0", entries: [], more: [] }), new JsonException("The field is not part of this record, which accepts no unknown fields.", "FolderIndex.more"));
   });
 });

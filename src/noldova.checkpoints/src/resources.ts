@@ -117,6 +117,7 @@ export class Resources {
   public static readonly fileLinkType: string = "file";
   public static readonly filesFolder: string = "files";
   public static readonly folderFile: string = "folder.json";
+  public static readonly folderIndexFormatVersion: number = 2;
   public static readonly folderIndexModel: string = "FolderIndex";
   public static readonly folderLinkType: string = "dir";
   public static readonly folderRecordModel: string = "FolderRecord";

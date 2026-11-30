@@ -93,7 +93,8 @@ export class CheckpointCapture {
     if (free < Resources.spaceMargin + adding)
       return new CaptureResult(CaptureOutcome.LowDiskSpace, null, free, Resources.spaceMargin + adding);
 
-    const earlier = await this.lister.readRecordsAsync(store, Object.isNull(paths) || Object.isNull(parent) ? [] : [parent], signal);
+    const source = Object.isNull(index.checkpoint) ? parent : `${Resources.checkpointReferencePrefix}${index.checkpoint}`;
+    const earlier = await this.lister.readRecordsAsync(store, Object.isNull(paths) || Object.isNull(source) ? [] : [source], signal);
     const kept: IndexEntry[] = index.entries.filter(isOutOfScope);
     let files: readonly IndexEntry[] = kept;
     const earlierPaths: string[] = [];
@@ -161,7 +162,7 @@ export class CheckpointCapture {
     }
 
     const checkpoint = imported;
-    await StoreFile.writeAsync(store.indexFile, new FolderIndex(Object.isNull(paths) || index.entries.length === 0 ? start : index.start, files).toJson());
+    await StoreFile.writeAsync(store.indexFile, new FolderIndex(Object.isNull(paths) || index.entries.length === 0 ? start : index.start, files, checkpoint.id).toJson());
     await StoreFile.writeAsync(store.folderFile, new FolderRecord(folder).toJson());
     return new CaptureResult(CaptureOutcome.Captured, checkpoint, null, null);
   }
