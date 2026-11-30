@@ -139,8 +139,8 @@ export class CheckpointsHarness {
     await this.host.stopAsync();
   }
 
-  public async captureAsync(label: string | null, asOf: Date | null = null): Promise<CaptureResult> {
-    return await this.service.captureAsync(new CaptureRequest(new FolderReference(CheckpointsHarness.identity, this.folder), label, asOf));
+  public async captureAsync(label: string | null, asOf: Date | null = null, paths: readonly string[] | null = null): Promise<CaptureResult> {
+    return await this.service.captureAsync(new CaptureRequest(new FolderReference(CheckpointsHarness.identity, this.folder), label, asOf, paths));
   }
 
   public async createServiceAsync(seams: ServiceSeams): Promise<CheckpointsHost> {

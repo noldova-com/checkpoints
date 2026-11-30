@@ -99,7 +99,9 @@ export class RestoreRunner {
     if (!await this.hasRoomAsync(request.folder.path, store.folder, planned.plan.bytesToWrite, planned.plan.spaceNeeded - planned.plan.bytesToWrite))
       return new RestoreResult(RestoreOutcome.LowDiskSpace, null, null);
 
-    const captured = await this.capture.captureAsync(store, request.folder.path, Resources.beforeRestoreLabel, planned.record.checkpoint.mode, null, signal);
+    const scope = RestoreScope.narrow(planned.plan.paths, planned.record.paths);
+    const captured = await this.capture.captureAsync(store, request.folder.path, Resources.beforeRestoreLabel, planned.record.checkpoint.mode, null, signal,
+      Object.isNull(scope) ? null : [...new Set([...scope, ...planned.changes.map(t => t.path)])]);
     if (captured.outcome === CaptureOutcome.LowDiskSpace)
       return new RestoreResult(RestoreOutcome.LowDiskSpace, null, null);
     if (captured.outcome === CaptureOutcome.TooLarge)
@@ -260,7 +262,7 @@ export class RestoreRunner {
     for (const stay of planned.plan.stays)
       for (let folder = stay.path; folder !== ""; folder = RelativePath.parentOf(folder))
         kept.add(folder);
-    const scope = new RestoreScope(planned.plan.paths);
+    const scope = new RestoreScope(RestoreScope.narrow(planned.plan.paths, planned.record.paths));
     const remove = [...walk.folderIds.keys()].filter(t => t !== "" && planned.saved.entryOf(t)?.kind !== PathKind.Folder && !moved.has(t) && !kept.has(t)
       && scope.mayRemove(t, walk));
 

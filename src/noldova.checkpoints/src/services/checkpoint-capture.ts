@@ -33,6 +33,7 @@ import { GitPath } from "./git-path.ts";
 import type { GitRunner } from "./git-runner.ts";
 import type { InputWriter } from "./input-writer.ts";
 import { RelativePath } from "./relative-path.ts";
+import { RestoreScope } from "./restore-scope.ts";
 import { StoreFile } from "./store-file.ts";
 import type { StoreOpener } from "./store-opener.ts";
 
@@ -66,7 +67,7 @@ export class CheckpointCapture {
   }
 
   public async captureAsync(
-    store: FolderStore, folder: string, label: string | null, mode: CaptureMode, asOf: Date | null, signal: AbortSignal
+    store: FolderStore, folder: string, label: string | null, mode: CaptureMode, asOf: Date | null, signal: AbortSignal, paths: readonly string[] | null = null
   ): Promise<CaptureResult> {
     if (!await Failures.recoverAsync(stat(folder).then(t => t.isDirectory()), t => Failures.isAbsent(t), false))
       return new CaptureResult(CaptureOutcome.FolderMissing, null, null, null);
@@ -80,17 +81,19 @@ export class CheckpointCapture {
     const index = await StoreFile.readAsync(store.indexFile, t => FolderIndex.fromJson(t)) ?? FolderIndex.Empty;
     const parent = await this.lister.findNewestAsync(store, signal);
     const cutoff = Object.isNull(asOf) ? null : BigInt(asOf.getTime()) * Resources.nanosecondsPerMillisecond - Resources.racyWindowNanoseconds;
-    const adding = walk.entries.reduce((sum, t) => CheckpointCapture.needsRead(t, index, cutoff) ? sum + t.size : sum, 0);
+    const scope = new RestoreScope(paths);
+    const entries = walk.entries.filter(t => scope.includes(t.path));
+    const adding = entries.reduce((sum, t) => CheckpointCapture.needsRead(t, index, cutoff) ? sum + t.size : sum, 0);
     if (adding > Resources.maximumCaptureContent)
       return new CaptureResult(CaptureOutcome.TooLarge, null, null, null, adding, Resources.maximumCaptureContent);
     const free = await this.readFreeAsync(store.folder);
     if (free < Resources.spaceMargin + adding)
       return new CaptureResult(CaptureOutcome.LowDiskSpace, null, free, Resources.spaceMargin + adding);
 
-    const kept: IndexEntry[] = [];
+    const kept: IndexEntry[] = index.entries.filter(t => !scope.includes(t.path));
     let files: readonly IndexEntry[] = kept;
     const earlierPaths: string[] = [];
-    const unreadPaths: UnreadPath[] = [...walk.unreadPaths];
+    const unreadPaths: UnreadPath[] = walk.unreadPaths.filter(t => scope.includes(t.path));
     const keepEarlier = (path: string): void => {
       const earlier = index.find(path);
       if (Object.isNull(earlier))
@@ -106,7 +109,7 @@ export class CheckpointCapture {
         left = await this.readFreeAsync(store.folder);
         return left >= Resources.spaceMargin + Math.max(adding - written, 0);
       });
-      for (const entry of walk.entries) {
+      for (const entry of entries) {
         signal.throwIfAborted();
         const known = index.findUnchanged(entry);
         if (entry.isTooLarge)
@@ -127,7 +130,7 @@ export class CheckpointCapture {
             unreadPaths.push(result);
         }
       }
-      const gone = CheckpointCapture.goneSince(index, walk, cutoff);
+      const gone = CheckpointCapture.goneSince(index, walk, cutoff).filter(t => scope.includes(t));
       for (const path of gone)
         keepEarlier(path);
 
@@ -137,8 +140,8 @@ export class CheckpointCapture {
       files = kept.filter(isOutside);
       const taken = new Checkpoint(this.ids.next(), time, mode, label, unreadPaths.filter(isOutside));
       const ignoreRecord = Object.isNull(walk.rules) ? null : new IgnoreRecord(walk.rules.ignoresCase, walk.rules.repositoryFolders);
-      const emptyFolders = walk.emptyFolders.filter(t => !replaced.includes(t) && !isInside(t));
-      const record = new CheckpointRecord(taken, emptyFolders, walk.links.filter(isOutside), ignoreRecord, earlierPaths);
+      const emptyFolders = walk.emptyFolders.filter(t => scope.includes(t) && !replaced.includes(t) && !isInside(t));
+      const record = new CheckpointRecord(taken, emptyFolders, walk.links.filter(t => scope.includes(t.path) && isOutside(t)), ignoreRecord, earlierPaths, paths);
       await input.writeAsync(CheckpointCapture.formatCommit(taken, parent, files));
       for (const file of walk.rules?.files ?? [])
         await input.writeAsync(CheckpointCapture.formatInline(GitPath.ofRule(file.folderPath), file.content));
@@ -152,7 +155,7 @@ export class CheckpointCapture {
     }
 
     const checkpoint = imported;
-    await StoreFile.writeAsync(store.indexFile, new FolderIndex(start, files).toJson());
+    await StoreFile.writeAsync(store.indexFile, new FolderIndex(Object.isNull(paths) || index.entries.length === 0 ? start : index.start, files).toJson());
     await StoreFile.writeAsync(store.folderFile, new FolderRecord(folder).toJson());
     return new CaptureResult(CaptureOutcome.Captured, checkpoint, null, null);
   }

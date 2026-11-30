@@ -63,7 +63,7 @@ describe("CheckpointCapture", { concurrency: true }, () => {
     assert.equal((await harness.contentAsync(checkpoint, "files/.git~")).toString(), "kept");
     assert.equal(tree.get("files/a.txt")?.mode, "100644");
     assert.deepEqual(JSON.parse((await harness.contentAsync(checkpoint, "checkpoint.json")).toString()), {
-      formatVersion: 3, checkpoint: checkpoint.toJson(), emptyFolders: ["logs"], links: [], ignoreRules: null, earlierPaths: []
+      formatVersion: 4, checkpoint: checkpoint.toJson(), emptyFolders: ["logs"], links: [], ignoreRules: null, earlierPaths: [], paths: null
     });
     assert.equal(checkpoint.label, "Turn 3");
     assert.equal(checkpoint.mode, CaptureMode.EveryFile);

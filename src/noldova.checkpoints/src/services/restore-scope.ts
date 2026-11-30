@@ -20,6 +20,15 @@ export class RestoreScope {
     this.paths = paths;
   }
 
+  public static narrow(requested: readonly string[] | null, captured: readonly string[] | null): readonly string[] | null {
+    if (Object.isNull(captured))
+      return requested;
+    if (Object.isNull(requested))
+      return captured;
+    const within = (path: string, folder: string): boolean => path === folder || RestoreScope.isUnder(path, folder);
+    return [...new Set([...requested.filter(t => captured.some(u => within(t, u))), ...captured.filter(t => requested.some(u => within(t, u)))])];
+  }
+
   public includes(relativePath: string): boolean {
     return Object.isNull(this.paths) || this.paths.some(t => relativePath === t || RestoreScope.isUnder(relativePath, t));
   }

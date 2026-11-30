@@ -1391,11 +1391,23 @@ export declare class CaptureRequest {
   public readonly label: string | null;
 
   /**
+   * The paths the capture is limited to, relative to the folder with "/" between names, or `null` for the whole folder. Each must equal
+   * the module's own path for it exactly, letter case and Unicode normalisation included; one holding "\" is refused on every system. The
+   * checkpoint holds each path, and everything at or under one that is a folder, as the capture reads it, an absent path as absent, and
+   * every other path as the newest checkpoint held it; the content limit and the free space count only what the capture reads. A preview
+   * or restore of the checkpoint changes only those paths. The wire form holds the paths, as `null` for the whole folder, and a wire form
+   * without them reads as `null`.
+   */
+  public readonly paths: readonly string[] | null;
+
+  /**
    * @param folder The folder to take a checkpoint of.
    * @param label The label to attach, of up to 1,024 characters, or `null`.
    * @param asOf The time the checkpoint stands for, or `null`, the default, for the folder as the capture reads it; the request keeps a
    * copy.
-   * @throws {ProtocolException} Thrown synchronously when the label is longer than 1,024 characters, or the time is no date.
+   * @param paths The paths the capture is limited to, or `null`, the default, for the whole folder; the request keeps a copy.
+   * @throws {ProtocolException} Thrown synchronously when the label is longer than 1,024 characters, the time is no date, or a path has
+   * an empty name, "." or "..", or holds "\" on any system.
    * @example
    * ```ts
    * import { CaptureRequest, FolderReference } from "@noldova/checkpoints.protocol";
@@ -1404,7 +1416,7 @@ export declare class CaptureRequest {
    * console.log(CaptureRequest.method, request.toJson());
    * ```
    */
-  public constructor(folder: FolderReference, label: string | null, asOf?: Date | null);
+  public constructor(folder: FolderReference, label: string | null, asOf?: Date | null, paths?: readonly string[] | null);
 
   /**
    * Reads a request from its wire form.
@@ -2828,7 +2840,8 @@ export declare class PreviewRequest {
    * the module's own path for it exactly, as a comparison gives it, letter case and Unicode normalisation included; one holding "\"
    * is refused on every system. The wire form always holds the paths, as `null` for the whole folder, and a wire form without them is
    * refused. The plan changes only paths at or under one of them, and a folder above one that the checkpoint holds as a folder and the
-   * folder now holds as something else; everything else stays as it is now and is left out of the plan's state.
+   * folder now holds as something else; everything else stays as it is now and is left out of the plan's state. A checkpoint captured
+   * with paths is restored only at or under those, whatever paths the preview gives.
    */
   public readonly paths: readonly string[] | null;
 

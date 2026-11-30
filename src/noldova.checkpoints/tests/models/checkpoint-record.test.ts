@@ -22,14 +22,16 @@ describe("CheckpointRecord", { concurrency: true }, () => {
   const checkpoint = new Checkpoint("019a0b6c-7d1e-7f00-8abc-0123456789ab", new Date("2026-10-18T12:00:00.000Z"), CaptureMode.EveryFile, "Turn 3",
     [new UnreadPath("locked.db", UnreadReason.Denied, null)]);
   const json = {
-    formatVersion: 3,
+    formatVersion: 4,
     checkpoint: checkpoint.toJson(),
     emptyFolders: ["logs"],
     links: [{ path: "out", linkKind: "Folder" }],
     ignoreRules: null,
-    earlierPaths: []
+    earlierPaths: [],
+    paths: null
   };
-  const olderJson = Object.fromEntries(Object.entries(json).filter(([t]) => t !== "earlierPaths"));
+  const version3Json = Object.fromEntries(Object.entries({ ...json, formatVersion: 3 }).filter(([t]) => t !== "paths"));
+  const olderJson = Object.fromEntries(Object.entries(version3Json).filter(([t]) => t !== "earlierPaths"));
 
   it("writes the checkpoint with its empty folders and its links' kinds, and reads them back", () => {
     const record = new CheckpointRecord(checkpoint, ["logs"], [new LinkRecord("out", LinkKind.Folder)], null);
@@ -78,12 +80,33 @@ describe("CheckpointRecord", { concurrency: true }, () => {
     assert.deepEqual(new CheckpointRecord(checkpoint, [], [], null).earlierPaths, []);
   });
 
+  it("writes the paths a capture was limited to, as its own copy, and reads them back, with none for a whole capture", () => {
+    const given = ["src", "a.txt"];
+    const record = new CheckpointRecord(checkpoint, [], [], null, [], given);
+    given.length = 0;
+
+    assert.deepEqual(record.toJson()["paths"], ["src", "a.txt"]);
+    assert.deepEqual(CheckpointRecord.fromJson(record.toJson()).paths, ["src", "a.txt"]);
+    assert.equal(new CheckpointRecord(checkpoint, [], [], null).paths, null);
+    assert.equal(CheckpointRecord.fromJson(json).paths, null);
+    assert.throws(() => CheckpointRecord.fromJson({ ...json, paths: [7] }), new JsonException("Expected a string.", "CheckpointRecord.paths.0"));
+  });
+
+  it("reads a record of format version 3, written before captures took paths, as a whole capture, and refuses one that names paths", () => {
+    const read = CheckpointRecord.fromJson(version3Json);
+
+    assert.equal(read.paths, null);
+    assert.deepEqual(read.toJson(), json);
+    assert.throws(() => CheckpointRecord.fromJson({ ...json, formatVersion: 3 }),
+      new JsonException("The field is not part of this record, which accepts no unknown fields.", "CheckpointRecord.paths"));
+  });
+
   it("reads a record of format version 2, written before it kept earlier paths, as one with none, and refuses one that names them", () => {
     const read = CheckpointRecord.fromJson({ ...olderJson, formatVersion: 2 });
 
     assert.deepEqual(read.earlierPaths, []);
     assert.deepEqual(read.toJson(), json);
-    assert.throws(() => CheckpointRecord.fromJson({ ...json, formatVersion: 2, earlierPaths: [] }),
+    assert.throws(() => CheckpointRecord.fromJson({ ...olderJson, formatVersion: 2, earlierPaths: [] }),
       new JsonException("The field is not part of this record, which accepts no unknown fields.", "CheckpointRecord.earlierPaths"));
     assert.throws(() => CheckpointRecord.fromJson({ ...json, earlierPaths: [7] }), new JsonException("Expected a string.", "CheckpointRecord.earlierPaths.0"));
   });
@@ -129,6 +152,6 @@ describe("CheckpointRecord", { concurrency: true }, () => {
   });
 
   it("refuses a record of a format version newer than the one it writes, naming it", () => {
-    assert.throws(() => CheckpointRecord.fromJson({ ...json, formatVersion: 4 }), new UnsupportedStoreFormatException("4"));
+    assert.throws(() => CheckpointRecord.fromJson({ ...json, formatVersion: 5 }), new UnsupportedStoreFormatException("5"));
   });
 });

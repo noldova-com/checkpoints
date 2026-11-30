@@ -69,7 +69,7 @@ export class RestorePlanner {
     const { listing: now, walk } = walked;
     const stays = RestorePlanner.findStays(now, saved, walk);
     const canLink = await LinkProbe.canCreateLinksAsync(store.folder);
-    const scope = new RestoreScope(paths);
+    const scope = new RestoreScope(RestoreScope.narrow(paths, record.paths));
     const changes: PendingChange<FolderFile | SideFolder>[] = [];
     for (const change of ListingComparer.compare(now, saved).filter(t => scope.needs(t))) {
       const reason = RestorePlanner.keepReasonOf(change, saved, now, walk, canLink);

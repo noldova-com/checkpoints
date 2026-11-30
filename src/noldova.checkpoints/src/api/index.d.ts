@@ -816,9 +816,12 @@ export declare abstract class CheckpointsService {
    * dismisses the notification and raises `checkpoints.captureResumed`. It leaves out each file over 10 MiB, listing it as
    * `TooLarge`, and takes no checkpoint when the new and changed files come to over 1 GiB. With the request's `asOf`, it keeps each
    * file changed at or after that time, less two seconds, as the folder's last checkpoint had it, and leaves out one that checkpoint
-   * didn't hold, so an app can take a turn's checkpoint after the turn has started, without holding the turn.
+   * didn't hold, so an app can take a turn's checkpoint after the turn has started, without holding the turn. With the request's
+   * `paths`, it reads only those paths and keeps every other path as the folder's last checkpoint had it, and the size of the new and
+   * changed files, for the limit and the free space, counts only what it reads, so a capture of a few files succeeds in a folder too
+   * large to capture whole.
    *
-   * @param request The folder, the label to attach and the time the turn started, if any.
+   * @param request The folder, the label to attach, the time the turn started, if any, and the paths to read, if limited.
    * @param signal Stops the call; none by default.
    * @returns The checkpoint taken; or the outcome `LowDiskSpace`, with the space free and the space needed in bytes, `TooLarge`,
    *   with the size of the new and changed files and its limit, `FolderMissing` when the folder's path is missing, or `HeldUp` while an interrupted restore of the folder can't finish.
@@ -968,7 +971,8 @@ export declare abstract class CheckpointsService {
 
   /**
    * Restores one of a folder's checkpoints by the plan its preview gave, whole or not at all. It plans again and refuses a plan the
-   * folder has moved on from, then takes a checkpoint of the folder labelled `Before restore`, which undoes the restore. It stages
+   * folder has moved on from, then takes a checkpoint of the folder labelled `Before restore`, limited to the paths the restore may
+   * change when it is limited, which undoes the restore. A checkpoint captured with paths restores only those. It stages
    * new content in a folder of its own at the folder's root, moves each file it replaces or deletes aside and compares it with that
    * checkpoint, so a file another program wrote is never lost; it never writes through a link, never changes a `.git`, and never
    * moves, renames or removes a folder that holds one. A restore that fails rolls back; one interrupted is finished or undone when the folder is next
