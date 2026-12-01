@@ -101,11 +101,16 @@ export class CheckpointCapture {
     }
   }
 
-  // The folder's watch records from before the walk, and takes the checkpoint as its base once the index is written.
+  // The folder's watch records from before the walk, and takes the checkpoint as its base once the index is written; it
+  // starts once the store is open, as Git's fsmonitor daemon runs on the store's git dir.
   private async captureWatchedAsync(
     store: FolderStore, folder: string, label: string | null, mode: CaptureMode, asOf: Date | null, signal: AbortSignal, paths: readonly string[] | null,
     times: PhaseTimes
   ): Promise<CaptureResult> {
+    if (!await Failures.recoverAsync(stat(folder).then(t => t.isDirectory()), t => Failures.isAbsent(t), false))
+      return new CaptureResult(CaptureOutcome.FolderMissing, null, null, null);
+    await this.opener.openAsync(store, signal);
+    times.end(Resources.openPhase);
     const isWhole = Object.isNull(paths) && Object.isNull(asOf);
     const watch = await this.watches.beginAsync(store, folder, isWhole);
     try {
@@ -123,13 +128,8 @@ export class CheckpointCapture {
     store: FolderStore, folder: string, label: string | null, mode: CaptureMode, asOf: Date | null, signal: AbortSignal, paths: readonly string[] | null,
     times: PhaseTimes
   ): Promise<CaptureResult> {
-    if (!await Failures.recoverAsync(stat(folder).then(t => t.isDirectory()), t => Failures.isAbsent(t), false))
-      return new CaptureResult(CaptureOutcome.FolderMissing, null, null, null);
-
     const time = new Date(this.clock.now());
     const start = this.clock.fileTime();
-    await this.opener.openAsync(store, signal);
-    times.end(Resources.openPhase);
     const walk = await this.walker.walkAsync(folder, mode, signal, paths);
     times.end(Resources.walkPhase);
     if (Object.isNull(walk))

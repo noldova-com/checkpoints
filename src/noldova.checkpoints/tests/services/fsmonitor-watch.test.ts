@@ -16,6 +16,7 @@ import "@noldova/context.core";
 import { OwnedProcess, ProcessExit } from "@noldova/desktop.runtime";
 
 import { FsmonitorAnswer } from "../../src/models/fsmonitor-answer.ts";
+import { FsmonitorEndpoint } from "../../src/services/fsmonitor-endpoint.ts";
 import { FsmonitorWatch } from "../../src/services/fsmonitor-watch.ts";
 import { ManualClock } from "../fixtures/manual-clock.fixture.ts";
 
@@ -53,6 +54,22 @@ class Daemon {
   };
 }
 
+// An endpoint that counts how often a watch released it.
+class CountedEndpoint extends FsmonitorEndpoint {
+  public released: number = 0;
+
+  public constructor() {
+    super("endpoint", null);
+  }
+
+  public override async closeAsync(): Promise<void> {
+    this.released++;
+    await Promise.resolve();
+  }
+}
+
+const plain = new FsmonitorEndpoint("endpoint", null);
+
 // What a watch noted and how often it was lost.
 class Notes {
   public lost: number = 0;
@@ -71,7 +88,7 @@ describe("FsmonitorWatch", { concurrency: true }, () => {
     const clock = new ManualClock();
     const notes = new Notes();
 
-    const opening = FsmonitorWatch.openAsync(daemon.start, "endpoint", daemon.query, notes.note, notes.lose, clock, 0);
+    const opening = FsmonitorWatch.openAsync(daemon.start, plain, daemon.query, notes.note, notes.lose, clock, 0);
     await clock.tickOnceScheduledAsync(50);
     await clock.tickOnceScheduledAsync(50);
     const watch = await opening;
@@ -84,7 +101,7 @@ describe("FsmonitorWatch", { concurrency: true }, () => {
   it("notes each path changed since the last answer, without the slash the daemon puts after a folder, and asks with each next token", async () => {
     const daemon = new Daemon(new FsmonitorAnswer("t1", []), new FsmonitorAnswer("t2", ["src/", "src/a.txt"]), new FsmonitorAnswer("t3", []));
     const notes = new Notes();
-    const watch = await FsmonitorWatch.openAsync(daemon.start, "endpoint", daemon.query, notes.note, notes.lose, new ManualClock(), 0);
+    const watch = await FsmonitorWatch.openAsync(daemon.start, plain, daemon.query, notes.note, notes.lose, new ManualClock(), 0);
 
     await Promise.all([watch?.flushAsync(), watch?.flushAsync()]);
 
@@ -96,7 +113,7 @@ describe("FsmonitorWatch", { concurrency: true }, () => {
     for (const answer of [new FsmonitorAnswer("t2", ["a.txt", "/"]), null]) {
       const daemon = new Daemon(new FsmonitorAnswer("t1", []), answer);
       const notes = new Notes();
-      const watch = await FsmonitorWatch.openAsync(daemon.start, "endpoint", daemon.query, notes.note, notes.lose, new ManualClock(), 0);
+      const watch = await FsmonitorWatch.openAsync(daemon.start, plain, daemon.query, notes.note, notes.lose, new ManualClock(), 0);
 
       await watch?.flushAsync();
 
@@ -110,7 +127,7 @@ describe("FsmonitorWatch", { concurrency: true }, () => {
     const cifsSigned = 0xff534d42 | 0;
     const fuse = 0x65735546;
 
-    const watches = await Promise.all([nfs, cifsSigned, fuse].map(async u => await FsmonitorWatch.openAsync(daemon.start, "endpoint", daemon.query, () => undefined,
+    const watches = await Promise.all([nfs, cifsSigned, fuse].map(async u => await FsmonitorWatch.openAsync(daemon.start, plain, daemon.query, () => undefined,
       () => undefined, new ManualClock(), u)));
 
     assert.deepEqual([watches, daemon.asked], [[null, null, null], []]);
@@ -121,7 +138,7 @@ describe("FsmonitorWatch", { concurrency: true }, () => {
     const clock = new ManualClock();
     const notes = new Notes();
 
-    const opening = FsmonitorWatch.openAsync(daemon.start, "endpoint", daemon.query, notes.note, notes.lose, clock, 0);
+    const opening = FsmonitorWatch.openAsync(daemon.start, plain, daemon.query, notes.note, notes.lose, clock, 0);
     await clock.scheduledWithoutIoAsync("the daemon's next try");
     daemon.exit(new ProcessExit(128, null));
     await setImmediate();
@@ -134,7 +151,7 @@ describe("FsmonitorWatch", { concurrency: true }, () => {
   it("gives no watch, stopping the daemon, when it hasn't answered after 100 tries", async () => {
     const daemon = new Daemon();
     const clock = new ManualClock();
-    const opening = FsmonitorWatch.openAsync(daemon.start, "endpoint", daemon.query, () => undefined, () => undefined, clock, 0);
+    const opening = FsmonitorWatch.openAsync(daemon.start, plain, daemon.query, () => undefined, () => undefined, clock, 0);
 
     for (let tries = 1; tries <= 100; tries++)
       await clock.tickOnceScheduledAsync(50);
@@ -146,7 +163,7 @@ describe("FsmonitorWatch", { concurrency: true }, () => {
   it("ends once when the daemon exits on its own, and asks nothing after", async () => {
     const daemon = new Daemon(new FsmonitorAnswer("t1", []));
     const notes = new Notes();
-    const watch = await FsmonitorWatch.openAsync(daemon.start, "endpoint", daemon.query, notes.note, notes.lose, new ManualClock(), 0);
+    const watch = await FsmonitorWatch.openAsync(daemon.start, plain, daemon.query, notes.note, notes.lose, new ManualClock(), 0);
 
     daemon.exit(new ProcessExit(1, null));
     await setImmediate();
@@ -158,7 +175,7 @@ describe("FsmonitorWatch", { concurrency: true }, () => {
   it("stops the daemon when closed, without telling of a loss or asking anything after", async () => {
     const daemon = new Daemon(new FsmonitorAnswer("t1", []));
     const notes = new Notes();
-    const watch = await FsmonitorWatch.openAsync(daemon.start, "endpoint", daemon.query, notes.note, notes.lose, new ManualClock(), 0);
+    const watch = await FsmonitorWatch.openAsync(daemon.start, plain, daemon.query, notes.note, notes.lose, new ManualClock(), 0);
 
     watch?.close();
     await daemon.program.exited;
@@ -171,7 +188,7 @@ describe("FsmonitorWatch", { concurrency: true }, () => {
   it("closes without a failure when stopping the daemon fails", async () => {
     const { promise, resolve } = Promise.withResolvers<ProcessExit>();
     const program = new OwnedProcess(new StreamChild(), "git", new Date(), promise, async () => await Promise.reject(new Error("gone")));
-    const watch = await FsmonitorWatch.openAsync(async () => await Promise.resolve(program), "endpoint", async () => await Promise.resolve(new FsmonitorAnswer("t1", [])),
+    const watch = await FsmonitorWatch.openAsync(async () => await Promise.resolve(program), plain, async () => await Promise.resolve(new FsmonitorAnswer("t1", [])),
       () => undefined, () => undefined, new ManualClock(), 0);
 
     watch?.close();
@@ -179,5 +196,28 @@ describe("FsmonitorWatch", { concurrency: true }, () => {
     resolve(new ProcessExit(0, null));
 
     assert.ok(watch instanceof FsmonitorWatch);
+  });
+
+  it("releases its endpoint when it starts no daemon, gives no watch, ends or is closed", async () => {
+    const [remote, failed, ended, closed] = [new CountedEndpoint(), new CountedEndpoint(), new CountedEndpoint(), new CountedEndpoint()];
+    const silent = new Daemon();
+    const exiting = new Daemon(new FsmonitorAnswer("t1", []));
+    const closing = new Daemon(new FsmonitorAnswer("t1", []));
+    const clock = new ManualClock();
+
+    const watches = [await FsmonitorWatch.openAsync(silent.start, remote, silent.query, () => undefined, () => undefined, clock, 0x6969)];
+    const opening = FsmonitorWatch.openAsync(silent.start, failed, silent.query, () => undefined, () => undefined, clock, 0);
+    await clock.scheduledWithoutIoAsync("the daemon's next try");
+    silent.exit(new ProcessExit(128, null));
+    await setImmediate();
+    clock.tick(50);
+    watches.push(await opening);
+    await FsmonitorWatch.openAsync(exiting.start, ended, exiting.query, () => undefined, () => undefined, clock, 0);
+    exiting.exit(new ProcessExit(1, null));
+    (await FsmonitorWatch.openAsync(closing.start, closed, closing.query, () => undefined, () => undefined, clock, 0))?.close();
+    await closing.program.exited;
+    await setImmediate();
+
+    assert.deepEqual([watches, [remote, failed, ended, closed].map(u => u.released)], [[null, null], [1, 1, 1, 1]]);
   });
 });

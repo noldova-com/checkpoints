@@ -1,0 +1,44 @@
+/**
+ * @license
+ * Copyright (c) Noldova.
+ *
+ * This source code is licensed under the license found in the
+ * LICENSE file in the root directory of this source tree.
+ */
+
+import { mkdtemp, realpath, rm, symlink } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+import "@noldova/context.core";
+
+import { Resources } from "../resources.ts";
+import { FsmonitorClient } from "./fsmonitor-client.ts";
+
+// Where the watch reaches Git's fsmonitor daemon. A Unix socket's path holds at most 103 bytes on macOS and 107 on Linux,
+// and a store's git dir in the app's data folder can be past that: Git reaches the socket from inside its folder, which
+// Node can't, so the watch reaches it through a link in a folder only this user may enter, which it removes when it ends.
+export class FsmonitorEndpoint {
+  private readonly linkFolder: string | null;
+  public readonly path: string;
+
+  public constructor(endpoint: string, linkFolder: string | null) {
+    this.linkFolder = linkFolder;
+    this.path = endpoint;
+  }
+
+  public static async openAsync(gitFolder: string, platform: string): Promise<FsmonitorEndpoint> {
+    const endpoint = FsmonitorClient.pathOf(await realpath(gitFolder), platform);
+    if (platform === Resources.windowsPlatform || Buffer.byteLength(endpoint) <= Resources.socketPathLimit)
+      return new FsmonitorEndpoint(endpoint, null);
+    const linkFolder = await mkdtemp(path.join(tmpdir(), Resources.socketLinkPrefix));
+    const link = path.join(linkFolder, Resources.fsmonitorIpcFile);
+    await symlink(endpoint, link);
+    return new FsmonitorEndpoint(link, linkFolder);
+  }
+
+  public async closeAsync(): Promise<void> {
+    if (!Object.isNull(this.linkFolder))
+      await rm(this.linkFolder, { recursive: true, force: true });
+  }
+}

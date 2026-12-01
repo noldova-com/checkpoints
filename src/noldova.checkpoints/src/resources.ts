@@ -349,6 +349,8 @@ export class Resources {
   public static readonly scriptField: string = "script";
   public static readonly scriptStepModel: string = "ScriptStep";
   public static readonly sizeField: string = "size";
+  public static readonly socketLinkPrefix: string = "noldova-fsmonitor-";
+  public static readonly socketPathLimit: number = 103;
   public static readonly space: string = " ";
   public static readonly spaceCheckInterval: number = 64 * 1024 * 1024;
   public static readonly spaceMargin: number = 2 * 1024 * 1024 * 1024;

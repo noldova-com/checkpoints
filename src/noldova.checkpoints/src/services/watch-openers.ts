@@ -6,13 +6,14 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import { realpath, statfs } from "node:fs/promises";
+import { statfs } from "node:fs/promises";
 
 import "@noldova/context.core";
 
 import type { WatchOpener } from "../models/watch-opener.ts";
 import type { Clock } from "./clock.ts";
 import { FsmonitorClient } from "./fsmonitor-client.ts";
+import { FsmonitorEndpoint } from "./fsmonitor-endpoint.ts";
 import { FsmonitorWatch } from "./fsmonitor-watch.ts";
 
 export class WatchOpeners {
@@ -21,7 +22,7 @@ export class WatchOpeners {
   // FSEvents and Windows's ReadDirectoryChangesW, which Node can't, before it answers.
   public static forPlatform(platform: string, clock: Clock): WatchOpener {
     return async (git, store, folder, note, lose) => await FsmonitorWatch.openAsync(async () => await git.startDaemonAsync(store, folder),
-      FsmonitorClient.pathOf(await realpath(store.gitFolder), platform), async (endpoint, token) => await FsmonitorClient.queryAsync(endpoint, token), note, lose, clock,
+      await FsmonitorEndpoint.openAsync(store.gitFolder, platform), async (endpoint, token) => await FsmonitorClient.queryAsync(endpoint, token), note, lose, clock,
       (await statfs(folder)).type);
   }
 }

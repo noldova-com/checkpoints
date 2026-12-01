@@ -13,6 +13,7 @@ import type { FsmonitorAnswer } from "../models/fsmonitor-answer.ts";
 import type { WatchHandle } from "../models/watch-opener.ts";
 import { Resources } from "../resources.ts";
 import type { Clock } from "./clock.ts";
+import type { FsmonitorEndpoint } from "./fsmonitor-endpoint.ts";
 
 export type FsmonitorQuery = (endpoint: string, token: string) => Promise<FsmonitorAnswer | null>;
 
@@ -20,7 +21,7 @@ export type FsmonitorQuery = (endpoint: string, token: string) => Promise<Fsmoni
 // flushes them before it answers a query with a cookie file in the store's git dir, so a query gives every change made
 // before it. A query that answers "anything may have changed", or anything unexpected, and the daemon's exit end it.
 export class FsmonitorWatch implements WatchHandle {
-  private readonly endpoint: string;
+  private readonly endpoint: FsmonitorEndpoint;
   private readonly lose: () => void;
   private readonly note: (path: string | null) => void;
   private readonly program: OwnedProcess;
@@ -29,7 +30,7 @@ export class FsmonitorWatch implements WatchHandle {
   private isEnded: boolean = false;
   private token: string;
 
-  private constructor(program: OwnedProcess, endpoint: string, token: string, note: (path: string | null) => void, lose: () => void, query: FsmonitorQuery) {
+  private constructor(program: OwnedProcess, endpoint: FsmonitorEndpoint, token: string, note: (path: string | null) => void, lose: () => void, query: FsmonitorQuery) {
     this.endpoint = endpoint;
     this.lose = lose;
     this.note = note;
@@ -42,17 +43,19 @@ export class FsmonitorWatch implements WatchHandle {
   // most; null when the daemon exits first, as for a folder on a network drive, which it refuses, or doesn't answer. A
   // folder on a network or FUSE file system, by its statfs type, isn't watched: a change made from another machine, or
   // by a FUSE file system's own process, gives the system's watch no event.
-  public static async openAsync(start: () => Promise<OwnedProcess>, endpoint: string, query: FsmonitorQuery, note: (path: string | null) => void,
+  public static async openAsync(start: () => Promise<OwnedProcess>, endpoint: FsmonitorEndpoint, query: FsmonitorQuery, note: (path: string | null) => void,
     lose: () => void, clock: Clock, fileSystemType: number): Promise<FsmonitorWatch | null> {
-    if (Resources.remoteFileSystemTypes.includes(fileSystemType >>> 0))
+    if (Resources.remoteFileSystemTypes.includes(fileSystemType >>> 0)) {
+      await endpoint.closeAsync();
       return null;
+    }
     const program = await start();
     let hasExited = false;
     void program.exited.then(() => {
       hasExited = true;
     });
     for (let tries = 0; tries < Resources.fsmonitorStartTries && !hasExited; tries++) {
-      const answer = await query(endpoint, Resources.fsmonitorUnknownToken);
+      const answer = await query(endpoint.path, Resources.fsmonitorUnknownToken);
       if (!Object.isNull(answer)) {
         const watch = new FsmonitorWatch(program, endpoint, answer.token, note, lose, query);
         void program.exited.then(() => watch.end());
@@ -61,12 +64,13 @@ export class FsmonitorWatch implements WatchHandle {
       await new Promise<void>(resolve => clock.schedule(resolve, Resources.fsmonitorStartMilliseconds));
     }
     await program.stopAsync();
+    await endpoint.closeAsync();
     return null;
   }
 
   public close(): void {
     this.isEnded = true;
-    void this.program.stopAsync().catch(() => undefined);
+    void this.program.stopAsync().catch(() => undefined).then(async () => await this.endpoint.closeAsync());
   }
 
   public async flushAsync(): Promise<void> {
@@ -78,7 +82,7 @@ export class FsmonitorWatch implements WatchHandle {
   private async takeAsync(): Promise<void> {
     if (this.isEnded)
       return;
-    const answer = await this.query(this.endpoint, this.token);
+    const answer = await this.query(this.endpoint.path, this.token);
     if (Object.isNull(answer) || answer.isTrivial) {
       this.note(null);
       return;
@@ -92,6 +96,7 @@ export class FsmonitorWatch implements WatchHandle {
     if (this.isEnded)
       return;
     this.isEnded = true;
+    void this.endpoint.closeAsync();
     this.lose();
   }
 }
