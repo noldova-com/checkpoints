@@ -19,6 +19,7 @@ import { FolderRecord } from "../models/folder-record.ts";
 import type { FolderStore } from "../models/folder-store.ts";
 import { IgnoreRecord } from "../models/ignore-record.ts";
 import { IndexEntry } from "../models/index-entry.ts";
+import type { NewestCheckpoint } from "../models/newest-checkpoint.ts";
 import type { PathEntry } from "../models/path-entry.ts";
 import type { WalkResult } from "../models/walk-result.ts";
 import type { WalkedEntry } from "../models/walked-entry.ts";
@@ -115,7 +116,7 @@ export class CheckpointCapture {
     const index = await StoreFile.readAsync(store.indexFile, t => FolderIndex.fromJson(t)) ?? FolderIndex.Empty;
     times.end(Resources.indexReadPhase);
     const newest = await this.lister.findNewestCheckpointAsync(store, signal);
-    const parent = newest?.commit ?? null;
+    const parent = CheckpointCapture.commitOf(newest);
     const base = newest?.isOf(index.checkpoint) === true ? index.entries : null;
     const cutoff = Object.isNull(asOf) ? null : BigInt(asOf.getTime()) * Resources.nanosecondsPerMillisecond - Resources.racyWindowNanoseconds;
     const scope = new RestoreScope(paths);
@@ -230,7 +231,7 @@ export class CheckpointCapture {
     if (!Object.isUndefined(existing))
       return existing;
     const time = new Date(this.clock.now());
-    const parent = await this.lister.findNewestAsync(store, Resources.neverCancelled);
+    const parent = CheckpointCapture.commitOf(await this.lister.findNewestCheckpointAsync(store, Resources.neverCancelled));
     const kept: IndexEntry[] = [];
     const unreadPaths: UnreadPath[] = [];
     return await this.importAsync(store, async input => {
@@ -326,6 +327,10 @@ export class CheckpointCapture {
       ...base.filter(t => !paths.has(t.path)).map(t => Resources.formatFastImportDelete(GitPath.quote(GitPath.ofEntry(t.path)))),
       ...kept.filter(t => !CheckpointCapture.isStored(before.get(t.path), t)).map(t => CheckpointCapture.formatModify(t))
     ];
+  }
+
+  private static commitOf(newest: NewestCheckpoint | null): string | null {
+    return newest?.commit ?? null;
   }
 
   private static isStored(earlier: IndexEntry | undefined, entry: IndexEntry): boolean {

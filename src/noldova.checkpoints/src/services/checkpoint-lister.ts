@@ -26,10 +26,6 @@ export class CheckpointLister {
     this.git = git;
   }
 
-  public async findNewestAsync(store: FolderStore, signal: AbortSignal): Promise<string | null> {
-    return (await this.findNewestCheckpointAsync(store, signal))?.commit ?? null;
-  }
-
   public async findNewestCheckpointAsync(store: FolderStore, signal: AbortSignal): Promise<NewestCheckpoint | null> {
     const remembered = this.newest.get(store.folder);
     if (!Object.isUndefined(remembered))
