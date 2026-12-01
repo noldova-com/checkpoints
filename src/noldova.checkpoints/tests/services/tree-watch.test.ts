@@ -53,8 +53,8 @@ async function openAsync(t: TestContext, watch: Seen, folder: string, lost: stri
 
 const onlyLinux = process.platform === "linux" ? false : "only Linux watches a folder, and macOS's and Windows's watches miss a change made as they start";
 
-describe("TreeWatch", { concurrency: true, skip: onlyLinux }, () => {
-  it("notes each path that changes in the folder or a folder under it, relative to the folder", async t => {
+describe("TreeWatch", { concurrency: true }, () => {
+  it("notes each path that changes in the folder or a folder under it, relative to the folder", { skip: onlyLinux }, async t => {
     const folder = await folderAsync(t, "src/deep");
     const watch = new Seen();
     const lost: string[] = [];
@@ -68,7 +68,7 @@ describe("TreeWatch", { concurrency: true, skip: onlyLinux }, () => {
     assert.deepEqual(lost, []);
   });
 
-  it("watches a folder that comes, with what's in it", async t => {
+  it("watches a folder that comes, with what's in it", { skip: onlyLinux }, async t => {
     const folder = await folderAsync(t);
     const watch = new Seen();
     const lost: string[] = [];
@@ -87,7 +87,7 @@ describe("TreeWatch", { concurrency: true, skip: onlyLinux }, () => {
     assert.deepEqual(lost, []);
   });
 
-  it("lets a folder that goes go, and keeps watching the rest", async t => {
+  it("lets a folder that goes go, and keeps watching the rest", { skip: onlyLinux }, async t => {
     const folder = await folderAsync(t, "gone/deep", "kept");
     const watch = new Seen();
     const lost: string[] = [];
