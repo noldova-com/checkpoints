@@ -15,6 +15,7 @@ import { Resources } from "../resources.ts";
 import { Failures } from "./failures.ts";
 
 export class InputWriter {
+  private readonly abandoned: PromiseWithResolvers<void> = Promise.withResolvers<void>();
   private readonly accepted: () => void;
   private readonly closed: Promise<void>;
   private readonly stream: Writable;
@@ -43,6 +44,11 @@ export class InputWriter {
     return new InputWriter(new Writable({ write: (_chunk, _encoding, done) => done() }));
   }
 
+  public abandon(reason: Error): void {
+    this.failure ??= reason;
+    this.abandoned.resolve();
+  }
+
   public end(): void {
     this.stream.end();
   }
@@ -57,6 +63,11 @@ export class InputWriter {
     this.meter = null;
   }
 
+  private took(error: Error | null | undefined): void {
+    if (Object.isNull(error ?? null))
+      this.accepted();
+  }
+
   public throwIfFailed(): void {
     if (!Object.isUndefined(this.failure))
       throw this.failure;
@@ -66,11 +77,9 @@ export class InputWriter {
     if (this.stopped)
       return;
     this.throwIfFailed();
-    if (!this.stream.write(chunk))
-      await Promise.race([new Promise<void>(resolve => this.stream.once("drain", () => resolve())), this.closed]);
+    if (!this.stream.write(chunk, (error?: Error | null) => this.took(error)))
+      await Promise.race([new Promise<void>(resolve => this.stream.once("drain", () => resolve())), this.closed, this.abandoned.promise]);
     this.throwIfFailed();
-    if (!this.stream.destroyed)
-      this.accepted();
     this.written += Object.isString(chunk) ? Buffer.byteLength(chunk) : chunk.length;
     if (!Object.isNull(this.meter) && this.written - this.checked >= this.meter.interval) {
       this.checked = this.written;

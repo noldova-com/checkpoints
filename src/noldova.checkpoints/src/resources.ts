@@ -494,6 +494,10 @@ export class Resources {
     return `The Git build for this system, ${packageName}, isn't installed.`;
   }
 
+  public static formatGitOutputHeld(command: string, milliseconds: number): string {
+    return `Git's ${command} had exited, but its output was still open ${milliseconds} ms later, held by a program it started, so the module took what it had read.`;
+  }
+
   public static formatGitNotExited(command: string, milliseconds: number): string {
     return `Git's ${command} hadn't exited ${milliseconds} ms after it was stopped, so the module no longer waits for it.`;
   }

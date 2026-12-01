@@ -90,9 +90,9 @@ export class CheckpointsContext extends FakeRuntimePartContext {
 
   private watch(command: string, input: Writable): void {
     const write = input.write;
-    mock.method(input, "write", (chunk: Uint8Array | string): boolean => {
+    mock.method(input, "write", (chunk: Uint8Array | string, written?: (error?: Error | null) => void): boolean => {
       this.watchInput(command, Buffer.from(chunk).toString("latin1"));
-      return write.call(input, chunk, "utf8");
+      return write.call(input, chunk, "utf8", written);
     });
   }
 

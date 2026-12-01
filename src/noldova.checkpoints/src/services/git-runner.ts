@@ -135,8 +135,19 @@ export class GitRunner {
     });
     const writer = new InputWriter(program.input);
     const writing = writer.writeAsync(input).finally(() => writer.end());
-    const work = Promise.all([program.exited, read(program.output), GitRunner.readAllAsync(program.errors), writing]);
-    const [exit, output, errors] = await GitRunner.raceStopAsync(work, stop, program.exited).catch(async (error: unknown) => {
+    const reading = Promise.all([read(program.output), GitRunner.readAllAsync(program.errors), writing]);
+    const closing = program.exited.then(async () => {
+      if (await this.settlesWithinAsync(reading, this.limits.stopMilliseconds))
+        return;
+      this.context.log.write(Resources.formatGitOutputHeld(command, this.limits.stopMilliseconds));
+      program.output.push(null);
+      program.errors.push(null);
+      await this.settlesWithinAsync(reading, this.limits.stopMilliseconds);
+      program.output.destroy();
+      program.errors.destroy();
+    });
+    const work = Promise.all([program.exited, reading, closing]);
+    const [exit, [output, errors]] = await GitRunner.raceStopAsync(work, stop, program.exited).catch(async (error: unknown) => {
       if (!await this.settlesWithinAsync(program.stopAsync().then(() => program.exited), this.limits.stopMilliseconds))
         this.context.log.write(Resources.formatGitNotExited(command, this.limits.stopMilliseconds));
       await this.settlesWithinAsync(work, this.limits.stopMilliseconds);
@@ -191,6 +202,8 @@ export class GitRunner {
         return await GitRunner.raceStopAsync(used, stop);
       }
       catch (error) {
+        if (stop.aborted)
+          running.input.abandon(new GitStoppedException(command, ""));
         if (live.get(command) === running)
           live.delete(command);
         if (command === Resources.fastImportCommand && !stop.aborted)
