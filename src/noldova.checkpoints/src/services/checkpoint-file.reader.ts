@@ -45,7 +45,7 @@ export class CheckpointFileReader {
   }
 
   public async readAsync(store: FolderStore, request: ReadRequest, signal: AbortSignal): Promise<ReadResult> {
-    const base = await StoreOpener.existsAsync(store) ? await this.loader.loadCheckpointAsync(store, request.checkpoint, signal) : null;
+    const base = await StoreOpener.existsAsync(store) ? await this.loader.loadCheckpointAsync(store, request.checkpoint, signal, [request.path]) : null;
     if (Object.isNull(base))
       return CheckpointFileReader.resultOf(ReadOutcome.CheckpointMissing);
     if (!Object.isNull(base.listing.unreadReasonOf(request.path)))
@@ -139,7 +139,7 @@ export class CheckpointFileReader {
 
   private async findTargetAsync(store: FolderStore, request: ReadRequest, against: DiffTarget, signal: AbortSignal): Promise<SideFile | UnhashedFile | ReadOutcome | null> {
     if (!Object.isNull(against.checkpoint)) {
-      const target = await this.loader.loadCheckpointAsync(store, against.checkpoint, signal);
+      const target = await this.loader.loadCheckpointAsync(store, against.checkpoint, signal, [request.path]);
       if (Object.isNull(target))
         return ReadOutcome.CheckpointMissing;
       return Object.isNull(target.listing.unreadReasonOf(request.path)) ? CheckpointFileReader.fileOf(target.listing, request.path) : ReadOutcome.Unknown;

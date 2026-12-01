@@ -164,7 +164,7 @@ Every pull request into `main` must pass "Check / Linked issue" and "Build and t
   | `services/restore-runner.held-staging.test.ts` | 2.4 s | < 1 s | 8.5 s | 1.1 s | Fails a whole restore's stage on a real Git store with a folder another program holds in its staging folder, in a process of its own for its `BlobStager.prototype.stageAsync` mock. |
   | `services/restore-applier.test.ts` | < 1 s | < 1 s | 8.0 s | 1.0 s | Moves, places and removes real files and folders, flushing each journal record to disk. |
   | `services/restore-runner.retries.test.ts` | 3.9 s | < 1 s | 6.9 s | 1.6 s | A whole restore on a real Git store, in a process of its own for its mock timers. |
-  | `services/tree-lister.test.ts` | 3.8 s | < 1 s | 6.8 s | 1.0 s | Lists checkpoint trees with diff-tree on real stores. |
+  | `services/tree-lister.test.ts` | 3.8 s | < 1 s | 6.8 s | 1.0 s | Lists checkpoint trees with diff-tree, and given paths with diff-tree and ls-tree, on real stores. |
   | `services/blob-stager.test.ts` | 2.4 s | < 1 s | 6.7 s | < 1 s | Stages a checkpoint's files from real stores through cat-file. |
   | `services/checkpoints-host.cancel-git.test.ts` | 4.5 s | 1.2 s | 6.5 s | not measured | Cancels lists, compares, reads and previews through the whole service while the build's real Git runs, in a process of its own for the cancel fixture's spies. |
   | `services/checkpoints-host.cancel-before.test.ts` | 4.0 s | 1.8 s | 6.2 s | not measured | Cancels a restore through the whole service on the build's real Git once its checkpoint before is taken, in a process of its own for the cancel fixture's spies. |

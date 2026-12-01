@@ -20,6 +20,7 @@ import { GitLimits } from "../../src/models/git-limits.ts";
 import { TreeFile } from "../../src/models/tree-file.ts";
 import { GitBuildLocator } from "../../src/services/git-build.locator.ts";
 import { GitRunner } from "../../src/services/git-runner.ts";
+import { RestoreScope } from "../../src/services/restore-scope.ts";
 import { TreeLister } from "../../src/services/tree-lister.ts";
 import { CheckpointsHarness } from "../fixtures/checkpoints-harness.fixture.ts";
 import { HarnessedService } from "../fixtures/harnessed-service.fixture.ts";
@@ -61,6 +62,55 @@ describe("TreeLister", { concurrency: true }, () => {
     ]));
     assert.deepEqual(listing.rules, new Map([["", idOf("rules/.gitignore")], ["sub", idOf("rules/sub/.gitignore")]]));
     assert.deepEqual(harness.commandsSince(start), ["diff-tree"]);
+  });
+
+  it("lists for given paths only the files and links under them, each one at a folder above them, and every rule, taking each path as it is written", async t => {
+    const { service: lister, store, harness } = await startAsync(t);
+    await harness.writeAsync(".gitignore", "*.log\n");
+    await harness.writeAsync("sub/.gitignore", "*.tmp\n");
+    await harness.writeAsync("a.txt", "a");
+    await harness.writeAsync("[ab].txt", "glob");
+    await harness.writeAsync("keep/b.txt", "b");
+    await harness.writeAsync("keep/deep/c.txt", "c");
+    await harness.writeAsync("keep/deep/more/d.txt", "d");
+    await harness.writeAsync("other/e.txt", "e");
+    await harness.writeAsync("up", "a file where a listed path's folder would be");
+    harness.context.settings.write("checkpoints.followIgnoreFiles", true);
+    const checkpoint = await harness.checkpointAsync(null);
+    const reference = `refs/checkpoints/${checkpoint.id}`;
+    const whole = await lister.listAsync(store, reference, uncancelled);
+    const paths = ["[ab].txt", "keep/deep", "up/inner.txt", "gone/f.txt"];
+    const scope = new RestoreScope(paths);
+    const start = harness.context.requests.length;
+
+    const listing = await lister.listAsync(store, reference, uncancelled, paths);
+
+    assert.deepEqual(listing.files, new Map([...whole.files].filter(([u]) => scope.reports(u))));
+    assert.deepEqual([...listing.files.keys()].sort(), ["[ab].txt", "keep/deep/c.txt", "keep/deep/more/d.txt", "up"]);
+    assert.deepEqual(listing.rules, whole.rules);
+    assert.deepEqual(listing.folders, ["keep"]);
+    assert.deepEqual(harness.context.requests.slice(start).map(u => u.arguments.join(" ")), [
+      `diff-tree -r -z --no-renames 4b825dc642cb6eb9a060e54bf8d69288fbee4904 ${reference} -- :(literal)rules :(literal)files/[ab].txt :(literal)files/keep/deep ` +
+        ":(literal)files/up/inner.txt :(literal)files/gone/f.txt",
+      `ls-tree -z --format=:0 %(objectmode) 0 %(objectname) A%x00%(path) ${reference} -- :(literal)files/keep :(literal)files/up :(literal)files/gone`
+    ]);
+  });
+
+  it("lists many given paths in as many commands as keep each one's paths under 16,000 characters, giving what one command would", async t => {
+    const { service: lister, store, harness } = await startAsync(t);
+    await harness.writeAsync("z.txt", "z");
+    const checkpoint = await harness.checkpointAsync(null);
+    const reference = `refs/checkpoints/${checkpoint.id}`;
+    const paths = [...Array.from({ length: 300 }, (_, u) => `missing-${String(u).padStart(3, "0")}-${"n".repeat(48)}.txt`), "z.txt"];
+    const start = harness.context.requests.length;
+
+    const listing = await lister.listAsync(store, reference, uncancelled, paths);
+
+    const commands = harness.context.requests.slice(start).map(u => u.arguments);
+    assert.deepEqual([...listing.files.keys()], ["z.txt"]);
+    assert.deepEqual(commands.map(u => u[0]), ["diff-tree", "diff-tree"]);
+    assert.ok(commands.every(u => u.slice(u.indexOf("--") + 1).join(" ").length <= 16_000));
+    assert.deepEqual(commands.flatMap(u => u.slice(u.indexOf("--") + 1)), [":(literal)rules", ...paths.map(u => `:(literal)files/${u}`)]);
   });
 
   it("refuses a tree with a mode the module never writes, such as a submodule's", async t => {

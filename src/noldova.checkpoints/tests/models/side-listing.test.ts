@@ -34,6 +34,13 @@ describe("SideListing", { concurrency: true }, () => {
     assert.deepEqual(["src/lib/a", "closed", "none"].map(u => listing.entryOf(u)), [null, null, null]);
   });
 
+  it("holds a known folder and the folders above it as folders, without naming it among its paths or empty folders", () => {
+    const known = new SideListing(new Map(), [], [], null, ["docs/deep"]);
+
+    assert.deepEqual(["docs", "docs/deep"].map(u => known.entryOf(u)), [SideFolder.Instance, SideFolder.Instance]);
+    assert.deepEqual([known.paths, known.emptyFolders], [[], []]);
+  });
+
   it("gives why it couldn't read a path, or a folder above it", () => {
     assert.deepEqual(["closed", "closed/x/y.txt", "src/busy.log", "src/lib/a.ts", "closedness"].map(u => listing.unreadReasonOf(u)),
       [UnreadReason.Denied, UnreadReason.Denied, UnreadReason.Changing, null, null]);

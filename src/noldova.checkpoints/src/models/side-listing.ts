@@ -21,9 +21,10 @@ export class SideListing<F extends SideFile = SideFile> {
   public readonly emptyFolders: readonly string[];
   public readonly rules: IgnoreRules | null;
 
-  public constructor(files: ReadonlyMap<string, F>, emptyFolders: readonly string[], unreadPaths: readonly UnreadPath[], rules: IgnoreRules | null) {
-    const folders = new Set(emptyFolders);
-    for (const filePath of [...files.keys(), ...emptyFolders])
+  public constructor(files: ReadonlyMap<string, F>, emptyFolders: readonly string[], unreadPaths: readonly UnreadPath[], rules: IgnoreRules | null,
+    knownFolders: readonly string[] = []) {
+    const folders = new Set([...emptyFolders, ...knownFolders]);
+    for (const filePath of [...files.keys(), ...emptyFolders, ...knownFolders])
       for (let end = filePath.indexOf(Resources.relativePathSeparator); end >= 0; end = filePath.indexOf(Resources.relativePathSeparator, end + 1))
         folders.add(filePath.slice(0, end));
 
