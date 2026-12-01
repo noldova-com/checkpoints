@@ -19,6 +19,7 @@ export class ManualClock extends Clock {
   public static readonly start: number = 1_800_000_000_000;
   private static readonly scheduleTurns: number = 100;
   private readonly due: DueCall[] = [];
+  private readonly waiting: Map<number, (() => void)[]> = new Map();
   private time: number;
 
   public constructor(time: number = ManualClock.start) {
@@ -45,7 +46,19 @@ export class ManualClock extends Clock {
   public override schedule(call: () => void, milliseconds: number): ScheduledCall {
     const due = new DueCall(this.time + milliseconds, call);
     this.due.push(due);
+    for (const resolve of this.waiting.get(milliseconds) ?? [])
+      resolve();
+    this.waiting.delete(milliseconds);
     return new ScheduledCall(() => this.remove(due));
+  }
+
+  public async tickOnceScheduledAsync(milliseconds: number): Promise<void> {
+    if (!this.pending.includes(milliseconds)) {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      this.waiting.set(milliseconds, [...this.waiting.get(milliseconds) ?? [], resolve]);
+      await promise;
+    }
+    this.tick(milliseconds);
   }
 
   public async scheduledWithoutIoAsync(call: string): Promise<void> {

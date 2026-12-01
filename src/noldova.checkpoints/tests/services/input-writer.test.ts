@@ -7,7 +7,7 @@
  */
 
 import assert from "node:assert/strict";
-import { PassThrough } from "node:stream";
+import { PassThrough, Writable } from "node:stream";
 import { buffer } from "node:stream/consumers";
 import { describe, it } from "node:test";
 
@@ -83,6 +83,27 @@ describe("InputWriter", { concurrency: true }, () => {
     writer.end();
 
     assert.equal(stream.destroyed, true);
+  });
+
+  it("tells its owner of each write once the program took it, not while it was only buffered, and of none after the program ended early and closed its input", async () => {
+    const held: (() => void)[] = [];
+    const stream = new Writable({ highWaterMark: 1024, write: (_chunk, _encoding, done) => {
+      held.push(() => done());
+    } });
+    let accepted = 0;
+    const writer = new InputWriter(stream, () => accepted++);
+
+    await writer.writeAsync("ab");
+    await writer.writeAsync(Buffer.from("cd"));
+    const buffered = accepted;
+    held[0]?.();
+    const first = accepted;
+    held[1]?.();
+    const second = accepted;
+    stream.destroy(new PipeError("EPIPE"));
+    await writer.writeAsync("after");
+
+    assert.deepEqual([buffered, first, second, accepted, stream.destroyed], [0, 1, 2, 2, true]);
   });
 
   it("fails the write it waits on, and each after, with an input error other than the program ending early", async () => {

@@ -9,7 +9,7 @@
 import type { Readable } from "node:stream";
 
 import "@noldova/context.core";
-import type { OwnedProcess } from "@noldova/desktop.runtime";
+import type { OwnedProcess, ProcessExit } from "@noldova/desktop.runtime";
 
 import { GitExitedException } from "../exceptions/git-exited.exception.ts";
 import { GitStoppedException } from "../exceptions/git-stopped.exception.ts";
@@ -34,7 +34,7 @@ export class GitProcess {
   public constructor(command: string, program: OwnedProcess, clock: Clock) {
     this.clock = clock;
     this.command = command;
-    this.input = new InputWriter(program.input);
+    this.input = new InputWriter(program.input, () => this.deadline?.restart());
     this.output = program.output;
     this.program = program;
     this.unread = undefined;
@@ -44,6 +44,10 @@ export class GitProcess {
 
   public static failureOf(command: string, exitCode: number | null, errors: string): GitException {
     return Object.isNull(exitCode) ? new GitStoppedException(command, errors) : new GitExitedException(command, exitCode, errors);
+  }
+
+  public get exited(): Promise<ProcessExit> {
+    return this.program.exited;
   }
 
   public get hasExited(): boolean {

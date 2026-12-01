@@ -496,6 +496,14 @@ export class Resources {
     return `The Git build for this system, ${packageName}, isn't installed.`;
   }
 
+  public static formatGitOutputHeld(command: string, milliseconds: number): string {
+    return `Git's ${command} had exited, but its output was still open ${milliseconds} ms later, held by a program it started, so the module took what it had read.`;
+  }
+
+  public static formatGitNotExited(command: string, milliseconds: number): string {
+    return `Git's ${command} hadn't exited ${milliseconds} ms after it was stopped, so the module no longer waits for it.`;
+  }
+
   public static formatGitStartFailed(reason: string): string {
     return `Starting Git once as the module started failed, so the first command it runs starts it: ${reason}`;
   }
@@ -510,6 +518,10 @@ export class Resources {
 
   public static formatGitTarget(platform: string, architecture: string): string {
     return `${platform}-${architecture}`;
+  }
+
+  public static formatGitTimedOut(command: string, milliseconds: number): string {
+    return `Git's ${command} was stopped at its limit of ${milliseconds} ms, with no answer within it.`;
   }
 
   public static formatHexEscape(byte: number): string {

@@ -7,16 +7,19 @@
  */
 
 import assert from "node:assert/strict";
+import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import { once } from "node:events";
 import path from "node:path";
+import type { Writable } from "node:stream";
 import { buffer } from "node:stream/consumers";
 import { describe, it, mock, type TestContext } from "node:test";
 import { setImmediate } from "node:timers/promises";
 
 import "@noldova/context.core";
-import { ProcessRequest, type OwnedProcess } from "@noldova/desktop.runtime";
+import { OwnedProcess, ProcessExit, ProcessRequest } from "@noldova/desktop.runtime";
 
 import { GitExitedException, GitStoppedException } from "../../src/api/index.ts";
 import { FolderStore } from "../../src/models/folder-store.ts";
@@ -29,6 +32,9 @@ import { ManualClock } from "../fixtures/manual-clock.fixture.ts";
 class ScriptContext extends CheckpointsContext {
   private readonly script: string;
   private readonly stops: (() => number)[] = [];
+  private readonly inputs: Writable[] = [];
+  private readonly outputs: { text: string, ending: string, written: () => void }[] = [];
+  private readonly firstStart: PromiseWithResolvers<void> = Promise.withResolvers<void>();
 
   public constructor(t: TestContext, moduleFolder: string, script: string) {
     super(t, moduleFolder);
@@ -43,7 +49,47 @@ class ScriptContext extends CheckpointsContext {
     const owned = await super.startAsync(new ProcessRequest(process.execPath, ["-e", this.script], request.workingFolder, request.environment, [], request.signal));
     const stops = mock.method(owned, "stopAsync");
     this.stops.push(() => stops.mock.callCount());
+    this.inputs.push(owned.input);
+    const output = { text: "", ending: "", written: (): void => undefined };
+    const push = owned.output.push.bind(owned.output);
+    mock.method(owned.output, "push", (chunk: unknown, encoding?: BufferEncoding) => {
+      if (Buffer.isBuffer(chunk))
+        output.text += chunk.toString("utf8");
+      if (output.ending !== "" && output.text.endsWith(output.ending))
+        output.written();
+      return push(chunk, encoding);
+    });
+    this.outputs.push(output);
+    this.firstStart.resolve();
     return owned;
+  }
+
+  public static async heldPipesScriptAsync(t: TestContext, then: string): Promise<string> {
+    const marker = await mkdtemp(path.join(tmpdir(), "held-pipes-"));
+    t.after(async () => await rm(marker, { recursive: true, force: true }));
+    const helper = `const fs = require('node:fs'); setInterval(() => fs.existsSync(${JSON.stringify(marker)}) || process.exit(0), 50); setTimeout(() => process.exit(0), 60000)`;
+    return `require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(helper)}], { stdio: 'inherit' }); ${then}`;
+  }
+
+  public async outputAsync(ending: string): Promise<void> {
+    await this.firstStart.promise;
+    const output = this.outputs.at(-1);
+    if (Object.isUndefined(output) || output.text.endsWith(ending))
+      return;
+    const { promise, resolve } = Promise.withResolvers<void>();
+    output.ending = ending;
+    output.written = resolve;
+    await promise;
+  }
+
+  public async takenAsync(): Promise<void> {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    const input = this.inputs.at(-1);
+    if (Object.isUndefined(input))
+      resolve();
+    else
+      input.write("", () => resolve());
+    await promise;
   }
 }
 
@@ -67,6 +113,37 @@ class LateContext extends CheckpointsContext {
   protected override async startAsync(request: ProcessRequest): Promise<OwnedProcess> {
     this.beforeStart();
     return await super.startAsync(request);
+  }
+}
+
+class UnstoppableContext extends CheckpointsContext {
+  private readonly children: ChildProcessWithoutNullStreams[] = [];
+  private readonly script: string;
+
+  public readonly inputs: Writable[] = [];
+  public afterStart: () => void = () => undefined;
+
+  public constructor(t: TestContext, moduleFolder: string, script: string) {
+    super(t, moduleFolder);
+    this.script = script;
+    t.after(async () => {
+      await Promise.all(this.children.filter(u => Object.isNull(u.exitCode) && Object.isNull(u.signalCode)).map(async u => {
+        const exited = once(u, "exit");
+        u.kill();
+        await exited;
+      }));
+    });
+  }
+
+  protected override async startAsync(request: ProcessRequest): Promise<OwnedProcess> {
+    this.requests.push(request);
+    const child = spawn(process.execPath, ["-e", this.script], { cwd: tmpdir(), stdio: "pipe" });
+    this.children.push(child);
+    this.inputs.push(child.stdin);
+    const exited = new Promise<ProcessExit>(resolve => child.once("exit", (code, signal) => resolve(new ProcessExit(code, signal))));
+    const owned = new OwnedProcess(child, process.execPath, new Date(), exited, async () => undefined);
+    this.afterStart();
+    return owned;
   }
 }
 
@@ -478,6 +555,7 @@ describe("GitRunner, on a manual clock", { concurrency: true }, () => {
     const { promise: reading, resolve: read } = Promise.withResolvers<void>();
 
     const stopped = assert.rejects(git.batchAsync(store, "info x\n", async u => {
+      await held.takenAsync();
       read();
       return await u.readLineAsync();
     }, uncancelled), (error: unknown) => error instanceof GitStoppedException && error.command === "cat-file");
@@ -509,6 +587,234 @@ describe("GitRunner, on a manual clock", { concurrency: true }, () => {
     }, uncancelled);
 
     assert.deepEqual([lines, echo.requests.length, echo.running.length, echo.stopped], [["flush", "first", "second", "third"], 1, 1, 0]);
+  });
+
+  it("stops a fast-import whose input closes while it keeps running with no output, at its idle limit and not before, failing as a stopped command", async t => {
+    const clock = new ManualClock();
+    const [, store, , keep] = await startClockedAsync(t, clock);
+    const held = new ScriptContext(t, path.dirname(path.dirname(store.folder)), "require('node:fs').closeSync(0); process.stderr.write('closed\\n'); setInterval(() => {}, 1000)");
+    const git = keep(new GitRunner(held, await new GitBuildLocator(import.meta.dirname).locateAsync(process.platform, process.arch), clockedLimits, clock), held);
+    const { promise: closed, resolve: close } = Promise.withResolvers<void>();
+    held.watchStart = () => {
+      held.started.at(-1)?.owned.errors.once("data", () => close());
+    };
+    const { promise: asked, resolve: ask } = Promise.withResolvers<void>();
+    held.watchInput = (_command, chunk) => {
+      if (chunk.includes("get-mark"))
+        ask();
+    };
+
+    const stopped = assert.rejects(git.importAsync(store, async u => {
+      await closed;
+      await u.writeAsync(commitOf("refs/probes/1"));
+      return "written";
+    }, uncancelled), (error: unknown) => error instanceof GitStoppedException && error.command === "fast-import");
+    await asked;
+    const input = held.started.at(-1)?.owned.input;
+    while (!Object.isUndefined(input) && !input.destroyed && input.writableLength > 0)
+      await setImmediate();
+    await setImmediate();
+    clock.tick(clockedLimits.batchIdleMilliseconds - 1);
+    await setImmediate();
+    const before = held.stopped;
+    clock.tick(1);
+    const at = held.stopped;
+
+    assert.deepEqual([before, at], [0, 1]);
+    await stopped;
+    assert.deepEqual([held.running.length, CheckpointsContext.messagesOf(held.log).filter(u => u.startsWith("Git's"))],
+      [0, [`Git's fast-import was stopped at its limit of ${clockedLimits.batchIdleMilliseconds} ms, with no answer within it.`]]);
+  });
+
+  it("stops a fast-import that stops reading its input while it keeps running, at its idle limit and not before, failing as a stopped command", async t => {
+    const clock = new ManualClock();
+    const [, store, , keep] = await startClockedAsync(t, clock);
+    const held = new ScriptContext(t, path.dirname(path.dirname(store.folder)), "setInterval(() => {}, 1000)");
+    const git = keep(new GitRunner(held, await new GitBuildLocator(import.meta.dirname).locateAsync(process.platform, process.arch), clockedLimits, clock), held);
+    const { promise: writing, resolve: write } = Promise.withResolvers<void>();
+
+    const stopped = assert.rejects(git.importAsync(store, async u => {
+      await held.takenAsync();
+      write();
+      await u.writeAsync(Buffer.alloc(16 * 1024 * 1024));
+      return "written";
+    }, uncancelled), (error: unknown) => error instanceof GitStoppedException && error.command === "fast-import");
+    await writing;
+    clock.tick(clockedLimits.batchIdleMilliseconds - 1);
+    await setImmediate();
+    const before = held.stopped;
+    clock.tick(1);
+    const at = held.stopped;
+
+    assert.deepEqual([before, at], [0, 1]);
+    await stopped;
+    assert.deepEqual([held.running.length, CheckpointsContext.messagesOf(held.log).filter(u => u.startsWith("Git's"))],
+      [0, [`Git's fast-import was stopped at its limit of ${clockedLimits.batchIdleMilliseconds} ms, with no answer within it.`]]);
+  });
+
+  it("stops a long cat-file read that waits past its idle limit with no output, at the limit and not before, failing as a stopped command", async t => {
+    const clock = new ManualClock();
+    const [, store, , keep] = await startClockedAsync(t, clock);
+    const held = new ScriptContext(t, path.dirname(path.dirname(store.folder)), "process.stdin.resume(); setInterval(() => {}, 1000)");
+    const git = keep(new GitRunner(held, await new GitBuildLocator(import.meta.dirname).locateAsync(process.platform, process.arch), clockedLimits, clock), held);
+    const { promise: reading, resolve: read } = Promise.withResolvers<void>();
+
+    const stopped = assert.rejects(git.readLongAsync(store, "cat-file", ["--batch"], "x\n", async u => {
+      read();
+      return await buffer(u);
+    }, uncancelled), (error: unknown) => error instanceof GitStoppedException && error.command === "cat-file");
+    await reading;
+    clock.tick(clockedLimits.batchIdleMilliseconds - 1);
+    await setImmediate();
+    const before = held.requests[0]?.signal?.aborted;
+    clock.tick(1);
+    const at = held.requests[0]?.signal?.aborted;
+
+    assert.deepEqual([before, at], [false, true]);
+    await stopped;
+    assert.deepEqual([held.running.length, CheckpointsContext.messagesOf(held.log).filter(u => u.startsWith("Git's"))],
+      [0, [`Git's cat-file was stopped at its limit of ${clockedLimits.batchIdleMilliseconds} ms, with no answer within it.`]]);
+  });
+
+  it("keeps a long cat-file read running past its idle limit while its output keeps coming, counting the limit again from each part", async t => {
+    const clock = new ManualClock();
+    const [, store, , keep] = await startClockedAsync(t, clock);
+    const parts = new ScriptContext(t, path.dirname(path.dirname(store.folder)),
+      "process.stdin.resume(); let n = 0; const timer = setInterval(() => { process.stdout.write(`part ${++n}\\n`); if (n === 3) { clearInterval(timer); process.stdout.end(); } }, 50)");
+    const git = keep(new GitRunner(parts, await new GitBuildLocator(import.meta.dirname).locateAsync(process.platform, process.arch), clockedLimits, clock), parts);
+
+    const read = await git.readLongAsync(store, "cat-file", ["--batch"], "", async u => {
+      const chunks: Buffer[] = [];
+      for await (const chunk of u) {
+        chunks.push(Buffer.from(chunk));
+        clock.tick(clockedLimits.batchIdleMilliseconds - 1);
+      }
+      return Buffer.concat(chunks).toString("utf8");
+    }, uncancelled);
+
+    assert.deepEqual([read, parts.requests[0]?.signal?.aborted, parts.stopped], ["part 1\npart 2\npart 3\n", false, 0]);
+  });
+
+  it("fails a command at its limit when its stop doesn't end it, waiting for its exit no longer than the stop's limit, and logs both", async t => {
+    const clock = new ManualClock();
+    const [, store, , keep] = await startClockedAsync(t, clock);
+    const held = new UnstoppableContext(t, path.dirname(path.dirname(store.folder)), "process.stdin.destroy(); setInterval(() => {}, 1000)");
+    const git = keep(new GitRunner(held, await new GitBuildLocator(import.meta.dirname).locateAsync(process.platform, process.arch), clockedLimits, clock), held);
+
+    const stopped = assert.rejects(git.runAsync(store, "cat-file", ["--batch"], "x\n", uncancelled),
+      (error: unknown) => error instanceof GitStoppedException && error.command === "cat-file");
+    await clock.tickOnceScheduledAsync(clockedLimits.commandMilliseconds);
+    await clock.tickOnceScheduledAsync(clockedLimits.stopMilliseconds);
+    await clock.tickOnceScheduledAsync(clockedLimits.stopMilliseconds);
+    await stopped;
+
+    assert.deepEqual(CheckpointsContext.messagesOf(held.log).filter(u => u.startsWith("Git's")), [
+      `Git's cat-file hadn't exited ${clockedLimits.stopMilliseconds} ms after it was stopped, so the module no longer waits for it.`,
+      `Git's cat-file was stopped at its limit of ${clockedLimits.commandMilliseconds} ms, with no answer within it.`
+    ]);
+  });
+
+  it("fails a long-lived command at its idle limit when its stop doesn't end it, as a stopped command, and starts it again for the next use", async t => {
+    const clock = new ManualClock();
+    const [, store, , keep] = await startClockedAsync(t, clock);
+    const held = new UnstoppableContext(t, path.dirname(path.dirname(store.folder)), "process.stdin.resume(); setInterval(() => {}, 1000)");
+    const git = keep(new GitRunner(held, await new GitBuildLocator(import.meta.dirname).locateAsync(process.platform, process.arch), clockedLimits, clock), held);
+
+    const stopped = assert.rejects(git.importAsync(store, async u => {
+      await u.writeAsync(commitOf("refs/probes/1"));
+      return "written";
+    }, uncancelled), (error: unknown) => error instanceof GitStoppedException && error.command === "fast-import" && error.errors === "");
+    await clock.tickOnceScheduledAsync(clockedLimits.batchIdleMilliseconds);
+    await clock.tickOnceScheduledAsync(clockedLimits.stopMilliseconds);
+    await stopped;
+    const next = assert.rejects(git.importAsync(store, async () => "again", uncancelled), (error: unknown) => error instanceof GitStoppedException);
+    await clock.tickOnceScheduledAsync(clockedLimits.batchIdleMilliseconds);
+    await clock.tickOnceScheduledAsync(clockedLimits.stopMilliseconds);
+    await next;
+
+    assert.deepEqual([held.requests.length, CheckpointsContext.messagesOf(held.log).filter(u => u.startsWith("Git's fast-import hadn't")).length], [2, 2]);
+  });
+
+  it("fails a command whose limit passes as it starts, as a stopped command, without waiting for its output", async t => {
+    const clock = new ManualClock();
+    const [, store, , keep] = await startClockedAsync(t, clock);
+    const held = new UnstoppableContext(t, path.dirname(path.dirname(store.folder)), "process.stdin.resume(); setInterval(() => {}, 1000)");
+    held.afterStart = () => clock.tick(clockedLimits.commandMilliseconds);
+    const git = keep(new GitRunner(held, await new GitBuildLocator(import.meta.dirname).locateAsync(process.platform, process.arch), clockedLimits, clock), held);
+
+    const stopped = assert.rejects(git.runAsync(store, "cat-file", ["--batch"], "", uncancelled),
+      (error: unknown) => error instanceof GitStoppedException && error.command === "cat-file");
+    await clock.tickOnceScheduledAsync(clockedLimits.stopMilliseconds);
+    await clock.tickOnceScheduledAsync(clockedLimits.stopMilliseconds);
+    await stopped;
+
+    assert.equal(held.requests[0]?.signal?.aborted, true);
+  });
+
+  it("stops a fast-import use's writes once its idle limit fails it, so a capture's loop ends rather than reading on", async t => {
+    const clock = new ManualClock();
+    const [, store, , keep] = await startClockedAsync(t, clock);
+    const held = new UnstoppableContext(t, path.dirname(path.dirname(store.folder)), "setInterval(() => {}, 1000)");
+    const git = keep(new GitRunner(held, await new GitBuildLocator(import.meta.dirname).locateAsync(process.platform, process.arch), clockedLimits, clock), held);
+    const { promise: blocked, resolve: block } = Promise.withResolvers<void>();
+    let ended: unknown = null;
+
+    const stopped = assert.rejects(git.importAsync(store, async u => {
+      try {
+        for (let written = 0; written < 1024; written++) {
+          const writing = u.writeAsync("x".repeat(65_536));
+          if (held.inputs.at(-1)?.writableNeedDrain === true)
+            block();
+          await writing;
+        }
+        throw new Error("The use wrote 64 MiB to a fast-import that reads nothing, so its writes weren't stopped.");
+      }
+      catch (error) {
+        ended = error;
+        throw error;
+      }
+    }, uncancelled), (error: unknown) => error instanceof GitStoppedException && error.command === "fast-import");
+    await blocked;
+    clock.tick(clockedLimits.batchIdleMilliseconds);
+    let isStopped = false;
+    const ending = stopped.finally(() => {
+      isStopped = true;
+    });
+    while (!isStopped)
+      await Promise.race([ending, clock.tickOnceScheduledAsync(clockedLimits.stopMilliseconds)]);
+
+    assert.ok(ended instanceof GitStoppedException && ended.command === "fast-import");
+  });
+
+  it("gives a command's output once it has exited, though a program it started holds its output open, cutting the wait at the stop's limit and logging it", async t => {
+    const clock = new ManualClock();
+    const [, store, , keep] = await startClockedAsync(t, clock);
+    const held = new ScriptContext(t, path.dirname(path.dirname(store.folder)),
+      await ScriptContext.heldPipesScriptAsync(t, "process.stdout.write('done', () => process.exit(0))"));
+    const git = keep(new GitRunner(held, await new GitBuildLocator(import.meta.dirname).locateAsync(process.platform, process.arch), clockedLimits, clock), held);
+
+    const running = git.runAsync(store, "cat-file", ["--batch"], "", uncancelled);
+    await held.outputAsync("done");
+    await clock.tickOnceScheduledAsync(clockedLimits.stopMilliseconds);
+
+    assert.equal((await running).toString("utf8"), "done");
+    assert.deepEqual(CheckpointsContext.messagesOf(held.log).filter(u => u.startsWith("Git's")), [
+      `Git's cat-file had exited, but its output was still open ${clockedLimits.stopMilliseconds} ms later, held by a program it started, so the module took what it had read.`
+    ]);
+  });
+
+  it("gives a command's output once it has exited without reading all its input, though a program it started holds its input open, as Node ends the input at the exit", { timeout: 20_000 }, async t => {
+    const clock = new ManualClock();
+    const [, store, , keep] = await startClockedAsync(t, clock);
+    const held = new ScriptContext(t, path.dirname(path.dirname(store.folder)),
+      await ScriptContext.heldPipesScriptAsync(t, "process.stdout.write('done', () => process.exit(0))"));
+    const git = keep(new GitRunner(held, await new GitBuildLocator(import.meta.dirname).locateAsync(process.platform, process.arch), clockedLimits, clock), held);
+
+    const running = git.runAsync(store, "cat-file", ["--batch"], "x".repeat(4 * 1024 * 1024), uncancelled);
+    await held.outputAsync("done");
+    await clock.tickOnceScheduledAsync(clockedLimits.stopMilliseconds);
+
+    assert.equal((await running).toString("utf8"), "done");
   });
 
   it("ends a store's long-lived commands once the idle delay passes with none in use, or when stopped, fast-import at its done", async t => {
@@ -582,7 +888,9 @@ describe("GitRunner, on a manual clock", { concurrency: true }, () => {
 
   it("keeps a store's commands running past the idle delay while any use of them runs, and ends them once the last use ends", async t => {
     const clock = new ManualClock();
-    const [git, store, context] = await startClockedAsync(t, clock);
+    const [, store, context, keep] = await startClockedAsync(t, clock);
+    const lenient = new GitLimits(clockedLimits.commandMilliseconds, clockedLimits.idleStopMilliseconds * 3, clockedLimits.idleStopMilliseconds, clockedLimits.stopMilliseconds);
+    const git = keep(new GitRunner(context, await new GitBuildLocator(import.meta.dirname).locateAsync(process.platform, process.arch), lenient, clock), context);
     const { promise: held, resolve: release } = Promise.withResolvers<void>();
     const { promise: writing, resolve: entered } = Promise.withResolvers<void>();
 
