@@ -65,9 +65,9 @@ class ScriptContext extends CheckpointsContext {
   }
 
   public static async heldPipesScriptAsync(t: TestContext, then: string): Promise<string> {
-    const marker = path.join(await mkdtemp(path.join(tmpdir(), "held-pipes-")), "end");
-    t.after(async () => await writeFile(marker, ""));
-    const helper = `const fs = require('node:fs'); setInterval(() => fs.existsSync(${JSON.stringify(marker)}) && process.exit(0), 50); setTimeout(() => process.exit(0), 60000)`;
+    const marker = await mkdtemp(path.join(tmpdir(), "held-pipes-"));
+    t.after(async () => await rm(marker, { recursive: true, force: true }));
+    const helper = `const fs = require('node:fs'); setInterval(() => fs.existsSync(${JSON.stringify(marker)}) || process.exit(0), 50); setTimeout(() => process.exit(0), 60000)`;
     return `require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(helper)}], { stdio: 'inherit' }); ${then}`;
   }
 
