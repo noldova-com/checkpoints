@@ -22,4 +22,10 @@ export class TreeLister {
     const output = await this.git.runAsync(store, Resources.diffTreeCommand, [...Resources.diffTreeArguments, Resources.emptyTreeId, commit], "", signal);
     return TreeListing.parse(output.toString(Resources.utf8Encoding));
   }
+
+  public async listRulesAsync(store: FolderStore, commit: string, signal: AbortSignal): Promise<ReadonlyMap<string, string>> {
+    const output = await this.git.runAsync(store, Resources.diffTreeCommand,
+      [...Resources.diffTreeArguments, Resources.emptyTreeId, commit, Resources.pathspecSeparator, Resources.rulesFolder], "", signal);
+    return TreeListing.parse(output.toString(Resources.utf8Encoding)).rules;
+  }
 }

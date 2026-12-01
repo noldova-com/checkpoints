@@ -22,7 +22,7 @@ describe("CheckpointRecord", { concurrency: true }, () => {
   const checkpoint = new Checkpoint("019a0b6c-7d1e-7f00-8abc-0123456789ab", new Date("2026-10-18T12:00:00.000Z"), CaptureMode.EveryFile, "Turn 3",
     [new UnreadPath("locked.db", UnreadReason.Denied, null)]);
   const json = {
-    formatVersion: 4,
+    formatVersion: 5,
     checkpoint: checkpoint.toJson(),
     emptyFolders: ["logs"],
     links: [{ path: "out", linkKind: "Folder" }],
@@ -57,8 +57,18 @@ describe("CheckpointRecord", { concurrency: true }, () => {
     const record = new CheckpointRecord(ignoring, [], [], new IgnoreRecord(true, ["vendor/lib"]));
     const read = CheckpointRecord.fromJson(record.toJson());
 
-    assert.deepEqual(record.toJson()["ignoreRules"], { ignoresCase: true, repositoryFolders: ["vendor/lib"] });
+    assert.deepEqual(record.toJson()["ignoreRules"], { ignoresCase: true, repositoryFolders: ["vendor/lib"], paths: null });
     assert.deepEqual([read.ignoreRules?.ignoresCase, read.ignoreRules?.repositoryFolders], [true, ["vendor/lib"]]);
+  });
+
+  it("reads a record of format version 4, whose ignore rules named no paths, as rules for the whole folder, and refuses one whose rules name them", () => {
+    const ignoring = new Checkpoint(checkpoint.id, checkpoint.time, CaptureMode.IgnoreFiles, null, []);
+    const version4 = { ...json, formatVersion: 4, checkpoint: ignoring.toJson(), ignoreRules: { ignoresCase: false, repositoryFolders: [] }, paths: ["a.txt"] };
+    const read = CheckpointRecord.fromJson(version4);
+
+    assert.deepEqual([read.paths, read.ignoreRules?.paths], [["a.txt"], null]);
+    assert.throws(() => CheckpointRecord.fromJson({ ...version4, ignoreRules: { ignoresCase: false, repositoryFolders: [], paths: null } }),
+      new JsonException("The field is not part of this record, which accepts no unknown fields.", "IgnoreRecord.paths"));
   });
 
   it("refuses ignore rules on a checkpoint of every file, and none on one that followed the ignore files", () => {
@@ -152,6 +162,6 @@ describe("CheckpointRecord", { concurrency: true }, () => {
   });
 
   it("refuses a record of a format version newer than the one it writes, naming it", () => {
-    assert.throws(() => CheckpointRecord.fromJson({ ...json, formatVersion: 5 }), new UnsupportedStoreFormatException("5"));
+    assert.throws(() => CheckpointRecord.fromJson({ ...json, formatVersion: 6 }), new UnsupportedStoreFormatException("6"));
   });
 });

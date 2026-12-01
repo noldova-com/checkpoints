@@ -22,6 +22,14 @@ describe("IgnoreRules", { concurrency: true }, () => {
     return rules;
   };
 
+  it("excludes every path outside the paths it holds rules for and the folders above them, and decides the rest by its files", () => {
+    const rules = new IgnoreRules(false, ["src/lib"]);
+    rules.addFile(new IgnoreFile("", Buffer.from("*.log\n"), false));
+
+    assert.deepEqual(["other/a.txt", "a.txt", "src/b.txt", "src", "src/lib", "src/lib/a.txt", "src/lib/a.log"].map(u => rules.excludes(u, false)),
+      [true, true, true, false, false, false, true]);
+  });
+
   it("ignores nothing without a file that matches", () => {
     assert.equal(new IgnoreRules(false).isIgnored("a.txt", false), false);
     assert.equal(rulesOf({ "": "*.log\n" }).isIgnored("src/a.txt", false), false);

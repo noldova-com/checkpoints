@@ -37,6 +37,7 @@ import { RelativePath } from "./relative-path.ts";
 import { RestoreScope } from "./restore-scope.ts";
 import { StoreFile } from "./store-file.ts";
 import type { StoreOpener } from "./store-opener.ts";
+import { TreeLister } from "./tree-lister.ts";
 
 export class CheckpointCapture {
   private readonly clock: Clock;
@@ -46,6 +47,7 @@ export class CheckpointCapture {
   private readonly opener: StoreOpener;
   private readonly reader: EntryReader;
   private readonly readFreeAsync: typeof FreeSpace.readAsync;
+  private readonly trees: TreeLister;
   private readonly walker: FolderWalker;
 
   public constructor(
@@ -64,6 +66,7 @@ export class CheckpointCapture {
     this.opener = opener;
     this.reader = new EntryReader(platform);
     this.readFreeAsync = readFreeAsync;
+    this.trees = new TreeLister(git);
     this.walker = walker;
   }
 
@@ -76,7 +79,7 @@ export class CheckpointCapture {
     const time = new Date(this.clock.now());
     const start = this.clock.fileTime();
     await this.opener.openAsync(store, signal);
-    const walk = await this.walker.walkAsync(folder, mode, signal);
+    const walk = await this.walker.walkAsync(folder, mode, signal, paths);
     if (Object.isNull(walk))
       return new CaptureResult(CaptureOutcome.FolderMissing, null, null, null);
     const index = await StoreFile.readAsync(store.indexFile, t => FolderIndex.fromJson(t)) ?? FolderIndex.Empty;
@@ -95,6 +98,11 @@ export class CheckpointCapture {
 
     const source = Object.isNull(index.checkpoint) ? parent : `${Resources.checkpointReferencePrefix}${index.checkpoint}`;
     const earlier = await this.lister.readRecordsAsync(store, Object.isNull(paths) || Object.isNull(source) ? [] : [source], signal);
+    const before = earlier.at(0);
+    const earlierRules = before?.ignoreRules ?? null;
+    const isCarried = (folderPath: string): boolean => !walk.folderIds.has(folderPath) && !scope.reports(folderPath);
+    const carriedRules = Object.isUndefined(before) || Object.isNull(walk.rules) || Object.isNull(earlierRules) ? []
+      : [...await this.trees.listRulesAsync(store, `${Resources.checkpointReferencePrefix}${before.checkpoint.id}`, signal)].filter(([t]) => isCarried(t));
     const kept: IndexEntry[] = index.entries.filter(isOutOfScope);
     let files: readonly IndexEntry[] = kept;
     const earlierPaths: string[] = [];
@@ -144,12 +152,13 @@ export class CheckpointCapture {
       const isOutside = (entry: PathEntry): boolean => !isInside(entry.path);
       files = kept.filter(isOutside);
       const taken = new Checkpoint(this.ids.next(), time, mode, label, unreadPaths.filter(isOutside));
-      const ignoreRecord = Object.isNull(walk.rules) ? null : new IgnoreRecord(walk.rules.ignoresCase, walk.rules.repositoryFolders);
+      const ignoreRecord = Object.isNull(walk.rules) ? null : new IgnoreRecord(walk.rules.ignoresCase,
+        [...walk.rules.repositoryFolders, ...earlierRules?.repositoryFolders.filter(isCarried) ?? []], CheckpointCapture.rulePathsOf(paths, earlierRules));
       const emptyFolders = [...walk.emptyFolders.filter(t => scope.includes(t) && !replaced.includes(t) && !isInside(t)),
         ...earlier.flatMap(t => t.emptyFolders.filter(u => !scope.includes(u)))];
       const links = [...walk.links.filter(isInScope).filter(isOutside), ...earlier.flatMap(t => t.links.filter(isOutOfScope))];
       const record = new CheckpointRecord(taken, emptyFolders, links, ignoreRecord, earlierPaths, paths);
-      await input.writeAsync(CheckpointCapture.formatCommit(taken, parent, files));
+      await input.writeAsync(CheckpointCapture.formatCommit(taken, parent, files, carriedRules));
       for (const file of walk.rules?.files ?? [])
         await input.writeAsync(CheckpointCapture.formatInline(GitPath.ofRule(file.folderPath), file.content));
       input.stopMetering();
@@ -237,7 +246,15 @@ export class CheckpointCapture {
     return taken;
   }
 
-  private static formatCommit(checkpoint: Checkpoint, parent: string | null, kept: readonly IndexEntry[]): string {
+  private static rulePathsOf(paths: readonly string[] | null, earlier: IgnoreRecord | null): readonly string[] | null {
+    if (Object.isNull(paths))
+      return null;
+    if (Object.isNull(earlier))
+      return paths;
+    return Object.isNull(earlier.paths) ? null : [...new Set([...earlier.paths, ...paths])];
+  }
+
+  private static formatCommit(checkpoint: Checkpoint, parent: string | null, kept: readonly IndexEntry[], rules: readonly (readonly [string, string])[] = []): string {
     const signature = Resources.formatCommitSignature(Math.floor(checkpoint.time.getTime() / Resources.millisecondsPerSecond));
     const message = Resources.formatCheckpointMessage(checkpoint.id);
     return [
@@ -250,6 +267,7 @@ export class CheckpointCapture {
       ...(Object.isNull(parent) ? [] : [Resources.formatFastImportFrom(parent)]),
       Resources.fastImportDeleteAll,
       ...kept.map(t => Resources.formatFastImportModify(t.kind.gitMode, t.objectId, GitPath.quote(GitPath.ofEntry(t.path)))),
+      ...rules.map(([folder, objectId]) => Resources.formatFastImportModify(EntryKind.File.gitMode, objectId, GitPath.quote(GitPath.ofRule(folder)))),
       ""
     ].join(Resources.lineFeed);
   }

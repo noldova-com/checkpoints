@@ -45,7 +45,7 @@ export class RestoreScope {
   public mayRemove(folder: string, walk: WalkResult): boolean {
     if (this.includes(folder))
       return true;
-    if (!this.isAbove(folder))
+    if (!this.isAbove(folder) || [...walk.partialFolders].some(t => t === folder || RestoreScope.isUnder(t, folder)))
       return false;
     const found = [...walk.entries.map(RestoreScope.pathOf), ...walk.emptyFolders, ...walk.ignoredPaths, ...walk.repositoryPaths, ...walk.unreadPaths.map(RestoreScope.pathOf)];
     return found.every(t => !RestoreScope.isUnder(t, folder) || this.includes(t));

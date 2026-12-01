@@ -67,7 +67,7 @@ export class Resources {
   public static readonly changingCodes: readonly string[] = ["ELOOP"];
   public static readonly checkpointField: string = "checkpoint";
   public static readonly checkpointFile: string = "checkpoint.json";
-  public static readonly checkpointFormatVersion: number = 4;
+  public static readonly checkpointFormatVersion: number = 5;
   public static readonly checkpointIdCounterBits: bigint = 12n;
   public static readonly checkpointIdCounterMask: bigint = 0xfffn;
   public static readonly checkpointIdRandomBytes: number = 8;
@@ -296,6 +296,7 @@ export class Resources {
   public static readonly returnedRecord: string = "Returned";
   public static readonly rollingBackRecord: string = "RollingBack";
   public static readonly rulesFolder: string = "rules";
+  public static readonly pathspecSeparator: string = "--";
   public static readonly scriptField: string = "script";
   public static readonly scriptStepModel: string = "ScriptStep";
   public static readonly sizeField: string = "size";
@@ -329,6 +330,7 @@ export class Resources {
   public static readonly uuidVariantMask: number = 0x3f;
   public static readonly version2CheckpointFormat: number = 2;
   public static readonly version3CheckpointFormat: number = 3;
+  public static readonly version4CheckpointFormat: number = 4;
   public static readonly wildcardBackslash: number = 0x5c;
   public static readonly wildcardBang: number = 0x21;
   public static readonly wildcardCaret: number = 0x5e;

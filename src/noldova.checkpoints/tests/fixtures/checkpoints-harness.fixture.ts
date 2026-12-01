@@ -33,6 +33,7 @@ import {
 } from "@noldova/checkpoints.protocol";
 import { EventChannel, ProcessRequest } from "@noldova/desktop.runtime";
 
+import { CheckpointRecord } from "../../src/models/checkpoint-record.ts";
 import type { GitBuild } from "../../src/models/git-build.ts";
 import { GitLimits } from "../../src/models/git-limits.ts";
 import { CheckpointsHost } from "../../src/services/checkpoints-host.ts";
@@ -182,6 +183,11 @@ export class CheckpointsHarness {
   public async compareAsync(from: Checkpoint | string, to: Checkpoint | string | null): Promise<CompareResult> {
     const idOf = (checkpoint: Checkpoint | string): string => Object.isString(checkpoint) ? checkpoint : checkpoint.id;
     return await this.service.compareAsync(new CompareRequest(this.reference, idOf(from), Object.isNull(to) ? null : idOf(to)));
+  }
+
+  public async recordAsync(checkpoint: Checkpoint): Promise<CheckpointRecord> {
+    const json: unknown = JSON.parse((await this.contentAsync(checkpoint, "checkpoint.json")).toString());
+    return CheckpointRecord.fromJson(json);
   }
 
   public async contentAsync(checkpoint: Checkpoint, treePath: string): Promise<Buffer> {
