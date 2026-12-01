@@ -9,6 +9,7 @@
 import { stat } from "node:fs/promises";
 
 import "@noldova/context.core";
+import type { IModuleLog } from "@noldova/desktop.runtime";
 import { CaptureMode, CaptureOutcome, CaptureResult, Checkpoint, UnreadPath, UnreadReason } from "@noldova/checkpoints.protocol";
 
 import { CheckpointRecord } from "../models/checkpoint-record.ts";
@@ -33,6 +34,7 @@ import type { FreeSpace } from "./free-space.ts";
 import { GitPath } from "./git-path.ts";
 import type { GitRunner } from "./git-runner.ts";
 import type { InputWriter } from "./input-writer.ts";
+import { PhaseTimes } from "./phase-times.ts";
 import { RelativePath } from "./relative-path.ts";
 import { RestoreScope } from "./restore-scope.ts";
 import { StoreFile } from "./store-file.ts";
@@ -44,6 +46,7 @@ export class CheckpointCapture {
   private readonly git: GitRunner;
   private readonly ids: CheckpointIdSource;
   private readonly lister: CheckpointLister;
+  private readonly log: IModuleLog;
   private readonly opener: StoreOpener;
   private readonly reader: EntryReader;
   private readonly readFreeAsync: typeof FreeSpace.readAsync;
@@ -58,11 +61,13 @@ export class CheckpointCapture {
     ids: CheckpointIdSource,
     platform: string,
     readFreeAsync: typeof FreeSpace.readAsync,
+    log: IModuleLog,
     clock: Clock = Clock.system) {
     this.clock = clock;
     this.git = git;
     this.ids = ids;
     this.lister = lister;
+    this.log = log;
     this.opener = opener;
     this.reader = new EntryReader(platform);
     this.readFreeAsync = readFreeAsync;
@@ -71,7 +76,29 @@ export class CheckpointCapture {
   }
 
   public async captureAsync(
-    store: FolderStore, folder: string, label: string | null, mode: CaptureMode, asOf: Date | null, signal: AbortSignal, paths: readonly string[] | null = null
+    store: FolderStore, folder: string, label: string | null, mode: CaptureMode, asOf: Date | null, signal: AbortSignal, paths: readonly string[] | null = null,
+    times: PhaseTimes | null = null
+  ): Promise<CaptureResult> {
+    if (!Object.isNull(times))
+      return await this.captureTimedAsync(store, folder, label, mode, asOf, signal, paths, times);
+    return await this.logTimesAsync(store, new PhaseTimes(this.clock), signal, t => this.captureTimedAsync(store, folder, label, mode, asOf, signal, paths, t));
+  }
+
+  public async logTimesAsync(store: FolderStore, times: PhaseTimes, signal: AbortSignal, capture: (times: PhaseTimes) => Promise<CaptureResult>): Promise<CaptureResult> {
+    let outcome = Resources.failedOutcome;
+    try {
+      const result = await capture(times);
+      outcome = result.outcome.value;
+      return result;
+    }
+    finally {
+      this.log.write(Resources.formatCaptureTimes(store.identity, signal.aborted && outcome === Resources.failedOutcome ? Resources.stoppedOutcome : outcome, times.format()));
+    }
+  }
+
+  private async captureTimedAsync(
+    store: FolderStore, folder: string, label: string | null, mode: CaptureMode, asOf: Date | null, signal: AbortSignal, paths: readonly string[] | null,
+    times: PhaseTimes
   ): Promise<CaptureResult> {
     if (!await Failures.recoverAsync(stat(folder).then(t => t.isDirectory()), t => Failures.isAbsent(t), false))
       return new CaptureResult(CaptureOutcome.FolderMissing, null, null, null);
@@ -79,10 +106,14 @@ export class CheckpointCapture {
     const time = new Date(this.clock.now());
     const start = this.clock.fileTime();
     await this.opener.openAsync(store, signal);
+    times.end(Resources.openPhase);
     const walk = await this.walker.walkAsync(folder, mode, signal, paths);
+    times.end(Resources.walkPhase);
     if (Object.isNull(walk))
       return new CaptureResult(CaptureOutcome.FolderMissing, null, null, null);
+    times.count(Resources.pathsWalkedCount, walk.entries.length);
     const index = await StoreFile.readAsync(store.indexFile, t => FolderIndex.fromJson(t)) ?? FolderIndex.Empty;
+    times.end(Resources.indexReadPhase);
     const parent = await this.lister.findNewestAsync(store, signal);
     const cutoff = Object.isNull(asOf) ? null : BigInt(asOf.getTime()) * Resources.nanosecondsPerMillisecond - Resources.racyWindowNanoseconds;
     const scope = new RestoreScope(paths);
@@ -103,6 +134,7 @@ export class CheckpointCapture {
     const isCarried = (folderPath: string): boolean => !walk.folderIds.has(folderPath) && !scope.reports(folderPath);
     const carriedRules = Object.isUndefined(before) || Object.isNull(walk.rules) || Object.isNull(earlierRules) ? []
       : [...await this.trees.listRulesAsync(store, `${Resources.checkpointReferencePrefix}${before.checkpoint.id}`, signal)].filter(([t]) => isCarried(t));
+    times.end(Resources.recordsPhase);
     const kept: IndexEntry[] = index.entries.filter(isOutOfScope);
     let files: readonly IndexEntry[] = kept;
     const earlierPaths: string[] = [];
@@ -116,6 +148,8 @@ export class CheckpointCapture {
     };
     const leftovers = new FastImportLeftovers(store);
     let left = free;
+    let read = 0;
+    let readBytes = 0;
     const imported = await this.importAsync(store, async input => {
       input.meterEvery(Resources.spaceCheckInterval, async written => {
         await leftovers.listOnceAsync();
@@ -135,6 +169,10 @@ export class CheckpointCapture {
           const result = await this.reader.readAsync(input, entry);
           if (input.isStopped)
             return null;
+          if (result instanceof IndexEntry) {
+            read++;
+            readBytes += result.size;
+          }
           if (result instanceof IndexEntry && !CheckpointCapture.isAtOrAfter(result, cutoff))
             kept.push(result);
           else if (!Object.isNull(cutoff) && (Object.isNull(result) || result instanceof IndexEntry || result.reason === UnreadReason.Changing))
@@ -163,16 +201,21 @@ export class CheckpointCapture {
         await input.writeAsync(CheckpointCapture.formatInline(GitPath.ofRule(file.folderPath), file.content));
       input.stopMetering();
       await input.writeAsync(CheckpointCapture.formatInline(Resources.checkpointFile, Buffer.from(JSON.stringify(record.toJson()))));
+      times.end(Resources.readPhase);
       return taken;
     }, signal);
+    times.count(Resources.filesReadCount, read);
+    times.count(Resources.bytesReadCount, readBytes);
     if (Object.isNull(imported)) {
       await leftovers.removeAddedAsync();
       return new CaptureResult(CaptureOutcome.LowDiskSpace, null, left, Resources.spaceMargin + adding);
     }
 
+    times.end(Resources.commitPhase);
     const checkpoint = imported;
     await StoreFile.writeAsync(store.indexFile, new FolderIndex(Object.isNull(paths) || index.entries.length === 0 ? start : index.start, files, checkpoint.id).toJson());
     await StoreFile.writeAsync(store.folderFile, new FolderRecord(folder).toJson());
+    times.end(Resources.indexWritePhase);
     return new CaptureResult(CaptureOutcome.Captured, checkpoint, null, null);
   }
 
