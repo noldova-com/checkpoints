@@ -51,7 +51,7 @@ export class SideLoader {
 
     const record = StoreFile.parse(Resources.checkpointFile, found.head.toString(Resources.utf8Encoding), t => CheckpointRecord.fromJson(t));
     const tree = await this.trees.listAsync(store, reference, signal, paths);
-    return new LoadedCheckpoint(record, new SideListing(tree.files, record.emptyFolders, record.checkpoint.unreadPaths, await this.readRulesAsync(store, record, tree.rules, signal)));
+    return new LoadedCheckpoint(record, new SideListing(tree.files, record.emptyFolders, record.checkpoint.unreadPaths, await this.readRulesAsync(store, record, tree.rules, signal), tree.folders));
   }
 
   public async loadFolderAsync(store: FolderStore, folder: string, mode: CaptureMode, signal: AbortSignal): Promise<SideListing | null> {

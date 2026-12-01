@@ -88,6 +88,7 @@ describe("TreeLister", { concurrency: true }, () => {
     assert.deepEqual(listing.files, new Map([...whole.files].filter(([u]) => scope.reports(u))));
     assert.deepEqual([...listing.files.keys()].sort(), ["[ab].txt", "keep/deep/c.txt", "keep/deep/more/d.txt", "up"]);
     assert.deepEqual(listing.rules, whole.rules);
+    assert.deepEqual(listing.folders, ["keep"]);
     assert.deepEqual(harness.context.requests.slice(start).map(u => u.arguments.join(" ")), [
       `diff-tree -r -z --no-renames 4b825dc642cb6eb9a060e54bf8d69288fbee4904 ${reference} -- :(literal)rules :(literal)files/[ab].txt :(literal)files/keep/deep ` +
         ":(literal)files/up/inner.txt :(literal)files/gone/f.txt",

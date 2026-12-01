@@ -34,6 +34,23 @@ describe("TreeListing", { concurrency: true }, () => {
     assert.deepEqual(listing.rules, new Map([["", "c".repeat(40)], ["sub", "d".repeat(40)]]));
   });
 
+  it("reads ls-tree's folder lines under files as the listing's folders, and skips one elsewhere", () => {
+    const output = [
+      lineOf("040000", "a".repeat(40)), "files/docs",
+      lineOf("040000", "b".repeat(40)), "files/docs/deep",
+      lineOf("040000", "c".repeat(40)), "rules/sub",
+      lineOf("100644", "d".repeat(40)), "files/docs/a.md",
+      ""
+    ].join("\0");
+
+    const listing = TreeListing.parse(output);
+
+    assert.deepEqual(listing.folders, ["docs", "docs/deep"]);
+    assert.deepEqual([...listing.files.keys()], ["docs/a.md"]);
+    assert.equal(listing.rules.size, 0);
+    assert.deepEqual(TreeListing.join([listing, TreeListing.parse(output)]).folders, ["docs", "docs/deep", "docs", "docs/deep"]);
+  });
+
   it("reads an empty diff-tree as no files and no rules", () => {
     const listing = TreeListing.parse("");
 

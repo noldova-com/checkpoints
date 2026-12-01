@@ -134,6 +134,34 @@ describe("A restore limited to paths", { concurrency: true }, () => {
     ]);
   });
 
+  it("keeps a folder above a listed path that the checkpoint holds only through other files", async t => {
+    const harness = await CheckpointsHarness.startAsync(t);
+    await harness.writeAsync("keep.txt", "k");
+    await harness.writeAsync("docs/a.md", "a");
+    const checkpoint = await harness.checkpointAsync(null);
+    await rm(path.join(harness.folder, "docs", "a.md"));
+    await harness.writeAsync("docs/new.md", "new");
+
+    const plan = await harness.planAsync(checkpoint, ["docs/new.md"]);
+    const result = await harness.restoreAsync(plan);
+
+    assert.deepEqual(plan.steps.map(u => [u.path, u.action]), [["docs/new.md", RestoreAction.Delete]]);
+    assert.equal(result.outcome, RestoreOutcome.Restored);
+    assert.deepEqual(await pathsOf(harness), ["docs", "keep.txt"]);
+  });
+
+  it("puts back a folder above a listed path that the checkpoint holds only through other files, where the folder now holds a file", async t => {
+    const harness = await CheckpointsHarness.startAsync(t);
+    await harness.writeAsync("docs/a.md", "a");
+    const checkpoint = await harness.checkpointAsync(null);
+    await rm(path.join(harness.folder, "docs"), { recursive: true });
+    await harness.writeAsync("docs", "a file now");
+
+    const plan = await harness.planAsync(checkpoint, ["docs/x.txt"]);
+
+    assert.deepEqual(plan.steps, [new RestoreStep("docs", RestoreAction.Replace, text(10), new ChangeSide(PathKind.Folder, null, false))]);
+  });
+
   it("removes a new folder above a listed path only when everything in it is listed", async t => {
     const harness = await CheckpointsHarness.startAsync(t);
     await harness.writeAsync("keep.txt", "k");
