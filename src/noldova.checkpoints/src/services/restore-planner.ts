@@ -56,7 +56,7 @@ export class RestorePlanner {
   ): Promise<PlannedRestore | NoPlan> {
     if (await Failures.recoverAsync(access(store.restoreFile).then(() => true), t => Failures.isAbsent(t), false))
       return NoPlan.HeldUp;
-    const loaded = await StoreOpener.existsAsync(store) ? await this.loader.loadCheckpointAsync(store, checkpoint, signal) : null;
+    const loaded = await StoreOpener.existsAsync(store) ? await this.loader.loadCheckpointAsync(store, checkpoint, signal, paths) : null;
     if (Object.isNull(loaded))
       return NoPlan.CheckpointMissing;
     if (!await Failures.recoverAsync(stat(folder.path).then(t => t.isDirectory()), t => Failures.isAbsent(t), false))

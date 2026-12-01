@@ -159,7 +159,7 @@ modules/checkpoints/
   - `GIT_EXEC_PATH` and, on Windows, `PATH` point into the build; `GIT_TERMINAL_PROMPT=0`, `GIT_ATTR_NOSYSTEM=1` and `GIT_NO_REPLACE_OBJECTS=1`.
 - `git/config` holds the settings the store needs: `core.bare=true`, `core.logAllRefUpdates=false`, `core.autocrlf=false`, `core.precomposeUnicode=false`, `core.protectNTFS=true`, `core.protectHFS=true`, `core.hooksPath` at `hooks/`, `core.attributesFile` and `core.excludesFile` at `empty`, `core.bigFileThreshold=32m`, `gc.auto=0`, `maintenance.auto=false` and `commit.gpgSign=false`.
 - `git/info/attributes` holds `* -text -eol -filter -ident -working-tree-encoding`, so no line-ending conversion, filter or encoding ever changes a file's bytes.
-- The module runs only these commands: `--version`, once as it starts, `init --bare --template=`, `fast-import`, `hash-object -w --stdin --no-filters`, `cat-file`, `for-each-ref`, `update-ref`, `diff-tree`, `diff` between two objects, `count-objects`, `pack-refs --all`, `repack` and `prune`.
+- The module runs only these commands: `--version`, once as it starts, `init --bare --template=`, `fast-import`, `hash-object -w --stdin --no-filters`, `cat-file`, `for-each-ref`, `update-ref`, `diff-tree`, `ls-tree` of given paths, `diff` between two objects, `count-objects`, `pack-refs --all`, `repack` and `prune`.
   None of them runs a hook.
 - Each store keeps one `cat-file --batch-command` for its object reads and one `fast-import` for its captures running between requests, since each start of Git costs 60 to 160 ms on Windows; every other command runs once per request.
   - A request starts either one when it first needs it, or again when the one running has exited, as after a crash.
@@ -337,6 +337,10 @@ The module walks the folder itself, reading names as bytes, and never follows a 
 A comparison lists each side whole, then compares them path by path, so a folder, an empty folder and a folder that couldn't be read are told apart as well as files.
 
 - A checkpoint's side is its `checkpoint.json` and one `diff-tree -r -z --no-renames` from the empty tree to its commit: each file and link under `files/` with its mode and object, and each `.gitignore` under `rules/`, from which its rules are built again with its letter case and nested repositories.
+  A preview, plan or restore of given paths, and a read of one path, list only those paths: one `diff-tree` with the paths under `files/` and `rules/` as literal pathspecs, so `*`, `?` and `[` are names, and one `ls-tree -z --format=...` of the folders above them, which gives a file or link the checkpoint holds where a folder above a path is now, and leaves out the folders themselves.
+  Each command takes paths up to 16,000 characters, well under Windows' 32,767 for a command line, so many paths take several commands.
+  Listing a checkpoint of 26,000 files whole took about 4 seconds on Windows, more than the rest of a one-path preview.
+- Tests: "lists for given paths only the files and links under them, each one at a folder above them, and every rule, taking each path as it is written"; "lists many given paths in as many commands as keep each one's paths under 16,000 characters, giving what one command would"; "lists only the listed paths of a whole checkpoint, and plans what a whole listing would"; "lists only the path it reads in the checkpoint and in the one it compares with".
 - The folder now is walked in the checkpoint's own mode, whatever the setting is now: a checkpoint of every file against every file, and one that followed the ignore files against the folder's `.gitignore` files now.
   Each file the index can't vouch for is hashed as Git would, read again while it changes, and nothing is written to the store or the index.
   A restore's preview walks the folder now the same way ([The preview](#the-preview)).

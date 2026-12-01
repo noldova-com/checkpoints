@@ -198,6 +198,9 @@ export class Resources {
   public static readonly lineFeed: string = "\n";
   public static readonly lineFeedByte: number = 0x0a;
   public static readonly linkGitMode: string = "120000";
+  public static readonly literalPathspecPrefix: string = ":(literal)";
+  public static readonly lsTreeArguments: readonly string[] = ["-z", "--format=:0 %(objectmode) 0 %(objectname) A%x00%(path)"];
+  public static readonly lsTreeCommand: string = "ls-tree";
   public static readonly linkKindField: string = "linkKind";
   public static readonly linkProbePrefix: string = ".link-probe-";
   public static readonly linkProbeTarget: string = "link-probe-target";
@@ -297,6 +300,7 @@ export class Resources {
   public static readonly rollingBackRecord: string = "RollingBack";
   public static readonly rulesFolder: string = "rules";
   public static readonly pathspecSeparator: string = "--";
+  public static readonly pathspecsLength: number = 16_000;
   public static readonly scriptField: string = "script";
   public static readonly scriptStepModel: string = "ScriptStep";
   public static readonly sizeField: string = "size";
@@ -318,6 +322,7 @@ export class Resources {
   public static readonly textProbeLength: number = 8_000;
   public static readonly timeField: string = "time";
   public static readonly treeFieldSeparator: string = " ";
+  public static readonly treeGitMode: string = "040000";
   public static readonly typeField: string = "type";
   public static readonly unknownField: string = "The field is not part of this record, which accepts no unknown fields.";
   public static readonly unreachableAge: number = 14 * 24 * 60 * 60 * 1000;

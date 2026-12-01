@@ -100,6 +100,27 @@ describe("CheckpointFileReader", { concurrency: true }, () => {
     assert.deepEqual([same.outcome, same.size], [ReadOutcome.Read, 0]);
   });
 
+  it("lists only the path it reads in the checkpoint and in the one it compares with", async t => {
+    const harness = await CheckpointsHarness.startAsync(t);
+    await harness.writeAsync("sub/a.txt", "one\n");
+    await harness.writeAsync("other.txt", "other\n");
+    const first = await harness.checkpointAsync(null);
+    await harness.writeAsync("sub/a.txt", "two\n");
+    const second = await harness.checkpointAsync(null);
+    const start = harness.context.requests.length;
+
+    const diff = await harness.readAsync(first, "sub/a.txt", second);
+
+    assert.equal(diff.outcome, ReadOutcome.Read);
+    assert.deepEqual(harness.context.requests.slice(start).filter(u => u.arguments[0] === "diff-tree" || u.arguments[0] === "ls-tree")
+      .map(u => [u.arguments[0], u.arguments.slice(u.arguments.indexOf("--") + 1)]), [
+      ["diff-tree", [":(literal)rules", ":(literal)files/sub/a.txt"]],
+      ["ls-tree", [":(literal)files/sub"]],
+      ["diff-tree", [":(literal)rules", ":(literal)files/sub/a.txt"]],
+      ["ls-tree", [":(literal)files/sub"]]
+    ]);
+  });
+
   it("gives an added or deleted file's diff as all one side, and an empty file's as none", async t => {
     const harness = await CheckpointsHarness.startAsync(t);
     await harness.writeAsync("old.txt", "alpha");

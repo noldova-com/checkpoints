@@ -22,6 +22,10 @@ export class TreeListing {
     this.rules = rules;
   }
 
+  public static join(listings: readonly TreeListing[]): TreeListing {
+    return new TreeListing(new Map(listings.flatMap(t => [...t.files])), new Map(listings.flatMap(t => [...t.rules])));
+  }
+
   public static parse(output: string): TreeListing {
     const fields = output.split(Resources.nulCharacter);
     const files = new Map<string, TreeFile>();
@@ -30,6 +34,8 @@ export class TreeListing {
       const [, mode, , objectId] = line.split(Resources.treeFieldSeparator);
       if (Object.isUndefined(mode) || Object.isUndefined(objectId))
         throw new TreeLineMalformedException(line);
+      if (mode === Resources.treeGitMode)
+        continue;
       if (treePath.startsWith(Resources.filesPrefix))
         files.set(treePath.slice(Resources.filesPrefix.length), new TreeFile(EntryKind.ofGitMode(mode), objectId));
       else if (treePath.startsWith(Resources.rulesPrefix))

@@ -114,6 +114,26 @@ describe("A restore limited to paths", { concurrency: true }, () => {
     assert.equal(await contentOf(harness, "a.txt"), "a 3");
   });
 
+  it("lists only the listed paths of a whole checkpoint, and plans what a whole listing would", async t => {
+    const harness = await CheckpointsHarness.startAsync(t);
+    await harness.writeAsync("keep.txt", "k");
+    await harness.writeAsync("src/p7/f7.cs", "turn");
+    await harness.writeAsync("src/p7/f8.cs", "other");
+    const checkpoint = await harness.checkpointAsync(null);
+    await harness.writeAsync("src/p7/f7.cs", "later");
+    await harness.writeAsync("keep.txt", "changed");
+    const start = harness.context.requests.length;
+
+    const plan = await harness.planAsync(checkpoint, ["src/p7/f7.cs"]);
+
+    assert.deepEqual(plan.steps.map(u => [u.path, u.action]), [["src/p7/f7.cs", RestoreAction.Replace]]);
+    assert.deepEqual(harness.context.requests.slice(start).filter(u => u.arguments[0] === "diff-tree" || u.arguments[0] === "ls-tree")
+      .map(u => [u.arguments[0], u.arguments.slice(u.arguments.indexOf("--") + 1)]), [
+      ["diff-tree", [":(literal)rules", ":(literal)files/src/p7/f7.cs"]],
+      ["ls-tree", [":(literal)files/src/p7", ":(literal)files/src"]]
+    ]);
+  });
+
   it("removes a new folder above a listed path only when everything in it is listed", async t => {
     const harness = await CheckpointsHarness.startAsync(t);
     await harness.writeAsync("keep.txt", "k");
