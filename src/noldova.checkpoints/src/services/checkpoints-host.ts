@@ -118,7 +118,8 @@ export class CheckpointsHost extends CheckpointsService {
     this.git = git;
     this.log = context.log;
     const walker = new FolderWalker(platform);
-    this.watches = new FolderWatches(openWatch, context.log);
+    this.watches = new FolderWatches(Object.isNull(openWatch) ? null : async (store, folder, note, lose) => await openWatch(git, store, folder, note, lose),
+      context.log);
     const objects = new ObjectReader(git);
     const loader = new SideLoader(objects, new TreeLister(git), walker, new EntryReader(platform));
     this.lister = new CheckpointLister(git);

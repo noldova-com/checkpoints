@@ -6,13 +6,11 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import { setImmediate } from "node:timers/promises";
-
 import "@noldova/context.core";
 import type { IModuleLog } from "@noldova/desktop.runtime";
 
 import type { FolderStore } from "../models/folder-store.ts";
-import type { WatchOpener } from "../models/watch-opener.ts";
+import type { StoreWatchOpener } from "../models/watch-opener.ts";
 import type { WatchedChanges } from "../models/watched-changes.ts";
 import { Resources } from "../resources.ts";
 import { Failures } from "./failures.ts";
@@ -22,10 +20,10 @@ import { FolderWatch } from "./folder-watch.ts";
 // ends; a module that starts again has none until a capture.
 export class FolderWatches {
   private readonly log: IModuleLog;
-  private readonly open: WatchOpener | null;
+  private readonly open: StoreWatchOpener | null;
   private readonly watches: Map<string, FolderWatch> = new Map();
 
-  public constructor(open: WatchOpener | null, log: IModuleLog) {
+  public constructor(open: StoreWatchOpener | null, log: IModuleLog) {
     this.log = log;
     this.open = open;
   }
@@ -35,16 +33,17 @@ export class FolderWatches {
     const running = this.watches.get(store.folder);
     const isRunning = running?.isLive === true && running.folder === folder;
     const watch = isRunning ? running : isWhole ? await this.startAsync(store, folder) : null;
+    await watch?.flushAsync();
     watch?.begin();
     return watch;
   }
 
-  // What changed since the watch's base, once the event loop has taken what the system already queued for the watch.
+  // What changed since the watch's base, once the watch has taken what the system has for it.
   public async changesOfAsync(store: FolderStore, folder: string): Promise<WatchedChanges | null> {
     const watch = this.watches.get(store.folder);
     if (watch?.folder !== folder)
       return null;
-    await setImmediate();
+    await watch.flushAsync();
     return watch.changes();
   }
 
@@ -64,7 +63,7 @@ export class FolderWatches {
     if (Object.isNull(this.open))
       return null;
     const watch = new FolderWatch(folder);
-    const handle = await this.open(folder, t => watch.note(t), () => watch.lose()).catch((error: unknown) => {
+    const handle = await this.open(store, folder, t => watch.note(t), () => watch.lose()).catch((error: unknown) => {
       this.log.write(Resources.formatWatchNotStarted(store.identity, Failures.messageOf(error)));
       return null;
     });

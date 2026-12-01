@@ -13,7 +13,7 @@ import "@noldova/context.core";
 import { FakeModuleLog } from "@noldova/desktop.runtime/testing";
 
 import { FolderStore } from "../../src/models/folder-store.ts";
-import type { WatchOpener } from "../../src/models/watch-opener.ts";
+import type { StoreWatchOpener } from "../../src/models/watch-opener.ts";
 import { WatchedChanges } from "../../src/models/watched-changes.ts";
 import { FolderWatches } from "../../src/services/folder-watches.ts";
 import { CheckpointsContext } from "../fixtures/checkpoints-context.fixture.ts";
@@ -25,10 +25,10 @@ class Opener {
   public lose: () => void = () => undefined;
   public note: (path: string | null) => void = () => undefined;
 
-  public readonly open: WatchOpener = async (_folder, note, lose) => {
+  public readonly open: StoreWatchOpener = async (_store, _folder, note, lose) => {
     this.note = note;
     this.lose = lose;
-    const handle = new CountedHandle();
+    const handle = new CountedHandle(note);
     this.handles.push(handle);
     return handle;
   };
@@ -70,6 +70,20 @@ describe("FolderWatches", { concurrency: true }, () => {
     assert.deepEqual([partial, whole], [first, first]);
     assert.equal(opener.handles.length, 1);
     assert.deepEqual(await watches.changesOfAsync(store, "/folder"), new WatchedChanges("c2", ["a.txt"]));
+  });
+
+  it("takes what the system holds for the watch before a capture's walk begins and before a compare reads its changes", async () => {
+    const opener = new Opener();
+    const watches = new FolderWatches(opener.open, new FakeModuleLog());
+    (await watches.beginAsync(store, "/folder", true))?.keep("c1", true);
+    opener.handles[0]?.held.push("a.txt");
+
+    const changes = await watches.changesOfAsync(store, "/folder");
+    opener.handles[0]?.held.push("b.txt");
+    (await watches.beginAsync(store, "/folder", true))?.keep("c2", true);
+
+    assert.deepEqual(changes, new WatchedChanges("c1", ["a.txt"]));
+    assert.deepEqual(await watches.changesOfAsync(store, "/folder"), new WatchedChanges("c2", []));
   });
 
   it("starts the watch again at the next whole capture once it has ended, or when the store's folder is another", async () => {

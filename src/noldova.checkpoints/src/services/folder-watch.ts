@@ -62,6 +62,10 @@ export class FolderWatch {
     this.sinceWalk = null;
   }
 
+  public async flushAsync(): Promise<void> {
+    await this.handle?.flushAsync();
+  }
+
   public changes(): WatchedChanges | null {
     return this.isLost || Object.isNull(this.base) ? null : new WatchedChanges(this.base, [...this.changed]);
   }

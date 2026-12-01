@@ -21,7 +21,7 @@ export class RuntimePart implements IRuntimePart {
   }
 
   public async activateAsync(context: IRuntimePartContext): Promise<void> {
-    this.host = await ModuleActivation.activateAsync(context, Clock.system, WatchOpeners.forPlatform(process.platform));
+    this.host = await ModuleActivation.activateAsync(context, Clock.system, WatchOpeners.forPlatform(process.platform, Clock.system));
   }
 
   public async deactivateAsync(): Promise<void> {

@@ -83,6 +83,23 @@ describe("FolderWatch", { concurrency: true }, () => {
     }
   });
 
+  it("takes what its handle holds when flushed, and nothing once it has ended", async () => {
+    const watch = new FolderWatch("/folder");
+    const handle = new CountedHandle(u => watch.note(u));
+    watch.attach(handle);
+    handle.held.push("held.txt");
+    watch.begin();
+    watch.keep("c1", true);
+
+    await watch.flushAsync();
+    const changes = watch.changes();
+    watch.lose();
+    await watch.flushAsync();
+
+    assert.deepEqual(changes, new WatchedChanges("c1", ["held.txt"]));
+    assert.equal(watch.changes(), null);
+  });
+
   it("closes a handle attached once it has ended", () => {
     const watch = new FolderWatch("/folder");
     watch.lose();

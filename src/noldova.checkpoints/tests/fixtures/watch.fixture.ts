@@ -14,9 +14,9 @@ import type { WatchHandle, WatchOpener } from "../../src/models/watch-opener.ts"
 export class WatchFixture {
   private note: (path: string | null) => void = () => undefined;
 
-  public readonly open: WatchOpener = async (_folder, note) => {
+  public readonly open: WatchOpener = async (_git, _store, _folder, note) => {
     this.note = note;
-    return await Promise.resolve({ close: () => undefined });
+    return await Promise.resolve(new CountedHandle());
   };
 
   public change(...paths: readonly string[]): void {
@@ -25,11 +25,24 @@ export class WatchFixture {
   }
 }
 
-// A watch's handle that counts its closes.
+// A watch's handle that counts its closes, and gives the watch the paths it holds when flushed, as a system's watch
+// gives what it has queued.
 export class CountedHandle implements WatchHandle {
   public closed: number = 0;
+  public readonly held: string[] = [];
+  private readonly note: (path: string | null) => void;
+
+  public constructor(note: (path: string | null) => void = () => undefined) {
+    this.note = note;
+  }
 
   public close(): void {
     this.closed++;
+  }
+
+  public async flushAsync(): Promise<void> {
+    for (const path of this.held.splice(0))
+      this.note(path);
+    await Promise.resolve();
   }
 }

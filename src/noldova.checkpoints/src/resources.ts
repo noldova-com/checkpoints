@@ -92,6 +92,7 @@ export class Resources {
   public static readonly createdRecord: string = "Created";
   public static readonly createField: string = "create";
   public static readonly cruftRepackPhase: string = "cruft repack";
+  public static readonly daemonRunArgument: string = "run";
   public static readonly deletedFolder: string = "deleted";
   public static readonly deletedSign: string = "-";
   public static readonly deniedCodes: readonly string[] = ["EACCES", "EPERM", "EBUSY"];
@@ -100,8 +101,16 @@ export class Resources {
   public static readonly diffTreeArguments: readonly string[] = ["-r", "-z", "--no-renames"];
   public static readonly diffTreeCommand: string = "diff-tree";
   public static readonly diffTreeNamesArguments: readonly string[] = [...Resources.diffTreeArguments, "--name-only"];
+  public static readonly driveColon: string = ":";
   public static readonly emptyFile: string = "empty";
   public static readonly earlierPathsField: string = "earlierPaths";
+  public static readonly fsmonitorDaemonCommand: string = "fsmonitor--daemon";
+  public static readonly fsmonitorIpcFile: string = "fsmonitor--daemon.ipc";
+  public static readonly fsmonitorQueryMilliseconds: number = 5_000;
+  public static readonly fsmonitorStartMilliseconds: number = 50;
+  public static readonly fsmonitorStartTries: number = 100;
+  public static readonly fsmonitorUnknownToken: string = "builtin:none";
+  public static readonly gitWorkTreeVariable: string = "GIT_WORK_TREE";
   public static readonly pathsField: string = "paths";
   public static readonly emptyFoldersField: string = "emptyFolders";
   public static readonly emptyTreeId: string = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
@@ -199,7 +208,6 @@ export class Resources {
   public static readonly infoFolder: string = "info";
   public static readonly initArguments: readonly string[] = ["--bare", "--quiet", "--template=", "--object-format=sha1"];
   public static readonly initCommand: string = "init";
-  public static readonly inotifyWatchPrefix: string = "inotify wd:";
   public static readonly inTheWayReason: string = "something already has its name where the restore writes";
   public static readonly journalLineModel: string = "JournalLine";
   public static readonly journalRecordModel: string = "JournalRecord";
@@ -221,7 +229,6 @@ export class Resources {
   public static readonly linkRecordModel: string = "LinkRecord";
   public static readonly linkRefusedCodes: readonly string[] = ["EPERM", "EACCES"];
   public static readonly linksField: string = "links";
-  public static readonly linuxPlatform: string = "linux";
   public static readonly localeVariable: string = "LC_ALL";
   public static readonly lockSuffix: string = ".lock";
   public static readonly looseCount: string = "count";
@@ -235,8 +242,6 @@ export class Resources {
   public static readonly maximumCaptureContent: number = 1024 * 1024 * 1024;
   public static readonly maximumFileSize: number = 10 * 1024 * 1024;
   public static readonly maximumReadAttempts: number = 3;
-  public static readonly maxQueuedEventsFile: string = "sys/fs/inotify/max_queued_events";
-  public static readonly maxUserWatchesFile: string = "sys/fs/inotify/max_user_watches";
   public static readonly methodTimeoutMilliseconds: number = 60_000;
   public static readonly millisecondsPerSecond: number = 1000;
   public static readonly missingCode: string = "ENOENT";
@@ -252,13 +257,6 @@ export class Resources {
   public static readonly noldovaField: string = "noldova";
   public static readonly noMatchPattern: string = "(?!)";
   public static readonly noStepIndex: number = -1;
-  public static readonly noWatchesLeftCodes: readonly string[] = ["ENOSPC"];
-  // The statfs types of the file systems a watch doesn't trust, as Git's fsmonitor refuses them: changes made on another
-  // machine through a network file system, or by a FUSE file system's own process, give the kernel's watch no event.
-  // NFS, SMB, CIFS, SMB2, FUSE, 9P, Ceph, AFS, Coda, NCP, OCFS2, GFS2 and Lustre.
-  public static readonly remoteFileSystemTypes: readonly number[] = [
-    0x6969, 0x517b, 0xff534d42, 0xfe534d42, 0x65735546, 0x01021997, 0x00c36400, 0x5346414f, 0x73757245, 0x564c, 0x7461636f, 0x01161970, 0x0bd00bd0
-  ];
   public static readonly ntfsRepositoryPattern: RegExp = /^(?:\.git|git~1)[. ]*(?::.*)?$/i;
   public static readonly nulByte: number = 0;
   public static readonly nulCharacter: string = "\0";
@@ -268,7 +266,6 @@ export class Resources {
   public static readonly occupiedReason: string = "something now has its name, so what the restore moved aside can't go back";
   public static readonly openPhase: string = "open";
   public static readonly ownerExecuteBit: bigint = 0o100n;
-  public static readonly ownFdinfoFolder: string = "self/fdinfo";
   public static readonly packCount: string = "packs";
   public static readonly packedRefsLockFile: string = "packed-refs.lock";
   public static readonly packFolder: string = "pack";
@@ -283,6 +280,12 @@ export class Resources {
   public static readonly patternStart: string = "^";
   public static readonly phaseCountsSeparator: string = "; ";
   public static readonly phaseSeparator: string = ", ";
+  public static readonly pipeDriveColon: string = "_";
+  public static readonly pipePrefix: string = "\\\\.\\pipe\\";
+  public static readonly pktLineFlush: string = "0000";
+  public static readonly pktLineHeaderLength: number = 4;
+  public static readonly pktLineHeaderPattern: RegExp = /^[0-9a-f]{4}$/i;
+  public static readonly pktLineLengthRadix: number = 16;
   public static readonly placedRecord: string = "Placed";
   public static readonly placingRecord: string = "Placing";
   public static readonly posixClassAlnum: string = "alnum";
@@ -300,7 +303,6 @@ export class Resources {
   public static readonly posixClassXdigit: string = "xdigit";
   public static readonly processIdleDelay: number = 600_000;
   public static readonly processStopMilliseconds: number = 10_000;
-  public static readonly procFolder: string = "/proc";
   public static readonly pruneCommand: string = "prune";
   public static readonly prunePhase: string = "prune";
   public static readonly racyWindowNanoseconds: bigint = 2_000_000_000n;
@@ -317,11 +319,16 @@ export class Resources {
   public static readonly referenceLocksPhase: string = "reference locks";
   public static readonly refsFolder: string = "refs";
   public static readonly relativePathSeparator: string = "/";
+  // The statfs types of the file systems a watch doesn't trust, as Git's fsmonitor refuses them: changes made on another
+  // machine through a network file system, or by a FUSE file system's own process, give the kernel's watch no event.
+  // NFS, SMB, CIFS, SMB2, FUSE, 9P, Ceph, AFS, Coda, NCP, OCFS2, GFS2 and Lustre.
+  public static readonly remoteFileSystemTypes: readonly number[] = [
+    0x6969, 0x517b, 0xff534d42, 0xfe534d42, 0x65735546, 0x01021997, 0x00c36400, 0x5346414f, 0x73757245, 0x564c, 0x7461636f, 0x01161970, 0x0bd00bd0
+  ];
   public static readonly removeField: string = "remove";
   public static readonly removeRetries: number = 5;
   public static readonly removingRecord: string = "Removing";
   public static readonly renameAttempts: number = 20;
-  public static readonly renameEvent: string = "rename";
   public static readonly renamedRecord: string = "Renamed";
   public static readonly renameRetryDelayMilliseconds: number = 250;
   public static readonly repackCommand: string = "repack";
@@ -364,6 +371,7 @@ export class Resources {
   public static readonly timeField: string = "time";
   public static readonly treeFieldSeparator: string = " ";
   public static readonly treeGitMode: string = "040000";
+  public static readonly trivialPath: string = "/";
   public static readonly typeField: string = "type";
   public static readonly unknownField: string = "The field is not part of this record, which accepts no unknown fields.";
   public static readonly unreachableAge: number = 14 * 24 * 60 * 60 * 1000;

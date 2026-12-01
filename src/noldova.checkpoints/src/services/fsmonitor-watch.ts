@@ -1,0 +1,97 @@
+/**
+ * @license
+ * Copyright (c) Noldova.
+ *
+ * This source code is licensed under the license found in the
+ * LICENSE file in the root directory of this source tree.
+ */
+
+import "@noldova/context.core";
+import type { OwnedProcess } from "@noldova/desktop.runtime";
+
+import type { FsmonitorAnswer } from "../models/fsmonitor-answer.ts";
+import type { WatchHandle } from "../models/watch-opener.ts";
+import { Resources } from "../resources.ts";
+import type { Clock } from "./clock.ts";
+
+export type FsmonitorQuery = (endpoint: string, token: string) => Promise<FsmonitorAnswer | null>;
+
+// A folder's watch through Git's fsmonitor daemon, for macOS and Windows, whose own watches Node can't flush: the daemon
+// flushes them before it answers a query with a cookie file in the store's git dir, so a query gives every change made
+// before it. A query that answers "anything may have changed", or anything unexpected, and the daemon's exit end it.
+export class FsmonitorWatch implements WatchHandle {
+  private readonly endpoint: string;
+  private readonly lose: () => void;
+  private readonly note: (path: string | null) => void;
+  private readonly program: OwnedProcess;
+  private readonly query: FsmonitorQuery;
+  private flushing: Promise<void> = Promise.resolve();
+  private isEnded: boolean = false;
+  private token: string;
+
+  private constructor(program: OwnedProcess, endpoint: string, token: string, note: (path: string | null) => void, lose: () => void, query: FsmonitorQuery) {
+    this.endpoint = endpoint;
+    this.lose = lose;
+    this.note = note;
+    this.program = program;
+    this.query = query;
+    this.token = token;
+  }
+
+  // Starts the daemon and asks it for its first token, again every 50 ms while its endpoint isn't there yet, for 5 s at
+  // most; null when the daemon exits first, as for a folder on a network drive, which it refuses, or doesn't answer. A
+  // folder on a network or FUSE file system, by its statfs type, isn't watched: a change made from another machine, or
+  // by a FUSE file system's own process, gives the system's watch no event.
+  public static async openAsync(start: () => Promise<OwnedProcess>, endpoint: string, query: FsmonitorQuery, note: (path: string | null) => void,
+    lose: () => void, clock: Clock, fileSystemType: number): Promise<FsmonitorWatch | null> {
+    if (Resources.remoteFileSystemTypes.includes(fileSystemType >>> 0))
+      return null;
+    const program = await start();
+    let hasExited = false;
+    void program.exited.then(() => {
+      hasExited = true;
+    });
+    for (let tries = 0; tries < Resources.fsmonitorStartTries && !hasExited; tries++) {
+      const answer = await query(endpoint, Resources.fsmonitorUnknownToken);
+      if (!Object.isNull(answer)) {
+        const watch = new FsmonitorWatch(program, endpoint, answer.token, note, lose, query);
+        void program.exited.then(() => watch.end());
+        return watch;
+      }
+      await new Promise<void>(resolve => clock.schedule(resolve, Resources.fsmonitorStartMilliseconds));
+    }
+    await program.stopAsync();
+    return null;
+  }
+
+  public close(): void {
+    this.isEnded = true;
+    void this.program.stopAsync().catch(() => undefined);
+  }
+
+  public async flushAsync(): Promise<void> {
+    const flush = this.flushing.then(async () => await this.takeAsync());
+    this.flushing = flush;
+    await flush;
+  }
+
+  private async takeAsync(): Promise<void> {
+    if (this.isEnded)
+      return;
+    const answer = await this.query(this.endpoint, this.token);
+    if (Object.isNull(answer) || answer.isTrivial) {
+      this.note(null);
+      return;
+    }
+    this.token = answer.token;
+    for (const path of answer.paths)
+      this.note(path.endsWith(Resources.relativePathSeparator) ? path.slice(0, -1) : path);
+  }
+
+  private end(): void {
+    if (this.isEnded)
+      return;
+    this.isEnded = true;
+    this.lose();
+  }
+}

@@ -24,6 +24,9 @@ import { OwnedProcess, ProcessExit, ProcessRequest } from "@noldova/desktop.runt
 import { GitExitedException, GitStoppedException } from "../../src/api/index.ts";
 import { FolderStore } from "../../src/models/folder-store.ts";
 import { GitLimits } from "../../src/models/git-limits.ts";
+import { Clock } from "../../src/services/clock.ts";
+import { FsmonitorClient } from "../../src/services/fsmonitor-client.ts";
+import { FsmonitorWatch } from "../../src/services/fsmonitor-watch.ts";
 import { GitBuildLocator } from "../../src/services/git-build.locator.ts";
 import { GitRunner } from "../../src/services/git-runner.ts";
 import { CheckpointsContext } from "../fixtures/checkpoints-context.fixture.ts";
@@ -933,5 +936,44 @@ describe("GitRunner's idle stop", { concurrency: true }, () => {
 
     assert.deepEqual([CheckpointsContext.messagesOf(context.log).filter(u => u.startsWith("Stopping the idle Git")), commandsOf(context, store.folder)],
       [[`Stopping the idle Git of the store ${store.folder} failed: The input failed.`], []]);
+  });
+
+  // Git doesn't document its fsmonitor daemon's replies as a stable interface: this fails when the shipped Git's framing
+  // changes, before a person's compare would walk every time.
+  it("runs the shipped Git's fsmonitor daemon for a folder outside the store, whose replies give each path changed since a token, until it's stopped", async t => {
+    const [git, store, context] = await startAsync(t);
+    const folder = path.join(path.dirname(store.folder), "watched");
+    await mkdir(path.join(folder, ".git", "objects"), { recursive: true });
+    const started: OwnedProcess[] = [];
+    const written: string[] = [];
+    const noted: (string | null)[] = [];
+    let lost = 0;
+
+    const watch = await FsmonitorWatch.openAsync(async () => {
+      const program = await git.startDaemonAsync(store, folder);
+      program.errors.on("data", (chunk: Buffer) => written.push(chunk.toString("utf8")));
+      started.push(program);
+      return program;
+    }, FsmonitorClient.pathOf(await realpath(store.gitFolder), process.platform), async (endpoint, token) => await FsmonitorClient.queryAsync(endpoint, token),
+    u => noted.push(u), () => lost++, Clock.system, 0);
+    t.after(() => watch?.close());
+    assert.ok(!Object.isNull(watch), `The shipped Git's fsmonitor daemon gave no first token that the module reads: ${written.join("")}`);
+    await mkdir(path.join(folder, "sub"));
+    await writeFile(path.join(folder, "a.txt"), "a");
+    await writeFile(path.join(folder, "sub", "b.txt"), "b");
+    await writeFile(path.join(folder, ".git", "index"), "index");
+    await writeFile(path.join(folder, ".git", "objects", "o"), "object");
+    await watch.flushAsync();
+    const changed = [...noted];
+    watch.close();
+    const exit = await started[0]?.exited;
+
+    assert.ok(!changed.includes(null), `The shipped Git's fsmonitor daemon's reply has changed its framing: ${JSON.stringify(changed)}`);
+    assert.deepEqual(changed.filter(u => u === "a.txt" || u === "sub/b.txt").sort(), ["a.txt", "sub/b.txt"], JSON.stringify(changed));
+    assert.ok(!changed.includes(".git"), `A write inside the folder's own .git named the .git itself: ${JSON.stringify(changed)}`);
+    const request = context.requests.find(u => u.arguments[0] === "fsmonitor--daemon");
+    assert.deepEqual([request?.arguments, request?.workingFolder, request?.environment["GIT_DIR"], request?.environment["GIT_WORK_TREE"]],
+      [["fsmonitor--daemon", "run"], store.folder, store.gitFolder, folder]);
+    assert.deepEqual([started.length, (await readdir(folder)).sort(), lost, Object.isUndefined(exit)], [1, [".git", "a.txt", "sub"], 0, false]);
   });
 });
