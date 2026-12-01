@@ -6,6 +6,7 @@
  * LICENSE file in the root directory of this source tree.
  */
 
+import { ChangedPaths } from "../models/changed-paths.ts";
 import type { FolderStore } from "../models/folder-store.ts";
 import { TreeListing } from "../models/tree-listing.ts";
 import { Resources } from "../resources.ts";
@@ -32,6 +33,11 @@ export class TreeLister {
     for (const pathspecs of TreeLister.batchesOf([...above].map(t => GitPath.ofEntry(t))))
       listings.push(await this.listPathsAsync(store, Resources.lsTreeCommand, [...Resources.lsTreeArguments, commit], pathspecs, signal));
     return TreeListing.join(listings);
+  }
+
+  public async listChangedAsync(store: FolderStore, from: string, to: string, signal: AbortSignal): Promise<ChangedPaths> {
+    const output = await this.git.runAsync(store, Resources.diffTreeCommand, [...Resources.diffTreeNamesArguments, from, to], "", signal);
+    return ChangedPaths.parse(output.toString(Resources.utf8Encoding));
   }
 
   public async listRulesAsync(store: FolderStore, commit: string, signal: AbortSignal): Promise<ReadonlyMap<string, string>> {

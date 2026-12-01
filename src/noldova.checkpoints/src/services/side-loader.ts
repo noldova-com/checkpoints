@@ -17,6 +17,7 @@ import { FolderIndex } from "../models/folder-index.ts";
 import type { FolderStore } from "../models/folder-store.ts";
 import { IgnoreFile } from "../models/ignore-file.ts";
 import { IgnoreRules } from "../models/ignore-rules.ts";
+import type { ChangedPaths } from "../models/changed-paths.ts";
 import { IndexEntry } from "../models/index-entry.ts";
 import { LoadedCheckpoint } from "../models/loaded-checkpoint.ts";
 import { SideListing } from "../models/side-listing.ts";
@@ -50,8 +51,16 @@ export class SideLoader {
       return null;
 
     const record = StoreFile.parse(Resources.checkpointFile, found.head.toString(Resources.utf8Encoding), t => CheckpointRecord.fromJson(t));
-    const tree = await this.trees.listAsync(store, reference, signal, paths);
-    return new LoadedCheckpoint(record, new SideListing(tree.files, record.emptyFolders, record.checkpoint.unreadPaths, await this.readRulesAsync(store, record, tree.rules, signal), tree.folders));
+    return new LoadedCheckpoint(record, await this.listCheckpointAsync(store, record, signal, paths));
+  }
+
+  public async listCheckpointAsync(store: FolderStore, record: CheckpointRecord, signal: AbortSignal, paths: readonly string[] | null): Promise<SideListing> {
+    const tree = await this.trees.listAsync(store, `${Resources.checkpointReferencePrefix}${record.checkpoint.id}`, signal, paths);
+    return new SideListing(tree.files, record.emptyFolders, record.checkpoint.unreadPaths, await this.readRulesAsync(store, record, tree.rules, signal), tree.folders);
+  }
+
+  public async listChangedAsync(store: FolderStore, from: string, to: string, signal: AbortSignal): Promise<ChangedPaths> {
+    return await this.trees.listChangedAsync(store, `${Resources.checkpointReferencePrefix}${from}`, `${Resources.checkpointReferencePrefix}${to}`, signal);
   }
 
   public async loadFolderAsync(store: FolderStore, folder: string, mode: CaptureMode, signal: AbortSignal): Promise<SideListing | null> {

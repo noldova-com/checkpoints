@@ -17,4 +17,10 @@ describe("NewestCheckpoint", { concurrency: true }, () => {
 
     assert.deepEqual([newest.reference, newest.commit], ["refs/checkpoints/01890a5d-ac96-774b-bcce-b302099a8057", "0123456789abcdef0123456789abcdef01234567"]);
   });
+
+  it("is of the checkpoint its reference names, and of none for an index that names no checkpoint", () => {
+    const newest = new NewestCheckpoint("refs/checkpoints/01890a5d-ac96-774b-bcce-b302099a8057", "0123456789abcdef0123456789abcdef01234567");
+
+    assert.deepEqual([newest.isOf("01890a5d-ac96-774b-bcce-b302099a8057"), newest.isOf("01890a5d-ac96-774b-bcce-b302099a8058"), newest.isOf(null)], [true, false, false]);
+  });
 });
