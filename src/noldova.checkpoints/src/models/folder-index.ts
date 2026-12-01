@@ -33,10 +33,16 @@ export class FolderIndex {
   }
 
   public static fromJson(value: unknown): FolderIndex {
-    const version = StoreFormat.readVersion(StoreFormat.read(value, Resources.folderIndexModel, FolderIndex.FIELDS),
+    // The reader narrows the whole value it is given, every entry's every field, so it checks the index with its entries
+    // set aside, and each entry checks itself.
+    const fields: ReadonlyMap<string, unknown> = Object.isPlainObject(value) ? new Map(Object.entries(value)) : new Map();
+    const entries = fields.get(Resources.entriesField);
+    const items: readonly unknown[] | null = Array.isArray(entries) ? entries : null;
+    const head = Object.isNull(items) ? value : Object.fromEntries([...fields, [Resources.entriesField, []]]);
+    const version = StoreFormat.readVersion(StoreFormat.read(head, Resources.folderIndexModel, FolderIndex.FIELDS),
       [Resources.formatVersion, Resources.folderIndexFormatVersion]);
-    const reader = StoreFormat.read(value, Resources.folderIndexModel, version === Resources.formatVersion ? FolderIndex.VERSION_1_FIELDS : FolderIndex.FIELDS);
-    return new FolderIndex(BigInt(reader.readString(Resources.startField)), StoreFormat.readArray(reader, Resources.entriesField).map(t => IndexEntry.fromJson(t)),
+    const reader = StoreFormat.read(head, Resources.folderIndexModel, version === Resources.formatVersion ? FolderIndex.VERSION_1_FIELDS : FolderIndex.FIELDS);
+    return new FolderIndex(BigInt(reader.readString(Resources.startField)), (items ?? StoreFormat.readArray(reader, Resources.entriesField)).map(t => IndexEntry.fromJson(t)),
       version === Resources.formatVersion ? null : reader.readNullableString(Resources.checkpointField));
   }
 
