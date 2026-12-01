@@ -56,6 +56,7 @@ import type { FreeSpace } from "./free-space.ts";
 import { GitRunner } from "./git-runner.ts";
 import { HousekeepingSchedule } from "./housekeeping-schedule.ts";
 import { ObjectReader } from "./object.reader.ts";
+import { PhaseTimes } from "./phase-times.ts";
 import { RestoreApplier } from "./restore-applier.ts";
 import type { RestoreJournal } from "./restore-journal.ts";
 import { RestorePlanner } from "./restore-planner.ts";
@@ -70,6 +71,7 @@ import { TreeLister } from "./tree-lister.ts";
 
 export class CheckpointsHost extends CheckpointsService {
   private readonly capture: CheckpointCapture;
+  private readonly clock: Clock;
   private readonly pause: CapturePause;
   private readonly comparer: CheckpointComparer;
   private readonly deleter: FolderDeleter;
@@ -106,6 +108,7 @@ export class CheckpointsHost extends CheckpointsService {
     statFileAsync: (file: string) => Promise<Pick<Stats, "size">>,
     clock: Clock) {
     super();
+    this.clock = clock;
     const git = new GitRunner(context, build,
       new GitLimits(Resources.methodTimeoutMilliseconds, Resources.batchIdleMilliseconds, Resources.processIdleDelay, Resources.processStopMilliseconds), clock);
     this.git = git;
@@ -114,7 +117,7 @@ export class CheckpointsHost extends CheckpointsService {
     const objects = new ObjectReader(git);
     const loader = new SideLoader(objects, new TreeLister(git), walker, new EntryReader(platform));
     this.lister = new CheckpointLister(git);
-    this.capture = new CheckpointCapture(git, new StoreOpener(git), walker, this.lister, new CheckpointIdSource(clock), platform, readFreeAsync, clock);
+    this.capture = new CheckpointCapture(git, new StoreOpener(git), walker, this.lister, new CheckpointIdSource(clock), platform, readFreeAsync, context.log, clock);
     this.pause = new CapturePause(context, paused, resumed);
     const stager = new BlobStager(git);
     const describer = new ChangeDescriber(objects);
@@ -127,20 +130,23 @@ export class CheckpointsHost extends CheckpointsService {
     this.storage = new StorageReader(t => readdir(t, { withFileTypes: true }), statFileAsync, reads);
     this.fileReader = new CheckpointFileReader(git, loader, objects, platform);
     this.moduleFolder = context.moduleFolder;
-    this.schedule = new HousekeepingSchedule(this.queue, new StoreHousekeeping(git, readFreeAsync, clock), context.log, clock);
+    this.schedule = new HousekeepingSchedule(this.queue, new StoreHousekeeping(git, readFreeAsync, context.log, clock), context.log, clock);
     this.settings = context.settings;
   }
 
   public override async captureAsync(request: CaptureRequest, signal: AbortSignal = Resources.neverCancelled): Promise<CaptureResult> {
     const store = new FolderStore(this.moduleFolder, request.folder.identity);
-    return await this.runAsync(store, request.folder.identity, true, async stopped => {
-      if (!await this.runner.recoverAsync(store, request.folder.identity, request.folder.path))
+    return await this.capture.logTimesAsync(store, new PhaseTimes(this.clock), this.stoppedSignalOf(signal), times => this.runAsync(store, request.folder.identity, true, async stopped => {
+      times.end(Resources.waitPhase);
+      const recovered = await this.runner.recoverAsync(store, request.folder.identity, request.folder.path);
+      times.end(Resources.recoveryPhase);
+      if (!recovered)
         return new CaptureResult(CaptureOutcome.HeldUp, null, null, null);
       const result = await this.capture.captureAsync(store, request.folder.path, request.label,
-        this.settings.read(Resources.followIgnoreFilesSetting) === true ? CaptureMode.IgnoreFiles : CaptureMode.EveryFile, request.asOf, stopped, request.paths);
+        this.settings.read(Resources.followIgnoreFilesSetting) === true ? CaptureMode.IgnoreFiles : CaptureMode.EveryFile, request.asOf, stopped, request.paths, times);
       this.pause.report(request.folder.identity, result);
       return result;
-    }, signal);
+    }, signal));
   }
 
   public override async compareAsync(request: CompareRequest, signal: AbortSignal = Resources.neverCancelled): Promise<CompareResult> {

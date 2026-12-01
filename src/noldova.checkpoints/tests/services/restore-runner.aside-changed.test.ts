@@ -44,7 +44,7 @@ describe("RestoreRunner on a moved-aside folder changed during its walk", () => 
 
     assert.deepEqual([result.outcome, result.before?.label, result.recovered], [RestoreOutcome.Restored, "Before restore", null]);
     assert.equal(await readFile(path.join(harness.folder, "d"), "utf8"), "a file");
-    assert.deepEqual(CheckpointsContext.messagesOf(harness.context.log).filter(u => !u.startsWith("Git started")), []);
+    assert.deepEqual(CheckpointsContext.messagesOf(harness.context.log).filter(u => !u.startsWith("Git started") && !u.startsWith("Capture of")), []);
     await RestoreFolder.of(harness).assertCleanAsync();
   });
 });

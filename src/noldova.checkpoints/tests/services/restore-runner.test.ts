@@ -29,6 +29,7 @@ import { JournalRecordType } from "../../src/models/journal-record-type.ts";
 import type { JournalRecord } from "../../src/models/journal-record.ts";
 import { AccessFixture } from "../fixtures/access.fixture.ts";
 import { AttemptedRestore } from "../fixtures/attempted-restore.fixture.ts";
+import { CheckpointsContext } from "../fixtures/checkpoints-context.fixture.ts";
 import { CheckpointsHarness } from "../fixtures/checkpoints-harness.fixture.ts";
 import { LinkFixture } from "../fixtures/link.fixture.ts";
 import { PreparedRestore } from "../fixtures/prepared-restore.fixture.ts";
@@ -633,6 +634,8 @@ describe("RestoreRunner", { concurrency: true }, () => {
     assert.equal(result.outcome, RestoreOutcome.HeldUp);
     assert.equal((await harness.captureAsync(null)).outcome, CaptureOutcome.HeldUp);
     assert.deepEqual(harness.context.events.get("checkpoints.restoreHeldUp")?.at(-1), { identity: CheckpointsHarness.identity, paths: ["i.txt"] });
+    assert.equal(CheckpointsContext.messagesOf(harness.context.log).filter(u => u.startsWith("Capture of")).at(-1),
+      "Capture of the folder project-1: HeldUp; wait 0 ms, recovery 0 ms.");
   });
 
   it("renames a folder whose name differs only by letter case, and back as it rolls back", async t => {
