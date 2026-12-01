@@ -29,20 +29,21 @@ import { Failure, FailureCode } from "@noldova/desktop.protocol";
 import { MethodFailureException, type IRuntimePartContext } from "@noldova/desktop.runtime";
 
 import { CheckpointsHost } from "./checkpoints-host.ts";
+import type { WatchOpener } from "../models/watch-opener.ts";
 import type { Clock } from "./clock.ts";
 import { FreeSpace } from "./free-space.ts";
 import { GitBuildLocator } from "./git-build.locator.ts";
 import { RestoreJournal } from "./restore-journal.ts";
 
 export class ModuleActivation {
-  public static async activateAsync(context: IRuntimePartContext, clock: Clock): Promise<CheckpointsHost> {
+  public static async activateAsync(context: IRuntimePartContext, clock: Clock, openWatch: WatchOpener | null): Promise<CheckpointsHost> {
     const build = await new GitBuildLocator(import.meta.dirname).locateAsync(process.platform, process.arch);
     const restored = context.declareEvent(RestoredEvent.event);
     const heldUp = context.declareEvent(RestoreHeldUpEvent.event);
     const paused = context.declareEvent(CapturePausedEvent.event);
     const resumed = context.declareEvent(CaptureResumedEvent.event);
     const service = new CheckpointsHost(context, build, process.platform, restored, heldUp, paused, resumed, t => new RestoreJournal(t), FreeSpace.hasRoomAsync, link,
-      FreeSpace.readAsync, rename, rm, lstat, clock);
+      FreeSpace.readAsync, rename, rm, lstat, openWatch, clock);
     context.publishService(CheckpointsNames.service, service);
     context.registerMethod(CaptureRequest.method, { handleAsync: async t => (await service.captureAsync(ModuleActivation.request(() => CaptureRequest.fromJson(t.payload)), t.signal)).toJson() });
     context.registerMethod(ListRequest.method, { handleAsync: async t => (await service.listAsync(ModuleActivation.request(() => ListRequest.fromJson(t.payload)), t.signal)).toJson() });

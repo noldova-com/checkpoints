@@ -21,12 +21,15 @@ import { IndexEntry } from "../models/index-entry.ts";
 import { LoadedCheckpoint } from "../models/loaded-checkpoint.ts";
 import { SideListing } from "../models/side-listing.ts";
 import type { StoredObject } from "../models/stored-object.ts";
+import { WalkRead } from "../models/walk-read.ts";
+import type { WalkResult } from "../models/walk-result.ts";
 import { WalkedListing } from "../models/walked-listing.ts";
 import { Resources } from "../resources.ts";
 import type { EntryReader } from "./entry.reader.ts";
 import type { FolderWalker } from "./folder-walker.ts";
 import { InputWriter } from "./input-writer.ts";
 import type { ObjectReader } from "./object.reader.ts";
+import { RestoreScope } from "./restore-scope.ts";
 import { StoreFile } from "./store-file.ts";
 import type { TreeLister } from "./tree-lister.ts";
 
@@ -72,6 +75,24 @@ export class SideLoader {
     const walk = await this.walker.walkAsync(folder, mode, signal, paths);
     if (Object.isNull(walk))
       return null;
+    const read = await this.readWalkAsync(store, walk, signal);
+    return new WalkedListing(new SideListing(read.files, walk.emptyFolders, read.unreadPaths, walk.rules), walk);
+  }
+
+  // The folder now at the given paths and, everywhere else, as the base checkpoint had it, for a folder a watch saw change
+  // nowhere else since that checkpoint; the base's rules hold, as no ignore file changed.
+  public async loadFolderSinceAsync(
+    store: FolderStore, folder: string, mode: CaptureMode, signal: AbortSignal, paths: readonly string[], base: LoadedCheckpoint): Promise<SideListing | null> {
+    const walk = await this.walker.walkAsync(folder, mode, signal, paths);
+    if (Object.isNull(walk))
+      return null;
+    const read = await this.readWalkAsync(store, walk, signal);
+    const scope = new RestoreScope(paths);
+    return new SideListing(read.files, [...walk.emptyFolders.filter(t => scope.includes(t)), ...base.record.emptyFolders.filter(t => !scope.includes(t))],
+      [...read.unreadPaths.filter(t => scope.includes(t.path)), ...base.record.checkpoint.unreadPaths.filter(t => !scope.includes(t.path))], base.listing.rules);
+  }
+
+  private async readWalkAsync(store: FolderStore, walk: WalkResult, signal: AbortSignal): Promise<WalkRead> {
     const index = await StoreFile.readAsync(store.indexFile, t => FolderIndex.fromJson(t)) ?? FolderIndex.Empty;
     const files = new Map<string, FolderFile>();
     const unreadPaths: UnreadPath[] = [...walk.unreadPaths];
@@ -90,7 +111,7 @@ export class SideLoader {
         unreadPaths.push(read);
     }
     discarded.end();
-    return new WalkedListing(new SideListing(files, walk.emptyFolders, unreadPaths, walk.rules), walk);
+    return new WalkRead(files, unreadPaths);
   }
 
   private async readRulesAsync(store: FolderStore, record: CheckpointRecord, ruleObjects: ReadonlyMap<string, string>, signal: AbortSignal): Promise<IgnoreRules | null> {

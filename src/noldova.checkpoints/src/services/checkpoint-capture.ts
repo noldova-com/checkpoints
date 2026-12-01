@@ -31,6 +31,7 @@ import { EntryReader } from "./entry.reader.ts";
 import { Failures } from "./failures.ts";
 import { FastImportLeftovers } from "./fast-import-leftovers.ts";
 import type { FolderWalker } from "./folder-walker.ts";
+import type { FolderWatches } from "./folder-watches.ts";
 import type { FreeSpace } from "./free-space.ts";
 import { GitPath } from "./git-path.ts";
 import type { GitRunner } from "./git-runner.ts";
@@ -53,6 +54,7 @@ export class CheckpointCapture {
   private readonly readFreeAsync: typeof FreeSpace.readAsync;
   private readonly trees: TreeLister;
   private readonly walker: FolderWalker;
+  private readonly watches: FolderWatches;
 
   public constructor(
     git: GitRunner,
@@ -63,6 +65,7 @@ export class CheckpointCapture {
     platform: string,
     readFreeAsync: typeof FreeSpace.readAsync,
     log: IModuleLog,
+    watches: FolderWatches,
     clock: Clock = Clock.system) {
     this.clock = clock;
     this.git = git;
@@ -74,6 +77,7 @@ export class CheckpointCapture {
     this.readFreeAsync = readFreeAsync;
     this.trees = new TreeLister(git);
     this.walker = walker;
+    this.watches = watches;
   }
 
   public async captureAsync(
@@ -81,8 +85,8 @@ export class CheckpointCapture {
     times: PhaseTimes | null = null
   ): Promise<CaptureResult> {
     if (!Object.isNull(times))
-      return await this.captureTimedAsync(store, folder, label, mode, asOf, signal, paths, times);
-    return await this.logTimesAsync(store, new PhaseTimes(this.clock), signal, t => this.captureTimedAsync(store, folder, label, mode, asOf, signal, paths, t));
+      return await this.captureWatchedAsync(store, folder, label, mode, asOf, signal, paths, times);
+    return await this.logTimesAsync(store, new PhaseTimes(this.clock), signal, t => this.captureWatchedAsync(store, folder, label, mode, asOf, signal, paths, t));
   }
 
   public async logTimesAsync(store: FolderStore, times: PhaseTimes, signal: AbortSignal, capture: (times: PhaseTimes) => Promise<CaptureResult>): Promise<CaptureResult> {
@@ -94,6 +98,24 @@ export class CheckpointCapture {
     }
     finally {
       this.log.write(Resources.formatCaptureTimes(store.identity, signal.aborted && outcome === Resources.failedOutcome ? Resources.stoppedOutcome : outcome, times.format()));
+    }
+  }
+
+  // The folder's watch records from before the walk, and takes the checkpoint as its base once the index is written.
+  private async captureWatchedAsync(
+    store: FolderStore, folder: string, label: string | null, mode: CaptureMode, asOf: Date | null, signal: AbortSignal, paths: readonly string[] | null,
+    times: PhaseTimes
+  ): Promise<CaptureResult> {
+    const isWhole = Object.isNull(paths) && Object.isNull(asOf);
+    const watch = await this.watches.beginAsync(store, folder, isWhole);
+    try {
+      const result = await this.captureTimedAsync(store, folder, label, mode, asOf, signal, paths, times);
+      if (!Object.isNull(result.checkpoint))
+        watch?.keep(result.checkpoint.id, isWhole);
+      return result;
+    }
+    finally {
+      watch?.end();
     }
   }
 

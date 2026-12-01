@@ -7,14 +7,51 @@
  */
 
 import assert from "node:assert/strict";
-import { chmod, mkdir, readFile, readlink, rm, symlink, unlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, readlink, rename, rm, symlink, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { describe, it } from "node:test";
+import { describe, it, type TestContext } from "node:test";
 
-import { Change, ChangeSide, ChangeStatus, CompareOutcome, PathKind, UnreadReason } from "@noldova/checkpoints.protocol";
+import {
+  CaptureRequest, Change, ChangeSide, ChangeStatus, type Checkpoint, CompareMethod, CompareOutcome, CompareRequest, type CompareResult, PathKind, UnreadReason
+} from "@noldova/checkpoints.protocol";
 
+import type { CheckpointsHost } from "../../src/services/checkpoints-host.ts";
 import { AccessFixture } from "../fixtures/access.fixture.ts";
 import { CheckpointsHarness } from "../fixtures/checkpoints-harness.fixture.ts";
+import { ServiceSeams } from "../fixtures/service-seams.fixture.ts";
+import { WatchFixture } from "../fixtures/watch.fixture.ts";
+
+class Watched {
+  public readonly harness: CheckpointsHarness;
+  public readonly service: CheckpointsHost;
+  public readonly watch: WatchFixture;
+
+  private constructor(harness: CheckpointsHarness, service: CheckpointsHost, watch: WatchFixture) {
+    this.harness = harness;
+    this.service = service;
+    this.watch = watch;
+  }
+
+  public static async startAsync(t: TestContext): Promise<Watched> {
+    const harness = await CheckpointsHarness.startAsync(t);
+    const watch = new WatchFixture();
+    return new Watched(harness, await harness.createServiceAsync(ServiceSeams.system.withWatch(watch.open)), watch);
+  }
+
+  public async captureAsync(): Promise<Checkpoint> {
+    const result = await this.service.captureAsync(new CaptureRequest(this.harness.reference, null, null, null));
+    assert.ok(!Object.isNull(result.checkpoint));
+    return result.checkpoint;
+  }
+
+  public async compareAsync(from: Checkpoint | string): Promise<CompareResult> {
+    return await this.service.compareAsync(new CompareRequest(this.harness.reference, Object.isString(from) ? from : from.id, null));
+  }
+
+  public async walkAsync(from: Checkpoint): Promise<CompareResult> {
+    return await (await this.harness.createServiceAsync(ServiceSeams.system)).compareAsync(new CompareRequest(this.harness.reference, from.id, null));
+  }
+}
 
 describe("CheckpointComparer", { concurrency: true }, () => {
   const text = (kind: PathKind, size: number): ChangeSide => new ChangeSide(kind, size, true);
@@ -274,5 +311,67 @@ describe("CheckpointComparer", { concurrency: true }, () => {
     ]);
     assert.deepEqual([between.changes, back.changes], [[], []]);
     assert.deepEqual(statusesOf(ignoredNow.changes), [[".gitignore", "Modified"], ["nested/n.log", "Modified"]]);
+  });
+});
+
+describe("CheckpointComparer with the folder's watch", { concurrency: true }, () => {
+  it("compares only the paths changed since the watch's base and those that differ from it, finding what a walk of the whole folder finds, and says it watched", async t => {
+    const watched = await Watched.startAsync(t);
+    const { harness } = watched;
+    await harness.writeAsync("a.txt", "alpha");
+    await harness.writeAsync("b.txt", "beta");
+    await harness.writeAsync("same.txt", "same");
+    await harness.writeAsync("sub/c.txt", "gamma");
+    const first = await watched.captureAsync();
+    await harness.writeAsync("a.txt", "alpha 2");
+    await harness.writeAsync("x.txt", "new since the first");
+    await watched.captureAsync();
+    await harness.writeAsync("b.txt", "beta 2");
+    await rm(path.join(harness.folder, "sub"), { recursive: true });
+    await mkdir(path.join(harness.folder, "empty"));
+    await harness.writeAsync("new/d.txt", "delta");
+    watched.watch.change("b.txt", "sub", "empty", "new");
+
+    const result = await watched.compareAsync(first);
+    const walked = await watched.walkAsync(first);
+
+    assert.deepEqual([result.outcome, result.method, walked.method], [CompareOutcome.Compared, CompareMethod.Watch, CompareMethod.Walk]);
+    assert.deepEqual(result.changes, walked.changes);
+    assert.deepEqual(result.changes.map(u => [u.path, u.status.value]), [
+      ["a.txt", "Modified"], ["b.txt", "Modified"], ["empty", "Added"], ["new/d.txt", "Added"], ["sub/c.txt", "Deleted"], ["x.txt", "Added"]
+    ]);
+  });
+
+  it("walks the whole folder before a capture names the watch's base, after the watch ends at an ignore file's change, and when the base was captured in another mode", async t => {
+    const watched = await Watched.startAsync(t);
+    const { harness } = watched;
+    await harness.writeAsync("a.txt", "alpha");
+    const unwatched = await harness.checkpointAsync(null);
+    const before = await watched.compareAsync(unwatched);
+    const first = await watched.captureAsync();
+    harness.context.settings.write("checkpoints.followIgnoreFiles", true);
+    await watched.captureAsync();
+    const otherMode = await watched.compareAsync(first);
+    harness.context.settings.write("checkpoints.followIgnoreFiles", false);
+    await watched.captureAsync();
+    await harness.writeAsync(".gitignore", "*.log\n");
+    watched.watch.change(".gitignore");
+    const ended = await watched.compareAsync(first);
+
+    assert.deepEqual([before, otherMode, ended].map(u => [u.outcome, u.method]), Array.from({ length: 3 }, () => [CompareOutcome.Compared, CompareMethod.Walk]));
+    assert.deepEqual(ended.changes.map(u => u.path), [".gitignore"]);
+  });
+
+  it("finds no checkpoint it doesn't know and no folder that moved away, with the watch's base named", async t => {
+    const watched = await Watched.startAsync(t);
+    const { harness } = watched;
+    await harness.writeAsync("a.txt", "alpha");
+    const first = await watched.captureAsync();
+    const unknown = await watched.compareAsync(CheckpointsHarness.unknownId);
+    await rename(harness.folder, `${harness.folder}-moved`);
+    t.after(() => rm(`${harness.folder}-moved`, { recursive: true, force: true }));
+    const moved = await watched.compareAsync(first);
+
+    assert.deepEqual([unknown, moved].map(u => [u.outcome, u.changes, u.method]), [[CompareOutcome.CheckpointMissing, [], CompareMethod.Walk], [CompareOutcome.FolderMissing, [], CompareMethod.Walk]]);
   });
 });

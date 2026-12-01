@@ -37,6 +37,7 @@ import { FolderStore } from "../models/folder-store.ts";
 import type { GitBuild } from "../models/git-build.ts";
 import { GitLimits } from "../models/git-limits.ts";
 import { NoPlan } from "../models/no-plan.ts";
+import type { WatchOpener } from "../models/watch-opener.ts";
 import { Resources } from "../resources.ts";
 import { BlobStager } from "./blob-stager.ts";
 import { CapturePause } from "./capture-pause.ts";
@@ -52,6 +53,7 @@ import { Failures } from "./failures.ts";
 import { FolderDeleter } from "./folder-deleter.ts";
 import { FolderQueue } from "./folder-queue.ts";
 import { FolderWalker } from "./folder-walker.ts";
+import { FolderWatches } from "./folder-watches.ts";
 import type { FreeSpace } from "./free-space.ts";
 import { GitRunner } from "./git-runner.ts";
 import { HousekeepingSchedule } from "./housekeeping-schedule.ts";
@@ -87,6 +89,7 @@ export class CheckpointsHost extends CheckpointsService {
   private readonly schedule: HousekeepingSchedule;
   private readonly settings: IModuleSettings;
   private readonly stopping: AbortController = new AbortController();
+  private readonly watches: FolderWatches;
   private readonly storage: StorageReader;
   private starting: Promise<void> = Promise.resolve();
   private sweeping: Promise<void> = Promise.resolve();
@@ -106,6 +109,7 @@ export class CheckpointsHost extends CheckpointsService {
     renameFolderAsync: (from: string, to: string) => Promise<void>,
     removeFolderAsync: (folder: string, options: RmOptions) => Promise<void>,
     statFileAsync: (file: string) => Promise<Pick<Stats, "size">>,
+    openWatch: WatchOpener | null,
     clock: Clock) {
     super();
     this.clock = clock;
@@ -114,14 +118,15 @@ export class CheckpointsHost extends CheckpointsService {
     this.git = git;
     this.log = context.log;
     const walker = new FolderWalker(platform);
+    this.watches = new FolderWatches(openWatch, context.log);
     const objects = new ObjectReader(git);
     const loader = new SideLoader(objects, new TreeLister(git), walker, new EntryReader(platform));
     this.lister = new CheckpointLister(git);
-    this.capture = new CheckpointCapture(git, new StoreOpener(git), walker, this.lister, new CheckpointIdSource(clock), platform, readFreeAsync, context.log, clock);
+    this.capture = new CheckpointCapture(git, new StoreOpener(git), walker, this.lister, new CheckpointIdSource(clock), platform, readFreeAsync, context.log, this.watches, clock);
     this.pause = new CapturePause(context, paused, resumed);
     const stager = new BlobStager(git);
     const describer = new ChangeDescriber(objects);
-    this.comparer = new CheckpointComparer(loader, describer);
+    this.comparer = new CheckpointComparer(loader, describer, this.watches);
     this.planner = new RestorePlanner(loader, describer);
     this.runner = new RestoreRunner(this.planner, this.capture, stager, new RestoreApplier(walker, platform, hardLinkAsync), new RestoreRollback(loader, stager, context.log, hardLinkAsync), restored, heldUp,
       context.log, journals, hasRoomAsync);
@@ -164,6 +169,7 @@ export class CheckpointsHost extends CheckpointsService {
         return new DeleteFolderResult(DeleteFolderOutcome.HeldUp);
       await this.git.stopStoreAsync(store);
       this.lister.forget(store);
+      this.watches.close(store);
       await this.deleter.deleteAsync(store, stopped);
       return new DeleteFolderResult(DeleteFolderOutcome.Deleted);
     }, signal);
@@ -222,6 +228,7 @@ export class CheckpointsHost extends CheckpointsService {
     await Promise.allSettled(this.operations);
     await this.sweeping;
     await this.starting;
+    this.watches.closeAll();
     await this.git.stopAllAsync();
   }
 

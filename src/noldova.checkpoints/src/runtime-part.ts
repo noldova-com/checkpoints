@@ -11,6 +11,7 @@ import type { IRuntimePart, IRuntimePartContext } from "@noldova/desktop.runtime
 import type { CheckpointsHost } from "./services/checkpoints-host.ts";
 import { Clock } from "./services/clock.ts";
 import { ModuleActivation } from "./services/module-activation.ts";
+import { WatchOpeners } from "./services/watch-openers.ts";
 
 export class RuntimePart implements IRuntimePart {
   private host: CheckpointsHost | undefined;
@@ -20,7 +21,7 @@ export class RuntimePart implements IRuntimePart {
   }
 
   public async activateAsync(context: IRuntimePartContext): Promise<void> {
-    this.host = await ModuleActivation.activateAsync(context, Clock.system);
+    this.host = await ModuleActivation.activateAsync(context, Clock.system, WatchOpeners.forPlatform(process.platform));
   }
 
   public async deactivateAsync(): Promise<void> {

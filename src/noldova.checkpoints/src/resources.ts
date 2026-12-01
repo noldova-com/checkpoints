@@ -199,6 +199,7 @@ export class Resources {
   public static readonly infoFolder: string = "info";
   public static readonly initArguments: readonly string[] = ["--bare", "--quiet", "--template=", "--object-format=sha1"];
   public static readonly initCommand: string = "init";
+  public static readonly inotifyWatchPrefix: string = "inotify wd:";
   public static readonly inTheWayReason: string = "something already has its name where the restore writes";
   public static readonly journalLineModel: string = "JournalLine";
   public static readonly journalRecordModel: string = "JournalRecord";
@@ -220,6 +221,7 @@ export class Resources {
   public static readonly linkRecordModel: string = "LinkRecord";
   public static readonly linkRefusedCodes: readonly string[] = ["EPERM", "EACCES"];
   public static readonly linksField: string = "links";
+  public static readonly linuxPlatform: string = "linux";
   public static readonly localeVariable: string = "LC_ALL";
   public static readonly lockSuffix: string = ".lock";
   public static readonly looseCount: string = "count";
@@ -233,6 +235,8 @@ export class Resources {
   public static readonly maximumCaptureContent: number = 1024 * 1024 * 1024;
   public static readonly maximumFileSize: number = 10 * 1024 * 1024;
   public static readonly maximumReadAttempts: number = 3;
+  public static readonly maxQueuedEventsFile: string = "sys/fs/inotify/max_queued_events";
+  public static readonly maxUserWatchesFile: string = "sys/fs/inotify/max_user_watches";
   public static readonly methodTimeoutMilliseconds: number = 60_000;
   public static readonly millisecondsPerSecond: number = 1000;
   public static readonly missingCode: string = "ENOENT";
@@ -248,6 +252,7 @@ export class Resources {
   public static readonly noldovaField: string = "noldova";
   public static readonly noMatchPattern: string = "(?!)";
   public static readonly noStepIndex: number = -1;
+  public static readonly noWatchesLeftCodes: readonly string[] = ["ENOSPC"];
   public static readonly ntfsRepositoryPattern: RegExp = /^(?:\.git|git~1)[. ]*(?::.*)?$/i;
   public static readonly nulByte: number = 0;
   public static readonly nulCharacter: string = "\0";
@@ -257,6 +262,7 @@ export class Resources {
   public static readonly occupiedReason: string = "something now has its name, so what the restore moved aside can't go back";
   public static readonly openPhase: string = "open";
   public static readonly ownerExecuteBit: bigint = 0o100n;
+  public static readonly ownFdinfoFolder: string = "self/fdinfo";
   public static readonly packCount: string = "packs";
   public static readonly packedRefsLockFile: string = "packed-refs.lock";
   public static readonly packFolder: string = "pack";
@@ -288,6 +294,7 @@ export class Resources {
   public static readonly posixClassXdigit: string = "xdigit";
   public static readonly processIdleDelay: number = 600_000;
   public static readonly processStopMilliseconds: number = 10_000;
+  public static readonly procFolder: string = "/proc";
   public static readonly pruneCommand: string = "prune";
   public static readonly prunePhase: string = "prune";
   public static readonly racyWindowNanoseconds: bigint = 2_000_000_000n;
@@ -308,6 +315,7 @@ export class Resources {
   public static readonly removeRetries: number = 5;
   public static readonly removingRecord: string = "Removing";
   public static readonly renameAttempts: number = 20;
+  public static readonly renameEvent: string = "rename";
   public static readonly renamedRecord: string = "Renamed";
   public static readonly renameRetryDelayMilliseconds: number = 250;
   public static readonly repackCommand: string = "repack";
@@ -701,6 +709,10 @@ export class Resources {
 
   public static formatUnsupportedFormat(version: string): string {
     return `its format version is ${version}, which this version of the module doesn't read.`;
+  }
+
+  public static formatWatchNotStarted(identity: string, reason: string): string {
+    return `The watch of the folder ${identity} didn't start, so compares walk it: ${reason}`;
   }
 
   private static formatConfigValue(value: string): string {
