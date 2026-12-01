@@ -64,6 +64,13 @@ class ScriptContext extends CheckpointsContext {
     return owned;
   }
 
+  public static async heldPipesScriptAsync(t: TestContext, then: string): Promise<string> {
+    const marker = path.join(await mkdtemp(path.join(tmpdir(), "held-pipes-")), "end");
+    t.after(async () => await writeFile(marker, ""));
+    const helper = `const fs = require('node:fs'); setInterval(() => fs.existsSync(${JSON.stringify(marker)}) && process.exit(0), 50); setTimeout(() => process.exit(0), 60000)`;
+    return `require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(helper)}], { stdio: 'inherit' }); ${then}`;
+  }
+
   public async outputAsync(ending: string): Promise<void> {
     await this.firstStart.promise;
     const output = this.outputs.at(-1);
@@ -783,30 +790,31 @@ describe("GitRunner, on a manual clock", { concurrency: true }, () => {
     const clock = new ManualClock();
     const [, store, , keep] = await startClockedAsync(t, clock);
     const held = new ScriptContext(t, path.dirname(path.dirname(store.folder)),
-      "const c = require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'inherit' }); process.stdout.write(c.pid + '|done', () => process.exit(0))");
+      await ScriptContext.heldPipesScriptAsync(t, "process.stdout.write('done', () => process.exit(0))"));
     const git = keep(new GitRunner(held, await new GitBuildLocator(import.meta.dirname).locateAsync(process.platform, process.arch), clockedLimits, clock), held);
 
     const running = git.runAsync(store, "cat-file", ["--batch"], "", uncancelled);
-    await held.outputAsync("|done");
+    await held.outputAsync("done");
     await clock.tickOnceScheduledAsync(clockedLimits.stopMilliseconds);
-    const [pid, written] = (await running).toString("utf8").split("|");
-    t.after(() => {
-      const id = Number(pid);
-      if (!Number.isInteger(id) || id <= 0)
-        return;
-      try {
-        process.kill(id);
-      }
-      catch (error) {
-        if (!(error instanceof Error && "code" in error && error.code === "ESRCH"))
-          throw error;
-      }
-    });
 
-    assert.equal(written, "done");
+    assert.equal((await running).toString("utf8"), "done");
     assert.deepEqual(CheckpointsContext.messagesOf(held.log).filter(u => u.startsWith("Git's")), [
       `Git's cat-file had exited, but its output was still open ${clockedLimits.stopMilliseconds} ms later, held by a program it started, so the module took what it had read.`
     ]);
+  });
+
+  it("gives a command's output once it has exited without reading all its input, though a program it started holds its input open, as Node ends the input at the exit", { timeout: 20_000 }, async t => {
+    const clock = new ManualClock();
+    const [, store, , keep] = await startClockedAsync(t, clock);
+    const held = new ScriptContext(t, path.dirname(path.dirname(store.folder)),
+      await ScriptContext.heldPipesScriptAsync(t, "process.stdout.write('done', () => process.exit(0))"));
+    const git = keep(new GitRunner(held, await new GitBuildLocator(import.meta.dirname).locateAsync(process.platform, process.arch), clockedLimits, clock), held);
+
+    const running = git.runAsync(store, "cat-file", ["--batch"], "x".repeat(4 * 1024 * 1024), uncancelled);
+    await held.outputAsync("done");
+    await clock.tickOnceScheduledAsync(clockedLimits.stopMilliseconds);
+
+    assert.equal((await running).toString("utf8"), "done");
   });
 
   it("ends a store's long-lived commands once the idle delay passes with none in use, or when stopped, fast-import at its done", async t => {
