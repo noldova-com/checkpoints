@@ -4,6 +4,14 @@
 
 Each version's section is written by the pull request that changes the version, from the pull requests merged since the previous version; other pull requests don't edit this file.
 
+## 0.0.7
+
+- A capture of given paths, and a preview or restore of a checkpoint limited to paths, read only those paths, everything under one that is a folder, and the folders above them, rather than walking the whole folder and keeping only the paths, so they take as long as the paths do, however large the rest of the folder is:
+  - each folder above the paths is listed once, for its `.gitignore` and its nested repositories, without reading its other entries; a path under a folder above it that the ignore files ignore, or that holds a repository, is left out as a whole capture leaves it out;
+  - the `.gitignore` files and nested repositories' folders outside the paths and the folders above them are kept as the last checkpoint had them, and a folder inside or above the paths that is gone keeps none;
+  - a restore never removes a folder above the paths whose other entries it didn't read.
+- `checkpoint.json` goes to format version 5, with `ignoreRules.paths`, the paths a checkpoint's ignore rules hold for, `null` for the whole folder; a paths capture with no earlier checkpoint that followed the ignore files records its paths, one after a paths checkpoint that did adds its paths to that checkpoint's, and a compare or restore takes a path outside them as one the checkpoint knows nothing about. Version 4 records read as rules for the whole folder.
+
 ## 0.0.6
 
 - A module that uses checkpoints can find its service with the protocol alone, even when the app holds another copy of the protocol:
