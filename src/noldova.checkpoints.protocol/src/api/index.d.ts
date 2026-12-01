@@ -19,7 +19,7 @@ import type { JsonObject } from "@noldova/context.json";
  * PreviewPlanMismatchException}, {@link ReadCutMismatchException}, {@link ReadOutcomeMismatchException}, {@link
  * RestoreCheckpointsMismatchException}, {@link SideSizeMismatchException}, {@link StepSidesMismatchException}, {@link
  * UnknownCaptureModeException}, {@link UnknownCaptureOutcomeException}, {@link UnknownChangeStatusException}, {@link
- * UnknownCompareOutcomeException}, {@link UnknownDeleteFolderOutcomeException}, {@link UnknownKeepReasonException}, {@link
+ * UnknownCompareMethodException}, {@link UnknownCompareOutcomeException}, {@link UnknownDeleteFolderOutcomeException}, {@link UnknownKeepReasonException}, {@link
  * UnknownPathKindException}, {@link UnknownPreviewOutcomeException}, {@link UnknownReadOutcomeException}, {@link
  * UnknownRestoreActionException}, {@link UnknownRestoreOutcomeException}, {@link UnknownUnreadReasonException}, {@link
  * UnreadCodeMismatchException}, {@link UnreadReasonMismatchException}.
@@ -705,6 +705,30 @@ export declare class UnknownChangeStatusException extends ProtocolException {
    * import { UnknownChangeStatusException } from "@noldova/checkpoints.protocol";
    *
    * const exception = new UnknownChangeStatusException("Renamed");
+   * console.log(exception.message, exception.value);
+   * ```
+   */
+  public constructor(value: string);
+}
+
+/**
+ * Thrown when a wire value names no compare method.
+ */
+export declare class UnknownCompareMethodException extends ProtocolException {
+  /**
+   * The wire value, as text.
+   */
+  public readonly value: string;
+
+  /**
+   * Formats the exception's message from its facts.
+   *
+   * @param value The wire value, as text.
+   * @example
+   * ```ts
+   * import { UnknownCompareMethodException } from "@noldova/checkpoints.protocol";
+   *
+   * const exception = new UnknownCompareMethodException("Guess");
    * console.log(exception.message, exception.value);
    * ```
    */
@@ -1912,6 +1936,57 @@ export declare class Change {
 }
 
 /**
+ * How a comparison with the folder now found the folder's side: by walking the whole folder, or by taking the paths a
+ * watch saw change since the folder's last capture and walking only those.
+ */
+export declare class CompareMethod {
+  /**
+   * The module's watch of the folder ran unbroken since before its last capture walked it, so the comparison walked only
+   * the paths changed since then and those that differ between the checkpoint and that capture.
+   */
+  public static readonly Watch: CompareMethod;
+
+  /**
+   * The comparison walked the whole folder, or compared two checkpoints: the folder had no live watch, as after a restart,
+   * a watch's overflow or error, a changed `.gitignore`, or on Linux when the folder needs more watches than are left.
+   */
+  public static readonly Walk: CompareMethod;
+
+  /**
+   * The method's wire value.
+   */
+  public readonly value: string;
+
+  private constructor();
+
+  /**
+   * Reads a method from its wire value.
+   *
+   * @param value The wire value.
+   * @returns The method.
+   * @throws {ProtocolException} Thrown synchronously when the value names no method.
+   * @example
+   * ```ts
+   * import { CompareMethod } from "@noldova/checkpoints.protocol";
+   *
+   * console.log(CompareMethod.fromJson("Watch") === CompareMethod.Watch);
+   * ```
+   */
+  public static fromJson(value: unknown): CompareMethod;
+
+  /**
+   * @returns The method's wire value.
+   * @example
+   * ```ts
+   * import { CompareMethod } from "@noldova/checkpoints.protocol";
+   *
+   * console.log(CompareMethod.Walk.toJson());
+   * ```
+   */
+  public toJson(): string;
+}
+
+/**
  * Whether a comparison compared, and why not when it didn't.
  */
 export declare class CompareOutcome {
@@ -2053,6 +2128,11 @@ export declare class CompareResult {
   public readonly changes: readonly Change[];
 
   /**
+   * How the comparison found the folder's side; {@link CompareMethod.Walk} for a comparison of two checkpoints, or one that compared nothing.
+   */
+  public readonly method: CompareMethod;
+
+  /**
    * Whether the comparison compared.
    */
   public readonly outcome: CompareOutcome;
@@ -2060,6 +2140,7 @@ export declare class CompareResult {
   /**
    * @param outcome Whether the comparison compared.
    * @param changes The changes.
+   * @param method How the comparison found the folder's side; {@link CompareMethod.Walk} when left out.
    * @throws {ProtocolException} Thrown synchronously when an outcome other than {@link CompareOutcome.Compared} has changes.
    * @example
    * ```ts
@@ -2069,10 +2150,10 @@ export declare class CompareResult {
    * console.log(result.outcome.isCompared);
    * ```
    */
-  public constructor(outcome: CompareOutcome, changes: readonly Change[]);
+  public constructor(outcome: CompareOutcome, changes: readonly Change[], method?: CompareMethod);
 
   /**
-   * Reads a result from its wire form.
+   * Reads a result from its wire form; one without `method`, as a module from before it sends, reads as {@link CompareMethod.Walk}.
    *
    * @param value The wire form.
    * @returns The result.

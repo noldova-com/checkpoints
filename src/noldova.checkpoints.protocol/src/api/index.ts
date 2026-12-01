@@ -35,6 +35,7 @@ export { StepSidesMismatchException } from "../exceptions/step-sides-mismatch.ex
 export { UnknownCaptureModeException } from "../exceptions/unknown-capture-mode.exception.ts";
 export { UnknownCaptureOutcomeException } from "../exceptions/unknown-capture-outcome.exception.ts";
 export { UnknownChangeStatusException } from "../exceptions/unknown-change-status.exception.ts";
+export { UnknownCompareMethodException } from "../exceptions/unknown-compare-method.exception.ts";
 export { UnknownCompareOutcomeException } from "../exceptions/unknown-compare-outcome.exception.ts";
 export { UnknownDeleteFolderOutcomeException } from "../exceptions/unknown-delete-folder-outcome.exception.ts";
 export { UnknownKeepReasonException } from "../exceptions/unknown-keep-reason.exception.ts";
@@ -58,6 +59,7 @@ export { ChangeStatus } from "../models/change-status.ts";
 export { Checkpoint } from "../models/checkpoint.ts";
 export { CheckpointList } from "../models/checkpoint-list.ts";
 export { CheckpointsNames } from "../models/checkpoints-names.ts";
+export { CompareMethod } from "../models/compare-method.ts";
 export { CompareOutcome } from "../models/compare-outcome.ts";
 export { CompareRequest } from "../models/compare-request.ts";
 export { CompareResult } from "../models/compare-result.ts";
