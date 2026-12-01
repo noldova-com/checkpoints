@@ -30,7 +30,7 @@ export class TreeListing {
     const fields = output.split(Resources.nulCharacter);
     const files = new Map<string, TreeFile>();
     const rules = new Map<string, string>();
-    for (let line = fields.shift(), treePath = fields.shift(); !Object.isUndefined(line) && !Object.isUndefined(treePath); line = fields.shift(), treePath = fields.shift()) {
+    for (let index = 0, line = fields[0], treePath = fields[1]; !Object.isUndefined(line) && !Object.isUndefined(treePath); index += 2, line = fields[index], treePath = fields[index + 1]) {
       const [, mode, , objectId] = line.split(Resources.treeFieldSeparator);
       if (Object.isUndefined(mode) || Object.isUndefined(objectId))
         throw new TreeLineMalformedException(line);
