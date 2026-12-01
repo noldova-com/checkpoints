@@ -63,8 +63,8 @@ export class IndexEntry {
     const changed = fields.get(Resources.changedField);
     const fileId = fields.get(Resources.fileIdField);
     const objectId = fields.get(Resources.objectIdField);
-    if (fields.size !== IndexEntry.FIELDS.length || !fields.has(Resources.kindField) || typeof path !== "string" || typeof size !== "string" ||
-      typeof modified !== "string" || typeof changed !== "string" || typeof fileId !== "string" || typeof objectId !== "string")
+    if (fields.size !== IndexEntry.FIELDS.length || !fields.has(Resources.kindField) || !Object.isString(path) || !Object.isString(size) ||
+      !Object.isString(modified) || !Object.isString(changed) || !Object.isString(fileId) || !Object.isString(objectId))
       return null;
     return new IndexEntry(path, EntryKind.fromJson(fields.get(Resources.kindField)), Number(BigInt(size)), BigInt(modified), BigInt(changed), fileId, objectId);
   }

@@ -39,14 +39,14 @@ export class CheckpointComparer {
   }
 
   private async loadCheckpointsAsync(store: FolderStore, from: string, to: string, signal: AbortSignal): Promise<readonly [SideListing, SideListing] | CompareOutcome> {
-    const before = await this.loader.loadCheckpointAsync(store, from, signal, []);
-    const after = await this.loader.loadCheckpointAsync(store, to, signal, []);
+    const before = await this.loader.readRecordAsync(store, from, signal);
+    const after = await this.loader.readRecordAsync(store, to, signal);
     if (Object.isNull(before) || Object.isNull(after))
       return CompareOutcome.CheckpointMissing;
     // A file the same on both sides gives no change whatever either side's rules say, and a listing for given paths reads
     // every rule, so the files diff-tree names are all a comparison needs.
     const paths = await this.loader.listChangedAsync(store, from, to, signal);
-    return [await this.loader.listCheckpointAsync(store, before.record, signal, paths), await this.loader.listCheckpointAsync(store, after.record, signal, paths)];
+    return [await this.loader.listCheckpointAsync(store, before, signal, paths), await this.loader.listCheckpointAsync(store, after, signal, paths)];
   }
 
   private async loadWithFolderAsync(store: FolderStore, request: CompareRequest, signal: AbortSignal): Promise<readonly [SideListing, SideListing] | CompareOutcome> {

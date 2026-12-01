@@ -44,13 +44,14 @@ export class SideLoader {
   }
 
   public async loadCheckpointAsync(store: FolderStore, id: string, signal: AbortSignal, paths: readonly string[] | null = null): Promise<LoadedCheckpoint | null> {
+    const record = await this.readRecordAsync(store, id, signal);
+    return Object.isNull(record) ? null : new LoadedCheckpoint(record, await this.listCheckpointAsync(store, record, signal, paths));
+  }
+
+  public async readRecordAsync(store: FolderStore, id: string, signal: AbortSignal): Promise<CheckpointRecord | null> {
     const reference = `${Resources.checkpointReferencePrefix}${id}`;
     const found = await this.objects.readOneAsync(store, Resources.formatRevisionPath(reference, Resources.checkpointFile), Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY, signal);
-    if (!found.isBlob)
-      return null;
-
-    const record = StoreFile.parse(Resources.checkpointFile, found.head.toString(Resources.utf8Encoding), t => CheckpointRecord.fromJson(t));
-    return new LoadedCheckpoint(record, await this.listCheckpointAsync(store, record, signal, paths));
+    return found.isBlob ? StoreFile.parse(Resources.checkpointFile, found.head.toString(Resources.utf8Encoding), t => CheckpointRecord.fromJson(t)) : null;
   }
 
   public async listCheckpointAsync(store: FolderStore, record: CheckpointRecord, signal: AbortSignal, paths: readonly string[] | null): Promise<SideListing> {
