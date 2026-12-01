@@ -20,6 +20,7 @@ export class FolderStore {
   public readonly headFile: string;
   public readonly hooksFolder: string;
   public readonly housekeepingFile: string;
+  public readonly identity: string;
   public readonly indexFile: string;
   public readonly moduleFolder: string;
   public readonly restoreFile: string;
@@ -34,6 +35,7 @@ export class FolderStore {
     this.headFile = path.join(this.gitFolder, Resources.headFile);
     this.hooksFolder = path.join(moduleFolder, Resources.hooksFolder);
     this.housekeepingFile = path.join(this.folder, Resources.housekeepingFile);
+    this.identity = identity;
     this.indexFile = path.join(this.folder, Resources.indexFile);
     this.moduleFolder = moduleFolder;
     this.restoreFile = path.join(this.folder, Resources.restoreFile);

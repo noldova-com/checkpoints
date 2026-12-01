@@ -58,6 +58,7 @@ export class Resources {
   public static readonly byteCount: number = 256;
   public static readonly byteOrderMark: Buffer = Buffer.from([0xef, 0xbb, 0xbf]);
   public static readonly bytesPerKibibyte: number = 1024;
+  public static readonly bytesReadCount: string = "bytes read";
   public static readonly carriageReturn: string = "\r";
   public static readonly catFileCommand: string = "cat-file";
   public static readonly catFileContents: string = "contents";
@@ -80,13 +81,17 @@ export class Resources {
   public static readonly closedInputCodes: readonly string[] = ["ENOTCONN", "EOF", "EPIPE", "ERR_STREAM_DESTROYED", "ERR_STREAM_WRITE_AFTER_END"];
   public static readonly commitAuthor: string = "Checkpoints <checkpoints@noldova.invalid>";
   public static readonly commitMark: string = ":1";
+  public static readonly commitPhase: string = "commit";
   public static readonly configFile: string = "config";
   public static readonly countObjectsArguments: readonly string[] = ["-v"];
   public static readonly countObjectsCommand: string = "count-objects";
+  public static readonly countObjectsPhase: string = "count objects";
   public static readonly countObjectsSeparator: string = ": ";
   public static readonly countValuePattern: RegExp = /^\d+$/;
+  public static readonly crashReportsPhase: string = "crash reports";
   public static readonly createdRecord: string = "Created";
   public static readonly createField: string = "create";
+  public static readonly cruftRepackPhase: string = "cruft repack";
   public static readonly deletedFolder: string = "deleted";
   public static readonly deletedSign: string = "-";
   public static readonly deniedCodes: readonly string[] = ["EACCES", "EPERM", "EBUSY"];
@@ -104,6 +109,7 @@ export class Resources {
   public static readonly exclusiveWriteFlag: string = "wx";
   public static readonly executableGitMode: string = "100755";
   public static readonly existsCode: string = "EEXIST";
+  public static readonly failedOutcome: string = "failed";
   public static readonly failingCodes: readonly string[] = ["EIO", "EMFILE", "ENFILE"];
   public static readonly fastImportCheckpoint: string = "\ncheckpoint\nget-mark :1\n";
   public static readonly fastImportCommand: string = "fast-import";
@@ -127,10 +133,12 @@ export class Resources {
   public static readonly forEachRefCommand: string = "for-each-ref";
   public static readonly formatVersion: number = 1;
   public static readonly formatVersionField: string = "formatVersion";
+  public static readonly freeSpacePhase: string = "free space";
   public static readonly fromField: string = "from";
   public static readonly fullPassField: string = "fullPass";
   public static readonly fullPassInterval: number = 7 * 24 * 60 * 60 * 1000;
   public static readonly geometricRepackArguments: readonly string[] = ["--geometric=2", "-d"];
+  public static readonly geometricRepackPhase: string = "geometric repack";
   public static readonly gitAttrNoSystemVariable: string = "GIT_ATTR_NOSYSTEM";
   public static readonly gitConfigGlobalVariable: string = "GIT_CONFIG_GLOBAL";
   public static readonly gitConfigNoSystemVariable: string = "GIT_CONFIG_NOSYSTEM";
@@ -166,7 +174,10 @@ export class Resources {
   public static readonly homeVariable: string = "HOME";
   public static readonly hooksFolder: string = "hooks";
   public static readonly housekeepingDelay: number = 30_000;
+  public static readonly housekeepingDone: string = "done";
   public static readonly housekeepingFile: string = "housekeeping.json";
+  public static readonly housekeepingLowSpace: string = "not enough free space";
+  public static readonly housekeepingNoStore: string = "no store";
   public static readonly housekeepingRecordModel: string = "HousekeepingRecord";
   public static readonly hunkStart: string = "\n@@";
   public static readonly identityPattern: RegExp = /^[a-z0-9-]{1,64}$/;
@@ -183,6 +194,8 @@ export class Resources {
   public static readonly indexEntryModel: string = "IndexEntry";
   public static readonly indexField: string = "index";
   public static readonly indexFile: string = "index";
+  public static readonly indexReadPhase: string = "index read";
+  public static readonly indexWritePhase: string = "index write";
   public static readonly infoFolder: string = "info";
   public static readonly initArguments: readonly string[] = ["--bare", "--quiet", "--template=", "--object-format=sha1"];
   public static readonly initCommand: string = "init";
@@ -239,6 +252,7 @@ export class Resources {
   public static readonly objectIdField: string = "objectId";
   public static readonly objectsFolder: string = "objects";
   public static readonly occupiedReason: string = "something now has its name, so what the restore moved aside can't go back";
+  public static readonly openPhase: string = "open";
   public static readonly ownerExecuteBit: bigint = 0o100n;
   public static readonly packCount: string = "packs";
   public static readonly packedRefsLockFile: string = "packed-refs.lock";
@@ -246,11 +260,14 @@ export class Resources {
   public static readonly packLimit: number = 50;
   public static readonly packRefsArguments: readonly string[] = ["--all"];
   public static readonly packRefsCommand: string = "pack-refs";
+  public static readonly packRefsPhase: string = "pack refs";
   public static readonly packSizeCount: string = "size-pack";
   public static readonly pathField: string = "path";
   public static readonly pathVariable: string = "PATH";
   public static readonly patternEnd: string = "$";
   public static readonly patternStart: string = "^";
+  public static readonly phaseCountsSeparator: string = "; ";
+  public static readonly phaseSeparator: string = ", ";
   public static readonly placedRecord: string = "Placed";
   public static readonly placingRecord: string = "Placing";
   public static readonly posixClassAlnum: string = "alnum";
@@ -269,13 +286,19 @@ export class Resources {
   public static readonly processIdleDelay: number = 600_000;
   public static readonly processStopMilliseconds: number = 10_000;
   public static readonly pruneCommand: string = "prune";
+  public static readonly prunePhase: string = "prune";
   public static readonly racyWindowNanoseconds: bigint = 2_000_000_000n;
   public static readonly readChunkSize: number = 64 * 1024;
   public static readonly readFlag: string = "r";
+  public static readonly readPhase: string = "read";
   public static readonly readWriteFlag: string = "r+";
   public static readonly reasonField: string = "reason";
   public static readonly recordField: string = "record";
+  public static readonly recordPhase: string = "record";
+  public static readonly recordsPhase: string = "records";
   public static readonly recoveredLabel: string = "Recovered after restore";
+  public static readonly recoveryPhase: string = "recovery";
+  public static readonly referenceLocksPhase: string = "reference locks";
   public static readonly refsFolder: string = "refs";
   public static readonly relativePathSeparator: string = "/";
   public static readonly removeField: string = "remove";
@@ -297,6 +320,7 @@ export class Resources {
   public static readonly rollingBackRecord: string = "RollingBack";
   public static readonly rulesFolder: string = "rules";
   public static readonly pathspecSeparator: string = "--";
+  public static readonly pathsWalkedCount: string = "paths walked";
   public static readonly scriptField: string = "script";
   public static readonly scriptStepModel: string = "ScriptStep";
   public static readonly sizeField: string = "size";
@@ -311,8 +335,11 @@ export class Resources {
   public static readonly startField: string = "start";
   public static readonly stepField: string = "step";
   public static readonly stepsField: string = "steps";
+  public static readonly stopPhase: string = "stop";
+  public static readonly stoppedOutcome: string = "stopped";
   public static readonly sumAlgorithm: string = "sha256";
   public static readonly sumField: string = "sum";
+  public static readonly temporaryFilesPhase: string = "temporary files";
   public static readonly temporaryPackPrefixes: readonly string[] = ["tmp_", ".tmp-"];
   public static readonly temporarySuffix: string = ".tmp";
   public static readonly textProbeLength: number = 8_000;
@@ -331,6 +358,8 @@ export class Resources {
   public static readonly version2CheckpointFormat: number = 2;
   public static readonly version3CheckpointFormat: number = 3;
   public static readonly version4CheckpointFormat: number = 4;
+  public static readonly waitPhase: string = "wait";
+  public static readonly walkPhase: string = "walk";
   public static readonly wildcardBackslash: number = 0x5c;
   public static readonly wildcardBang: number = 0x21;
   public static readonly wildcardCaret: number = 0x5e;
@@ -346,6 +375,7 @@ export class Resources {
   public static readonly xdgConfigHomeVariable: string = "XDG_CONFIG_HOME";
   public static readonly caseIgnoringPlatforms: readonly string[] = [Resources.windowsPlatform, Resources.macPlatform];
   public static readonly filesPrefix: string = `${Resources.filesFolder}${Resources.relativePathSeparator}`;
+  public static readonly filesReadCount: string = "files read";
   public static readonly rulesPrefix: string = `${Resources.rulesFolder}${Resources.relativePathSeparator}`;
   private static readonly bytesPerGibibyte: number = 1024 * 1024 * 1024;
 
@@ -377,6 +407,10 @@ export class Resources {
     const milliseconds = time.toString(16).padStart(12, "0");
     const sequence = counter.toString(16).padStart(3, "0");
     return `${milliseconds.slice(0, 8)}-${milliseconds.slice(8)}-7${sequence}-${variant.toString(16).padStart(2, "0")}${rest.slice(0, 2)}-${rest.slice(2)}`;
+  }
+
+  public static formatCaptureTimes(identity: string, outcome: string, times: string): string {
+    return `Capture of the folder ${identity}: ${outcome}${times === "" ? "" : `; ${times}`}.`;
   }
 
   public static formatCheckpointMessage(id: string): string {
@@ -532,6 +566,10 @@ export class Resources {
     return `Packing the store of the folder ${identity} failed: ${reason}`;
   }
 
+  public static formatHousekeepingTimes(identity: string, outcome: string, times: string): string {
+    return `Packing the store of the folder ${identity}: ${outcome}${times === "" ? "" : `; ${times}`}.`;
+  }
+
   public static formatHunkRange(count: number): string {
     return count === 1 ? "1" : `1,${count}`;
   }
@@ -570,6 +608,14 @@ export class Resources {
 
   public static formatOctalEscape(code: number): string {
     return `${Resources.gitEscape}${code.toString(8).padStart(3, "0")}`;
+  }
+
+  public static formatPhaseCount(name: string, value: number): string {
+    return `${name} ${value}`;
+  }
+
+  public static formatPhaseTime(phase: string, milliseconds: number): string {
+    return `${phase} ${milliseconds} ms`;
   }
 
   public static formatPruneArgument(expiry: string): string {
