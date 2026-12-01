@@ -4,6 +4,14 @@
 
 Each version's section is written by the pull request that changes the version, from the pull requests merged since the previous version; other pull requests don't edit this file.
 
+## 0.0.8
+
+- Every wait on a Git process now has a bound, so a Git command that stops reading its input, or closes it while it keeps running, no longer holds a capture or a restore for good:
+  - a command's limit or its caller's cancel fails the operation at once; the module then waits for the process's exit, and for its work to settle, a bounded time each, and logs a process that hadn't exited by then;
+  - `fast-import` and the restore's long `cat-file` read stop when idle past a limit that starts again on each write taken and each part of output read, so a slow but moving command keeps running;
+  - a command stopped at its limit logs "Git's X was stopped at its limit of N ms, with no answer within it."
+- A request waiting for its folder fails at once when it is cancelled, and the requests after it keep their order.
+
 ## 0.0.7
 
 - A capture of given paths, and a preview or restore of a checkpoint limited to paths, read only those paths, everything under one that is a folder, and the folders above them, rather than walking the whole folder and keeping only the paths, so they take as long as the paths do, however large the rest of the folder is:
