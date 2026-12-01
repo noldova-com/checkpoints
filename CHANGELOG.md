@@ -4,6 +4,16 @@
 
 Each version's section is written by the pull request that changes the version, from the pull requests merged since the previous version; other pull requests don't edit this file.
 
+## 0.0.9
+
+- A preview, plan or restore of given paths, and a read of one path, now list only those paths of the checkpoint and the folders above them, rather than its whole tree, so they no longer take longer as the checkpoint grows:
+  - each path is taken as written, so `*`, `?` and `[` in a name are names, not patterns;
+  - many paths are listed in as many Git commands as keep each one's paths under 16,000 characters;
+  - a folder above the paths that the checkpoint holds only through other files stays a folder, so a restore keeps it and a plan puts it back where a file now is, as with the whole tree.
+- Reading a checkpoint's whole tree, as a comparison of two checkpoints does, now takes time in step with its files: on a folder of 300,000 files, comparing two whole checkpoints took 347 s on Linux and now takes 9 s, and previewing and restoring 15 of its paths took 225 s and 382 s and now take 8 s and 30 s.
+- Each capture logs one line with its outcome and each phase's time (the wait for its folder, recovery, opening the store, the walk, reading the index, the records, reading the files, the commit and writing the index), with the paths walked, the files read and the bytes read; a capture stopped in its folder's queue, or whose recovery fails, logs its line too.
+- Each housekeeping pass logs one line with its outcome (done, not enough free space, failed or stopped) and each step's time.
+
 ## 0.0.8
 
 - Every wait on a Git process now has a bound, so a Git command that stops reading its input, or closes it while it keeps running, no longer holds a capture or a restore for good:
