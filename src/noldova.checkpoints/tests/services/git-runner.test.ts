@@ -26,6 +26,7 @@ import { FolderStore } from "../../src/models/folder-store.ts";
 import { GitLimits } from "../../src/models/git-limits.ts";
 import { Clock } from "../../src/services/clock.ts";
 import { FsmonitorClient } from "../../src/services/fsmonitor-client.ts";
+import { FsmonitorEndpoint } from "../../src/services/fsmonitor-endpoint.ts";
 import { FsmonitorWatch } from "../../src/services/fsmonitor-watch.ts";
 import { GitBuildLocator } from "../../src/services/git-build.locator.ts";
 import { GitRunner } from "../../src/services/git-runner.ts";
@@ -954,7 +955,7 @@ describe("GitRunner's idle stop", { concurrency: true }, () => {
       program.errors.on("data", (chunk: Buffer) => written.push(chunk.toString("utf8")));
       started.push(program);
       return program;
-    }, FsmonitorClient.pathOf(await realpath(store.gitFolder), process.platform), async (endpoint, token) => await FsmonitorClient.queryAsync(endpoint, token),
+    }, await FsmonitorEndpoint.openAsync(store.gitFolder, process.platform), async (endpoint, token) => await FsmonitorClient.queryAsync(endpoint, token),
     u => noted.push(u), () => lost++, Clock.system, 0);
     t.after(() => watch?.close());
     assert.ok(!Object.isNull(watch), `The shipped Git's fsmonitor daemon gave no first token that the module reads: ${written.join("")}`);
