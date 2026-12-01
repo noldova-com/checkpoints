@@ -9,17 +9,7 @@
 import { Resources } from "../resources.ts";
 
 export class ChangedPaths {
-  public readonly files: readonly string[];
-  public readonly rulesChanged: boolean;
-
-  public constructor(files: readonly string[], rulesChanged: boolean) {
-    this.files = files;
-    this.rulesChanged = rulesChanged;
-  }
-
-  public static parse(output: string): ChangedPaths {
-    const paths = output.split(Resources.nulCharacter);
-    return new ChangedPaths(paths.filter(t => t.startsWith(Resources.filesPrefix)).map(t => t.slice(Resources.filesPrefix.length)),
-      paths.some(t => t.startsWith(Resources.rulesPrefix)));
+  public static parse(output: string): readonly string[] {
+    return output.split(Resources.nulCharacter).filter(t => t.startsWith(Resources.filesPrefix)).map(t => t.slice(Resources.filesPrefix.length));
   }
 }

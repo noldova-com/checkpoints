@@ -12,11 +12,8 @@ import { describe, it } from "node:test";
 import { ChangedPaths } from "../../src/models/changed-paths.ts";
 
 describe("ChangedPaths", { concurrency: true }, () => {
-  it("takes each changed file by its path in the folder, and notes a changed .gitignore, from diff-tree's names", () => {
-    const changed = ChangedPaths.parse("checkpoint.json\0files/a.txt\0files/sub/new line\nname\0");
-    const withRules = ChangedPaths.parse("files/a.txt\0rules/sub/.gitignore\0");
-
-    assert.deepEqual([changed.files, changed.rulesChanged, withRules.files, withRules.rulesChanged, ChangedPaths.parse("").files],
-      [["a.txt", "sub/new line\nname"], false, ["a.txt"], true, []]);
+  it("takes each changed file by its path in the folder from diff-tree's names, leaving out the record and the rules", () => {
+    assert.deepEqual([ChangedPaths.parse("checkpoint.json\0files/a.txt\0rules/sub/.gitignore\0files/sub/new line\nname\0"), ChangedPaths.parse("")],
+      [["a.txt", "sub/new line\nname"], []]);
   });
 });

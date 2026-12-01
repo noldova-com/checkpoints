@@ -17,7 +17,6 @@ import { FolderIndex } from "../models/folder-index.ts";
 import type { FolderStore } from "../models/folder-store.ts";
 import { IgnoreFile } from "../models/ignore-file.ts";
 import { IgnoreRules } from "../models/ignore-rules.ts";
-import type { ChangedPaths } from "../models/changed-paths.ts";
 import { IndexEntry } from "../models/index-entry.ts";
 import { LoadedCheckpoint } from "../models/loaded-checkpoint.ts";
 import { SideListing } from "../models/side-listing.ts";
@@ -59,7 +58,7 @@ export class SideLoader {
     return new SideListing(tree.files, record.emptyFolders, record.checkpoint.unreadPaths, await this.readRulesAsync(store, record, tree.rules, signal), tree.folders);
   }
 
-  public async listChangedAsync(store: FolderStore, from: string, to: string, signal: AbortSignal): Promise<ChangedPaths> {
+  public async listChangedAsync(store: FolderStore, from: string, to: string, signal: AbortSignal): Promise<readonly string[]> {
     return await this.trees.listChangedAsync(store, `${Resources.checkpointReferencePrefix}${from}`, `${Resources.checkpointReferencePrefix}${to}`, signal);
   }
 

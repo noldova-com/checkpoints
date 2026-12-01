@@ -113,7 +113,7 @@ describe("TreeLister", { concurrency: true }, () => {
     assert.deepEqual(commands.flatMap(u => u.slice(u.indexOf("--") + 1)), [":(literal)rules", ...paths.map(u => `:(literal)files/${u}`)]);
   });
 
-  it("lists the paths whose files differ between two checkpoints, and whether a .gitignore differs, in one diff-tree", async t => {
+  it("lists the paths whose files differ between two checkpoints in one diff-tree, a .gitignore among them", async t => {
     const { service: lister, store, harness } = await startAsync(t);
     await harness.writeAsync(".gitignore", "*.log\n");
     await harness.writeAsync("a.txt", "a");
@@ -133,8 +133,7 @@ describe("TreeLister", { concurrency: true }, () => {
     const commands = harness.context.requests.length - start;
     const rules = await lister.listChangedAsync(store, `refs/checkpoints/${second.id}`, `refs/checkpoints/${third.id}`, uncancelled);
 
-    assert.deepEqual([changed.files, changed.rulesChanged, commands, rules.files, rules.rulesChanged],
-      [["a.txt", "gone.txt", "sub/new.txt"], false, 1, [".gitignore"], true]);
+    assert.deepEqual([changed, commands, rules], [["a.txt", "gone.txt", "sub/new.txt"], 1, [".gitignore"]]);
   });
 
   it("refuses a tree with a mode the module never writes, such as a submodule's", async t => {

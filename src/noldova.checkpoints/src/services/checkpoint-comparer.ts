@@ -43,8 +43,9 @@ export class CheckpointComparer {
     const after = await this.loader.loadCheckpointAsync(store, to, signal, []);
     if (Object.isNull(before) || Object.isNull(after))
       return CompareOutcome.CheckpointMissing;
-    const changed = await this.loader.listChangedAsync(store, from, to, signal);
-    const paths = changed.rulesChanged ? null : changed.files;
+    // A file the same on both sides gives no change whatever either side's rules say, and a listing for given paths reads
+    // every rule, so the files diff-tree names are all a comparison needs.
+    const paths = await this.loader.listChangedAsync(store, from, to, signal);
     return [await this.loader.listCheckpointAsync(store, before.record, signal, paths), await this.loader.listCheckpointAsync(store, after.record, signal, paths)];
   }
 

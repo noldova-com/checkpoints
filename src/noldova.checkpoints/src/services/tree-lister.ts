@@ -35,7 +35,7 @@ export class TreeLister {
     return TreeListing.join(listings);
   }
 
-  public async listChangedAsync(store: FolderStore, from: string, to: string, signal: AbortSignal): Promise<ChangedPaths> {
+  public async listChangedAsync(store: FolderStore, from: string, to: string, signal: AbortSignal): Promise<readonly string[]> {
     const output = await this.git.runAsync(store, Resources.diffTreeCommand, [...Resources.diffTreeNamesArguments, from, to], "", signal);
     return ChangedPaths.parse(output.toString(Resources.utf8Encoding));
   }
