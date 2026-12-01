@@ -30,8 +30,8 @@ describe("FsmonitorEndpoint", { concurrency: true }, () => {
     await Promise.all(endpoints.map(async u => await u.closeAsync()));
 
     assert.deepEqual(endpoints.map(u => u.path.endsWith("fsmonitor--daemon.ipc")), [true, true]);
-    assert.equal(endpoints[0]?.path, path.join(folder, "fsmonitor--daemon.ipc"));
-    assert.ok(endpoints[1]?.path.startsWith("\\.\pipe\\"));
+    assert.equal(endpoints[0]?.path, path.posix.join(folder, "fsmonitor--daemon.ipc"));
+    assert.ok(endpoints[1]?.path.startsWith("\\\\.\\pipe\\"));
   });
 
   it("reaches a socket whose path is past 103 bytes through a link in its own temporary folder, which closing removes", { skip: withoutLinks }, async t => {
