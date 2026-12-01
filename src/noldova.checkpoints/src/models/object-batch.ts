@@ -15,10 +15,16 @@ export class ObjectBatch {
   private readonly byName: ReadonlyMap<string, StoredObject>;
 
   public constructor(names: readonly string[], objects: readonly StoredObject[]) {
-    if (names.length !== objects.length)
-      throw new StoreAnswersMismatchException(names.length, objects.length);
+    const answers = objects[Symbol.iterator]();
     const byName = new Map<string, StoredObject>();
-    names.forEach((name, index) => byName.set(name, objects[index] ?? StoredObject.Missing));
+    for (const name of names) {
+      const answer = answers.next();
+      if (answer.done === true)
+        throw new StoreAnswersMismatchException(names.length, objects.length);
+      byName.set(name, answer.value);
+    }
+    if (answers.next().done !== true)
+      throw new StoreAnswersMismatchException(names.length, objects.length);
     this.byName = byName;
   }
 
