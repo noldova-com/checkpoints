@@ -158,6 +158,11 @@ describe("StoreHousekeeping", { concurrency: true }, () => {
     assert.equal(await housekeeping.runAsync(fixture.store, uncancelled), true);
 
     assert.equal((await fixture.countAsync()).get("packs"), 1);
+    assert.deepEqual(packingLinesOf(fixture), [
+      "Packing the store of the folder project-1: done; stop 0 ms, temporary files 0 ms, reference locks 0 ms, count objects 0 ms, free space 0 ms, pack refs 0 ms.",
+      "Packing the store of the folder project-1: done; stop 0 ms, temporary files 0 ms, reference locks 0 ms, count objects 0 ms, free space 0 ms, pack refs 0 ms, " +
+        "stop 0 ms, geometric repack 0 ms."
+    ]);
     await fixture.checkWholeAsync();
   });
 

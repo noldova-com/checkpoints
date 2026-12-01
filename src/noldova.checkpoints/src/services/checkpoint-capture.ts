@@ -77,11 +77,17 @@ export class CheckpointCapture {
 
   public async captureAsync(
     store: FolderStore, folder: string, label: string | null, mode: CaptureMode, asOf: Date | null, signal: AbortSignal, paths: readonly string[] | null = null,
-    times: PhaseTimes = new PhaseTimes(this.clock)
+    times: PhaseTimes | null = null
   ): Promise<CaptureResult> {
+    if (!Object.isNull(times))
+      return await this.captureTimedAsync(store, folder, label, mode, asOf, signal, paths, times);
+    return await this.logTimesAsync(store, new PhaseTimes(this.clock), signal, t => this.captureTimedAsync(store, folder, label, mode, asOf, signal, paths, t));
+  }
+
+  public async logTimesAsync(store: FolderStore, times: PhaseTimes, signal: AbortSignal, capture: (times: PhaseTimes) => Promise<CaptureResult>): Promise<CaptureResult> {
     let outcome = Resources.failedOutcome;
     try {
-      const result = await this.captureTimedAsync(store, folder, label, mode, asOf, signal, paths, times);
+      const result = await capture(times);
       outcome = result.outcome.value;
       return result;
     }

@@ -13,6 +13,7 @@ import { describe, it } from "node:test";
 import { CaptureRequest, FolderReference } from "@noldova/checkpoints.protocol";
 
 import { FolderWalker } from "../../src/services/folder-walker.ts";
+import { RestoreRunner } from "../../src/services/restore-runner.ts";
 import { CheckpointsContext } from "../fixtures/checkpoints-context.fixture.ts";
 import { CheckpointsHarness } from "../fixtures/checkpoints-harness.fixture.ts";
 
@@ -64,6 +65,39 @@ describe("CheckpointCapture's log", () => {
       "Capture of the folder project-1: failed; wait 0 ms, recovery 0 ms, open 0 ms.",
       "Capture of the folder project-1: stopped; wait 0 ms, recovery 0 ms, open 0 ms.",
       "Capture of the folder project-1: FolderMissing; wait 0 ms, recovery 0 ms."
+    ]);
+  });
+
+  it("writes the line of a capture stopped while it waits behind the folder's earlier capture, and of one whose check for an interrupted restore fails", async t => {
+    const harness = await CheckpointsHarness.startAsync(t);
+    await harness.writeAsync("a.txt", "a");
+    const { promise: walking, resolve: walked } = Promise.withResolvers<void>();
+    const { promise: released, resolve: release } = Promise.withResolvers<void>();
+    const walkAsync = FolderWalker.prototype.walkAsync;
+    t.mock.method(FolderWalker.prototype, "walkAsync", async function (this: FolderWalker, ...walk: Parameters<FolderWalker["walkAsync"]>) {
+      walked();
+      await released;
+      return await walkAsync.apply(this, walk);
+    });
+    const first = harness.captureAsync("First");
+    await walking;
+    const controller = new AbortController();
+    const waiting = harness.service.captureAsync(new CaptureRequest(new FolderReference(CheckpointsHarness.identity, harness.folder), null, null, null), controller.signal);
+
+    controller.abort();
+    await assert.rejects(waiting);
+    release();
+    await first;
+    t.mock.method(RestoreRunner.prototype, "recoverAsync", async () => {
+      throw new Error("The journal broke.");
+    });
+    await assert.rejects(harness.captureAsync(null), /The journal broke\./);
+
+    assert.deepEqual(captureLinesOf(harness), [
+      "Capture of the folder project-1: stopped.",
+      "Capture of the folder project-1: Captured; wait 0 ms, recovery 0 ms, open 0 ms, walk 0 ms, index read 0 ms, records 0 ms, read 0 ms, commit 0 ms, " +
+        "index write 0 ms; paths walked 1, files read 1, bytes read 1.",
+      "Capture of the folder project-1: failed; wait 0 ms."
     ]);
   });
 });

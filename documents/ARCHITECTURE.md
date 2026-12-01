@@ -297,8 +297,8 @@ The module walks the folder itself, reading names as bytes, and never follows a 
 - A capture that finds nothing changed still gives a new checkpoint, with its own label, sharing all its content with the last.
 - Each capture writes one line to the module's log, naming the folder's identity, never a path, its outcome, or `failed` or `stopped`, each phase it ended with its time in milliseconds, and its counts, as in `Capture of the folder project-1: Captured; wait 0 ms, recovery 0 ms, open 2 ms, walk 2514 ms, index read 380 ms, records 4 ms, read 20336 ms, commit 143 ms, index write 109 ms; paths walked 26000, files read 26000, bytes read 106496000.`
   The phases are waiting for the folder's earlier operations, checking for an interrupted restore, opening the store, the walk, reading the index, reading the earlier checkpoints' records, reading and sending the files, `fast-import`'s commit and reference, and writing the index.
-  A capture that stops early names only the phases it ended, and a restore's own capture starts at the store's opening.
-- Tests: "writes a line for each capture naming each phase and its time, and the paths it walked and the files it read, never a path"; "writes the line of a capture that found no folder, failed or was stopped, with the phases it ended"; "gives each phase the time since the one before, in whole milliseconds, then the counts".
+  A capture that stops early names only the phases it ended, so one stopped while it waits behind the folder's earlier operations names none, and a restore's own capture starts at the store's opening.
+- Tests: "writes a line for each capture naming each phase and its time, and the paths it walked and the files it read, never a path"; "writes the line of a capture that found no folder, failed or was stopped, with the phases it ended"; "writes the line of a capture stopped while it waits behind the folder's earlier capture, and of one whose check for an interrupted restore fails"; "gives each phase the time since the one before, in whole milliseconds, then the counts".
 
 ### The turn's start
 

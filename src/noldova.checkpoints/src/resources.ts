@@ -177,7 +177,6 @@ export class Resources {
   public static readonly housekeepingDone: string = "done";
   public static readonly housekeepingFile: string = "housekeeping.json";
   public static readonly housekeepingLowSpace: string = "not enough free space";
-  public static readonly housekeepingNoStore: string = "no store";
   public static readonly housekeepingRecordModel: string = "HousekeepingRecord";
   public static readonly hunkStart: string = "\n@@";
   public static readonly identityPattern: RegExp = /^[a-z0-9-]{1,64}$/;

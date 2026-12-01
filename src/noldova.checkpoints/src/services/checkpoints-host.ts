@@ -136,20 +136,17 @@ export class CheckpointsHost extends CheckpointsService {
 
   public override async captureAsync(request: CaptureRequest, signal: AbortSignal = Resources.neverCancelled): Promise<CaptureResult> {
     const store = new FolderStore(this.moduleFolder, request.folder.identity);
-    const times = new PhaseTimes(this.clock);
-    return await this.runAsync(store, request.folder.identity, true, async stopped => {
+    return await this.capture.logTimesAsync(store, new PhaseTimes(this.clock), this.stoppedSignalOf(signal), times => this.runAsync(store, request.folder.identity, true, async stopped => {
       times.end(Resources.waitPhase);
-      if (!await this.runner.recoverAsync(store, request.folder.identity, request.folder.path)) {
-        times.end(Resources.recoveryPhase);
-        this.log.write(Resources.formatCaptureTimes(store.identity, CaptureOutcome.HeldUp.value, times.format()));
-        return new CaptureResult(CaptureOutcome.HeldUp, null, null, null);
-      }
+      const recovered = await this.runner.recoverAsync(store, request.folder.identity, request.folder.path);
       times.end(Resources.recoveryPhase);
+      if (!recovered)
+        return new CaptureResult(CaptureOutcome.HeldUp, null, null, null);
       const result = await this.capture.captureAsync(store, request.folder.path, request.label,
         this.settings.read(Resources.followIgnoreFilesSetting) === true ? CaptureMode.IgnoreFiles : CaptureMode.EveryFile, request.asOf, stopped, request.paths, times);
       this.pause.report(request.folder.identity, result);
       return result;
-    }, signal);
+    }, signal));
   }
 
   public override async compareAsync(request: CompareRequest, signal: AbortSignal = Resources.neverCancelled): Promise<CompareResult> {
