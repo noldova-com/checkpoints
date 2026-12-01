@@ -322,6 +322,8 @@ describe("CheckpointComparer with the folder's watch", { concurrency: true }, ()
     await harness.writeAsync("b.txt", "beta");
     await harness.writeAsync("same.txt", "same");
     await harness.writeAsync("sub/c.txt", "gamma");
+    await harness.writeAsync("large.bin", Buffer.alloc(10 * 1024 * 1024 + 1));
+    await mkdir(path.join(harness.folder, "kept-empty"));
     const first = await watched.captureAsync();
     await harness.writeAsync("a.txt", "alpha 2");
     await harness.writeAsync("x.txt", "new since the first");
@@ -330,6 +332,7 @@ describe("CheckpointComparer with the folder's watch", { concurrency: true }, ()
     await rm(path.join(harness.folder, "sub"), { recursive: true });
     await mkdir(path.join(harness.folder, "empty"));
     await harness.writeAsync("new/d.txt", "delta");
+    await harness.writeAsync("new/large.bin", Buffer.alloc(10 * 1024 * 1024 + 1));
     watched.watch.change("b.txt", "sub", "empty", "new");
 
     const result = await watched.compareAsync(first);
@@ -338,7 +341,8 @@ describe("CheckpointComparer with the folder's watch", { concurrency: true }, ()
     assert.deepEqual([result.outcome, result.method, walked.method], [CompareOutcome.Compared, CompareMethod.Watch, CompareMethod.Walk]);
     assert.deepEqual(result.changes, walked.changes);
     assert.deepEqual(result.changes.map(u => [u.path, u.status.value]), [
-      ["a.txt", "Modified"], ["b.txt", "Modified"], ["empty", "Added"], ["new/d.txt", "Added"], ["sub/c.txt", "Deleted"], ["x.txt", "Added"]
+      ["a.txt", "Modified"], ["b.txt", "Modified"], ["empty", "Added"], ["large.bin", "Unknown"], ["new/d.txt", "Added"], ["new/large.bin", "Unknown"],
+      ["sub/c.txt", "Deleted"], ["x.txt", "Added"]
     ]);
   });
 
