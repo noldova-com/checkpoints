@@ -100,9 +100,9 @@ export class CheckpointCapture {
     const earlier = await this.lister.readRecordsAsync(store, Object.isNull(paths) || Object.isNull(source) ? [] : [source], signal);
     const before = earlier.at(0);
     const earlierRules = before?.ignoreRules ?? null;
-    const isWalked = (folderPath: string): boolean => walk.folderIds.has(folderPath);
+    const isCarried = (folderPath: string): boolean => !walk.folderIds.has(folderPath) && !scope.reports(folderPath);
     const carriedRules = Object.isUndefined(before) || Object.isNull(walk.rules) || Object.isNull(earlierRules) ? []
-      : [...await this.trees.listRulesAsync(store, `${Resources.checkpointReferencePrefix}${before.checkpoint.id}`, signal)].filter(([t]) => !isWalked(t));
+      : [...await this.trees.listRulesAsync(store, `${Resources.checkpointReferencePrefix}${before.checkpoint.id}`, signal)].filter(([t]) => isCarried(t));
     const kept: IndexEntry[] = index.entries.filter(isOutOfScope);
     let files: readonly IndexEntry[] = kept;
     const earlierPaths: string[] = [];
@@ -153,7 +153,7 @@ export class CheckpointCapture {
       files = kept.filter(isOutside);
       const taken = new Checkpoint(this.ids.next(), time, mode, label, unreadPaths.filter(isOutside));
       const ignoreRecord = Object.isNull(walk.rules) ? null : new IgnoreRecord(walk.rules.ignoresCase,
-        [...walk.rules.repositoryFolders, ...earlierRules?.repositoryFolders.filter(t => !isWalked(t)) ?? []], CheckpointCapture.rulePathsOf(paths, earlierRules));
+        [...walk.rules.repositoryFolders, ...earlierRules?.repositoryFolders.filter(isCarried) ?? []], CheckpointCapture.rulePathsOf(paths, earlierRules));
       const emptyFolders = [...walk.emptyFolders.filter(t => scope.includes(t) && !replaced.includes(t) && !isInside(t)),
         ...earlier.flatMap(t => t.emptyFolders.filter(u => !scope.includes(u)))];
       const links = [...walk.links.filter(isInScope).filter(isOutside), ...earlier.flatMap(t => t.links.filter(isOutOfScope))];

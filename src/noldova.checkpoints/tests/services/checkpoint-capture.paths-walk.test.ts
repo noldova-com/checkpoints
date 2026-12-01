@@ -12,15 +12,10 @@ import path from "node:path";
 import { describe, it } from "node:test";
 
 import "@noldova/context.core";
-import { ChangeStatus, type Checkpoint } from "@noldova/checkpoints.protocol";
+import { ChangeStatus } from "@noldova/checkpoints.protocol";
 
 import { CheckpointsHarness } from "../fixtures/checkpoints-harness.fixture.ts";
 import { ReadRecordFixture } from "../fixtures/read-record.fixture.ts";
-
-const recordOfAsync = async (harness: CheckpointsHarness, checkpoint: Checkpoint): Promise<Record<string, unknown>> =>
-  JSON.parse((await harness.contentAsync(checkpoint, "checkpoint.json")).toString()) as Record<string, unknown>;
-
-const ignoreRulesOfAsync = async (harness: CheckpointsHarness, checkpoint: Checkpoint): Promise<unknown> => (await recordOfAsync(harness, checkpoint))["ignoreRules"];
 
 const outside = /^(other|a\.txt|src\/c\.txt)(\/|$)/;
 
@@ -66,8 +61,27 @@ describe("A capture limited to paths", () => {
     assert.equal(tree.get("rules/other/.gitignore")?.objectId, before.get("rules/other/.gitignore")?.objectId);
     assert.equal((await harness.contentAsync(checkpoint, "rules/src/.gitignore")).toString(), "*.old\n");
     assert.ok(tree.has("rules/.gitignore"));
-    assert.deepEqual(await ignoreRulesOfAsync(harness, checkpoint), { ignoresCase: (await ignoreRulesOfAsync(harness, whole) as { ignoresCase: boolean }).ignoresCase,
-      repositoryFolders: ["vendor/lib"], paths: null });
+    const [rules, wholeRules] = [(await harness.recordAsync(checkpoint)).ignoreRules, (await harness.recordAsync(whole)).ignoreRules];
+    assert.deepEqual([rules?.ignoresCase, rules?.repositoryFolders, rules?.paths], [wholeRules?.ignoresCase, ["vendor/lib"], null]);
+  });
+
+  it("keeps no ignore file or repository folder of the last checkpoint for a folder inside or above the paths that is gone", async t => {
+    const harness = await CheckpointsHarness.startAsync(t);
+    harness.context.settings.write("checkpoints.followIgnoreFiles", true);
+    await harness.writeAsync("src/gen/.gitignore", "*.out\n");
+    await harness.writeAsync("src/repo/.git/HEAD", "ref: refs/heads/main\n");
+    await harness.writeAsync("src/b.txt", "beta");
+    await harness.writeAsync("up/.gitignore", "*.out\n");
+    await harness.writeAsync("up/c.txt", "gamma");
+    await harness.writeAsync("other/.gitignore", "*.tmp\n");
+    await harness.checkpointAsync(null);
+    for (const folder of ["src/gen", "src/repo", "up"])
+      await rm(path.join(harness.folder, folder), { recursive: true });
+
+    const checkpoint = await harness.checkpointAsync("Before discard", ["src", "up/c.txt"]);
+
+    assert.deepEqual([...(await harness.treeAsync(checkpoint)).keys()].filter(u => u.startsWith("rules/")).sort(), ["rules/other/.gitignore"]);
+    assert.deepEqual((await harness.recordAsync(checkpoint)).ignoreRules?.repositoryFolders, []);
   });
 
   it("says its rules hold only for its paths and the folders above them when no earlier checkpoint followed the ignore files, so a compare reads nothing outside them", async t => {
@@ -86,9 +100,9 @@ describe("A capture limited to paths", () => {
     await harness.writeAsync("src/b.txt", "beta 2");
     const untilNow = await harness.compareAsync(checkpoint, null);
 
-    assert.equal(await ignoreRulesOfAsync(harness, first), null);
-    assert.deepEqual([await ignoreRulesOfAsync(harness, checkpoint), await ignoreRulesOfAsync(harness, later), await ignoreRulesOfAsync(harness, whole)].map(u =>
-      (u as { paths: unknown }).paths), [["src"], ["src", "lib"], null]);
+    assert.equal((await harness.recordAsync(first)).ignoreRules, null);
+    assert.deepEqual([(await harness.recordAsync(checkpoint)).ignoreRules?.paths, (await harness.recordAsync(later)).ignoreRules?.paths,
+      (await harness.recordAsync(whole)).ignoreRules?.paths], [["src"], ["src", "lib"], null]);
     assert.deepEqual(untilNow.changes.map(u => `${u.path}|${u.status.value}`), [`src/b.txt|${ChangeStatus.Modified.value}`]);
   });
 });
