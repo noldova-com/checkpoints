@@ -126,6 +126,43 @@ describe("CheckpointCapture", { concurrency: true }, () => {
     assert.deepEqual(await harness.readStoreFileAsync("folder.json"), { formatVersion: 1, path: harness.folder });
   });
 
+  it("writes only the paths changed since the checkpoint its index was written for, giving the tree a capture writing every path gives", async t => {
+    const harness = await CheckpointsHarness.startAsync(t);
+    await harness.writeAsync(".gitignore", "*.log\n");
+    await harness.writeAsync("a.txt", "a");
+    await harness.writeAsync("same.txt", "same");
+    await harness.writeAsync("gone.txt", "gone");
+    await harness.writeAsync("was-file", "file");
+    await harness.writeAsync("was-folder/z.txt", "z");
+    harness.context.settings.write("checkpoints.followIgnoreFiles", true);
+    await harness.checkpointAsync(null);
+    await harness.writeAsync("a.txt", "a 2");
+    await harness.writeAsync("new.txt", "new");
+    await rm(path.join(harness.folder, "gone.txt"));
+    await rm(path.join(harness.folder, "was-file"));
+    await harness.writeAsync("was-file/y.txt", "y");
+    await rm(path.join(harness.folder, "was-folder"), { recursive: true });
+    await harness.writeAsync("was-folder", "now a file");
+    let commit = "";
+    harness.context.watchInput = (command, chunk) => {
+      if (command === "fast-import" && chunk.startsWith("commit "))
+        commit = chunk;
+    };
+
+    const second = await harness.checkpointAsync(null);
+    const written = commit.split("\n").filter(u => /^(?:M |D |deleteall)/u.test(u)).map(u => u.replace(/ [0-9a-f]{40} /u, " ")).sort();
+    await rm(path.join(harness.store, "index"));
+    const whole = await harness.checkpointAsync(null);
+    const treeOf = async (checkpoint: Checkpoint): Promise<readonly (readonly [string, string])[]> =>
+      [...await harness.treeAsync(checkpoint)].filter(([u]) => u !== "checkpoint.json").map(([u, v]) => [u, `${v.mode} ${v.objectId}`]);
+
+    assert.deepEqual(written, [
+      "D \"files/gone.txt\"", "D \"files/was-file\"", "D \"files/was-folder/z.txt\"", "D \"rules\"",
+      "M 100644 \"files/a.txt\"", "M 100644 \"files/new.txt\"", "M 100644 \"files/was-file/y.txt\"", "M 100644 \"files/was-folder\""
+    ]);
+    assert.deepEqual(await treeOf(second), await treeOf(whole));
+  });
+
   it("names the object the index holds for a file it still vouches for, without reading the file again", async t => {
     const harness = await CheckpointsHarness.startAsync(t);
     await harness.writeAsync("a.txt", "alpha");
@@ -276,13 +313,13 @@ describe("CheckpointCapture", { concurrency: true }, () => {
     assert.equal((await harness.treeAsync(second)).get("files/a.txt")?.objectId, (await harness.treeAsync(first)).get("files/a.txt")?.objectId);
   });
 
-  it("leaves no checkpoint and no new index when fast-import fails", async t => {
+  it("leaves no checkpoint and no new index when fast-import fails, here on an object an index naming no checkpoint holds", async t => {
     const harness = await CheckpointsHarness.startAsync(t);
     await harness.writeAsync("a.txt", "alpha");
     await harness.checkpointAsync(null);
     const index = await readFile(path.join(harness.store, "index"), "utf8");
     await writeFile(path.join(harness.store, "index"), index.replace(/"objectId":"[0-9a-f]+"/, `"objectId":"${"1".repeat(40)}"`)
-      .replace(/"start":"\d+"/, `"start":"${CheckpointsHarness.vouchingStartOf(JsonFixture.parse(index))}"`));
+      .replace(/"start":"\d+"/, `"start":"${CheckpointsHarness.vouchingStartOf(JsonFixture.parse(index))}"`).replace(/"checkpoint":"[^"]+"/, `"checkpoint":null`));
     const broken = await readFile(path.join(harness.store, "index"), "utf8");
 
     await assert.rejects(harness.captureAsync(null), (error: unknown) => error instanceof GitExitedException && error.command === "fast-import");

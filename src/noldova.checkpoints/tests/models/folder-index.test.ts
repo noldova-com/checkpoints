@@ -70,4 +70,16 @@ describe("FolderIndex", { concurrency: true }, () => {
     assert.throws(() => FolderIndex.fromJson({ formatVersion: 1, start: "0", checkpoint: null, entries: [] }), new JsonException("The field is not part of this record, which accepts no unknown fields.", "FolderIndex.checkpoint"));
     assert.throws(() => FolderIndex.fromJson({ formatVersion: 1, start: "0", entries: [], more: [] }), new JsonException("The field is not part of this record, which accepts no unknown fields.", "FolderIndex.more"));
   });
+
+  it("refuses an index that isn't an object, whose entries aren't a list, or with an entry the module didn't write", () => {
+    const json = new FolderIndex(5n, [IndexEntry.of(walked("a.txt", 1n), objectId)], null).toJson();
+
+    assert.throws(() => FolderIndex.fromJson(null), JsonException);
+    assert.throws(() => FolderIndex.fromJson([json]), JsonException);
+    assert.throws(() => FolderIndex.fromJson({ ...json, entries: {} }), JsonException);
+    assert.throws(() => FolderIndex.fromJson(Object.fromEntries(Object.entries(json).filter(([t]) => t !== "entries"))), JsonException);
+    assert.throws(() => FolderIndex.fromJson({ ...json, start: 5, entries: [] }), JsonException);
+    assert.throws(() => FolderIndex.fromJson({ ...json, entries: [null] }), JsonException);
+    assert.throws(() => FolderIndex.fromJson({ ...json, entries: [{ path: "a.txt" }] }), JsonException);
+  });
 });

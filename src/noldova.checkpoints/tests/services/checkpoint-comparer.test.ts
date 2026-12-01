@@ -106,8 +106,9 @@ describe("CheckpointComparer", { concurrency: true }, () => {
 
     const from = await harness.compareAsync(CheckpointsHarness.unknownId, checkpoint);
     const to = await harness.compareAsync(checkpoint, CheckpointsHarness.unknownId);
+    const fromFolder = await harness.compareAsync(CheckpointsHarness.unknownId, null);
 
-    for (const result of [never, from, to])
+    for (const result of [never, from, to, fromFolder])
       assert.deepEqual([result.outcome, result.changes], [CompareOutcome.CheckpointMissing, []]);
   });
 

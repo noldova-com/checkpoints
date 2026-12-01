@@ -99,6 +99,7 @@ export class Resources {
   public static readonly diffCommand: string = "diff";
   public static readonly diffTreeArguments: readonly string[] = ["-r", "-z", "--no-renames"];
   public static readonly diffTreeCommand: string = "diff-tree";
+  public static readonly diffTreeNamesArguments: readonly string[] = [...Resources.diffTreeArguments, "--name-only"];
   public static readonly emptyFile: string = "empty";
   public static readonly earlierPathsField: string = "earlierPaths";
   public static readonly pathsField: string = "paths";
@@ -468,6 +469,10 @@ export class Resources {
 
   public static formatFastImportData(length: number): string {
     return `data ${length}`;
+  }
+
+  public static formatFastImportDelete(path: string): string {
+    return `D ${path}`;
   }
 
   public static formatFastImportFrom(parent: string): string {

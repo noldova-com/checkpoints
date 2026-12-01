@@ -70,5 +70,9 @@ describe("IndexEntry", { concurrency: true }, () => {
     assert.throws(() => IndexEntry.fromJson({ ...json, kind: "Socket" }), new UnknownEntryKindException("Socket"));
     assert.throws(() => IndexEntry.fromJson({ ...json, modified: "soon" }), SyntaxError);
     assert.throws(() => IndexEntry.fromJson({ ...json, size: "1.5" }), SyntaxError);
+    assert.throws(() => IndexEntry.fromJson(null), JsonException);
+    assert.throws(() => IndexEntry.fromJson({ ...Object.fromEntries(Object.entries(json).filter(([t]) => t !== "kind")), extra: "File" }), new JsonException("The field is not part of this record, which accepts no unknown fields.", "IndexEntry.extra"));
+    for (const field of ["path", "size", "modified", "changed", "fileId", "objectId"])
+      assert.throws(() => IndexEntry.fromJson({ ...json, [field]: 1 }), JsonException, field);
   });
 });

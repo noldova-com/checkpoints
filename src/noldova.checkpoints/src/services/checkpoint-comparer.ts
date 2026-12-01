@@ -29,19 +29,35 @@ export class CheckpointComparer {
   }
 
   public async compareAsync(store: FolderStore, request: CompareRequest, signal: AbortSignal): Promise<CompareResult> {
-    const from = await StoreOpener.existsAsync(store) ? await this.loader.loadCheckpointAsync(store, request.from, signal) : null;
-    if (Object.isNull(from))
+    if (!await StoreOpener.existsAsync(store))
       return new CompareResult(CompareOutcome.CheckpointMissing, []);
-
-    const to = await this.loadToAsync(store, request, from.record.checkpoint.mode, signal);
-    if (to instanceof CompareOutcome)
-      return new CompareResult(to, []);
-    return new CompareResult(CompareOutcome.Compared, await this.describer.describeAsync(store, request.folder.path, ListingComparer.compare(from.listing, to), signal));
+    const listings = Object.isNull(request.to) ? await this.loadWithFolderAsync(store, request, signal) : await this.loadCheckpointsAsync(store, request.from, request.to, signal);
+    if (listings instanceof CompareOutcome)
+      return new CompareResult(listings, []);
+    const [from, to] = listings;
+    return new CompareResult(CompareOutcome.Compared, await this.describer.describeAsync(store, request.folder.path, ListingComparer.compare(from, to), signal));
   }
 
-  private async loadToAsync(store: FolderStore, request: CompareRequest, mode: CaptureMode, signal: AbortSignal): Promise<SideListing | CompareOutcome> {
-    if (!Object.isNull(request.to))
-      return (await this.loader.loadCheckpointAsync(store, request.to, signal))?.listing ?? CompareOutcome.CheckpointMissing;
+  private async loadCheckpointsAsync(store: FolderStore, from: string, to: string, signal: AbortSignal): Promise<readonly [SideListing, SideListing] | CompareOutcome> {
+    const before = await this.loader.readRecordAsync(store, from, signal);
+    const after = await this.loader.readRecordAsync(store, to, signal);
+    if (Object.isNull(before) || Object.isNull(after))
+      return CompareOutcome.CheckpointMissing;
+    // A file the same on both sides gives no change whatever either side's rules say, and a listing for given paths reads
+    // every rule, so the files diff-tree names are all a comparison needs.
+    const paths = await this.loader.listChangedAsync(store, from, to, signal);
+    return [await this.loader.listCheckpointAsync(store, before, signal, paths), await this.loader.listCheckpointAsync(store, after, signal, paths)];
+  }
+
+  private async loadWithFolderAsync(store: FolderStore, request: CompareRequest, signal: AbortSignal): Promise<readonly [SideListing, SideListing] | CompareOutcome> {
+    const from = await this.loader.loadCheckpointAsync(store, request.from, signal);
+    if (Object.isNull(from))
+      return CompareOutcome.CheckpointMissing;
+    const to = await this.loadFolderAsync(store, request, from.record.checkpoint.mode, signal);
+    return to instanceof CompareOutcome ? to : [from.listing, to];
+  }
+
+  private async loadFolderAsync(store: FolderStore, request: CompareRequest, mode: CaptureMode, signal: AbortSignal): Promise<SideListing | CompareOutcome> {
     if (!await Failures.recoverAsync(stat(request.folder.path).then(t => t.isDirectory()), t => Failures.isAbsent(t), false))
       return CompareOutcome.FolderMissing;
     return await this.loader.loadFolderAsync(store, request.folder.path, mode, signal) ?? CompareOutcome.FolderMissing;

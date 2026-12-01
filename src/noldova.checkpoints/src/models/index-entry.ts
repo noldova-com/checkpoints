@@ -38,6 +38,10 @@ export class IndexEntry {
   }
 
   public static fromJson(value: unknown): IndexEntry {
+    return IndexEntry.readWritten(value) ?? IndexEntry.readChecked(value);
+  }
+
+  private static readChecked(value: unknown): IndexEntry {
     const reader = StoreFormat.read(value, Resources.indexEntryModel, IndexEntry.FIELDS);
     return new IndexEntry(
       reader.readString(Resources.pathField),
@@ -47,6 +51,22 @@ export class IndexEntry {
       BigInt(reader.readString(Resources.changedField)),
       reader.readString(Resources.fileIdField),
       reader.readString(Resources.objectIdField));
+  }
+
+  private static readWritten(value: unknown): IndexEntry | null {
+    if (!Object.isPlainObject(value))
+      return null;
+    const fields: ReadonlyMap<string, unknown> = new Map(Object.entries(value));
+    const path = fields.get(Resources.pathField);
+    const size = fields.get(Resources.sizeField);
+    const modified = fields.get(Resources.modifiedField);
+    const changed = fields.get(Resources.changedField);
+    const fileId = fields.get(Resources.fileIdField);
+    const objectId = fields.get(Resources.objectIdField);
+    if (fields.size !== IndexEntry.FIELDS.length || !fields.has(Resources.kindField) || !Object.isString(path) || !Object.isString(size) ||
+      !Object.isString(modified) || !Object.isString(changed) || !Object.isString(fileId) || !Object.isString(objectId))
+      return null;
+    return new IndexEntry(path, EntryKind.fromJson(fields.get(Resources.kindField)), Number(BigInt(size)), BigInt(modified), BigInt(changed), fileId, objectId);
   }
 
   public static of(entry: WalkedEntry, objectId: string): IndexEntry {

@@ -26,17 +26,17 @@ export class CheckpointLister {
     this.git = git;
   }
 
-  public async findNewestAsync(store: FolderStore, signal: AbortSignal): Promise<string | null> {
+  public async findNewestCheckpointAsync(store: FolderStore, signal: AbortSignal): Promise<NewestCheckpoint | null> {
     const remembered = this.newest.get(store.folder);
     if (!Object.isUndefined(remembered))
-      return remembered?.commit ?? null;
+      return remembered;
     const output = await this.git.runAsync(store, Resources.forEachRefCommand,
       [...Resources.latestCheckpointArguments, Resources.checkpointReferencePrefix], "", signal);
     const line = output.toString(Resources.utf8Encoding).trim();
     const separator = line.indexOf(Resources.batchHeaderSeparator);
     const found = separator < 0 ? null : new NewestCheckpoint(line.slice(0, separator), line.slice(separator + Resources.batchHeaderSeparator.length));
     this.newest.set(store.folder, found);
-    return found?.commit ?? null;
+    return found;
   }
 
   public forget(store: FolderStore): void {

@@ -7,7 +7,6 @@
  */
 
 import type { Writable } from "node:stream";
-import { mock } from "node:test";
 
 import "@noldova/context.core";
 import type { JsonValue } from "@noldova/context.json";
@@ -89,10 +88,14 @@ export class CheckpointsContext extends FakeRuntimePartContext {
   }
 
   private watch(command: string, input: Writable): void {
+    // A plain wrapper rather than a mock: a mock keeps every call, and so every file a capture sends fast-import, for the whole test (#109).
     const write = input.write;
-    mock.method(input, "write", (chunk: Uint8Array | string, written?: (error?: Error | null) => void): boolean => {
-      this.watchInput(command, Buffer.from(chunk).toString("latin1"));
-      return write.call(input, chunk, "utf8", written);
+    Object.defineProperty(input, "write", {
+      configurable: true,
+      value: (chunk: Uint8Array | string, written?: (error?: Error | null) => void): boolean => {
+        this.watchInput(command, Buffer.from(chunk).toString("latin1"));
+        return write.call(input, chunk, "utf8", written);
+      }
     });
   }
 

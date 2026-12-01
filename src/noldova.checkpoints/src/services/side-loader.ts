@@ -44,14 +44,23 @@ export class SideLoader {
   }
 
   public async loadCheckpointAsync(store: FolderStore, id: string, signal: AbortSignal, paths: readonly string[] | null = null): Promise<LoadedCheckpoint | null> {
+    const record = await this.readRecordAsync(store, id, signal);
+    return Object.isNull(record) ? null : new LoadedCheckpoint(record, await this.listCheckpointAsync(store, record, signal, paths));
+  }
+
+  public async readRecordAsync(store: FolderStore, id: string, signal: AbortSignal): Promise<CheckpointRecord | null> {
     const reference = `${Resources.checkpointReferencePrefix}${id}`;
     const found = await this.objects.readOneAsync(store, Resources.formatRevisionPath(reference, Resources.checkpointFile), Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY, signal);
-    if (!found.isBlob)
-      return null;
+    return found.isBlob ? StoreFile.parse(Resources.checkpointFile, found.head.toString(Resources.utf8Encoding), t => CheckpointRecord.fromJson(t)) : null;
+  }
 
-    const record = StoreFile.parse(Resources.checkpointFile, found.head.toString(Resources.utf8Encoding), t => CheckpointRecord.fromJson(t));
-    const tree = await this.trees.listAsync(store, reference, signal, paths);
-    return new LoadedCheckpoint(record, new SideListing(tree.files, record.emptyFolders, record.checkpoint.unreadPaths, await this.readRulesAsync(store, record, tree.rules, signal), tree.folders));
+  public async listCheckpointAsync(store: FolderStore, record: CheckpointRecord, signal: AbortSignal, paths: readonly string[] | null): Promise<SideListing> {
+    const tree = await this.trees.listAsync(store, `${Resources.checkpointReferencePrefix}${record.checkpoint.id}`, signal, paths);
+    return new SideListing(tree.files, record.emptyFolders, record.checkpoint.unreadPaths, await this.readRulesAsync(store, record, tree.rules, signal), tree.folders);
+  }
+
+  public async listChangedAsync(store: FolderStore, from: string, to: string, signal: AbortSignal): Promise<readonly string[]> {
+    return await this.trees.listChangedAsync(store, `${Resources.checkpointReferencePrefix}${from}`, `${Resources.checkpointReferencePrefix}${to}`, signal);
   }
 
   public async loadFolderAsync(store: FolderStore, folder: string, mode: CaptureMode, signal: AbortSignal): Promise<SideListing | null> {

@@ -6,6 +6,10 @@
  * LICENSE file in the root directory of this source tree.
  */
 
+import "@noldova/context.core";
+
+import { Resources } from "../resources.ts";
+
 export class NewestCheckpoint {
   public readonly commit: string;
   public readonly reference: string;
@@ -13,5 +17,9 @@ export class NewestCheckpoint {
   public constructor(reference: string, commit: string) {
     this.commit = commit;
     this.reference = reference;
+  }
+
+  public isOf(id: string | null): boolean {
+    return !Object.isNull(id) && this.reference === `${Resources.checkpointReferencePrefix}${id}`;
   }
 }
