@@ -39,9 +39,12 @@ export class TreeWatch implements WatchHandle {
     this.note = note;
   }
 
-  // Watches every folder of the tree, or gives null when it holds more folders than the watches left.
-  public static async openAsync(
-    folder: string, note: (path: string | null) => void, lose: () => void, watchesLeft: number, queueLimit: number): Promise<TreeWatch | null> {
+  // Watches every folder of the tree, or gives null when it's on a network or FUSE file system, by its statfs type, or
+  // holds more folders than the watches left.
+  public static async openAsync(folder: string, note: (path: string | null) => void, lose: () => void, watchesLeft: number, queueLimit: number,
+    fileSystemType: number): Promise<TreeWatch | null> {
+    if (Resources.remoteFileSystemTypes.includes(fileSystemType >>> 0))
+      return null;
     const tree = new TreeWatch(folder, note, lose, queueLimit);
     const folders = await tree.listAsync("");
     if (folders.length > watchesLeft)

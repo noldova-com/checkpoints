@@ -13,29 +13,22 @@ import "@noldova/context.core";
 import { FakeModuleLog } from "@noldova/desktop.runtime/testing";
 
 import { FolderStore } from "../../src/models/folder-store.ts";
-import type { WatchHandle, WatchOpener } from "../../src/models/watch-opener.ts";
+import type { WatchOpener } from "../../src/models/watch-opener.ts";
 import { WatchedChanges } from "../../src/models/watched-changes.ts";
 import { FolderWatches } from "../../src/services/folder-watches.ts";
 import { CheckpointsContext } from "../fixtures/checkpoints-context.fixture.ts";
-
-class Handle implements WatchHandle {
-  public closed: number = 0;
-
-  public close(): void {
-    this.closed++;
-  }
-}
+import { CountedHandle } from "../fixtures/watch.fixture.ts";
 
 // An opener that watches each folder with a handle it keeps, and lets a test bring a change or end the latest watch.
 class Opener {
-  public readonly handles: Handle[] = [];
+  public readonly handles: CountedHandle[] = [];
   public lose: () => void = () => undefined;
   public note: (path: string | null) => void = () => undefined;
 
   public readonly open: WatchOpener = async (_folder, note, lose) => {
     this.note = note;
     this.lose = lose;
-    const handle = new Handle();
+    const handle = new CountedHandle();
     this.handles.push(handle);
     return handle;
   };

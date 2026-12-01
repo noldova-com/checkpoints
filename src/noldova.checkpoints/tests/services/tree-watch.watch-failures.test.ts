@@ -64,7 +64,7 @@ class Watches {
   }
 
   public async openAsync(t: TestContext, folder: string = this.folder, queueLimit: number = Number.MAX_SAFE_INTEGER): Promise<TreeWatch> {
-    const tree = await TreeWatch.openAsync(folder, u => this.noted.push(u), () => this.lost.push(1), Number.MAX_SAFE_INTEGER, queueLimit);
+    const tree = await TreeWatch.openAsync(folder, u => this.noted.push(u), () => this.lost.push(1), Number.MAX_SAFE_INTEGER, queueLimit, 0);
     assert.ok(!Object.isNull(tree));
     t.after(() => tree.close());
     return tree;
@@ -86,8 +86,23 @@ describe("TreeWatch when a watch fails", () => {
     const watches = await Watches.startAsync(t, "a/b");
     watches.refusals.set("a/b", Watches.failure("ENOSPC"));
 
-    assert.equal(await TreeWatch.openAsync(watches.folder, () => undefined, () => undefined, 3, Number.MAX_SAFE_INTEGER), null);
+    assert.equal(await TreeWatch.openAsync(watches.folder, () => undefined, () => undefined, 3, Number.MAX_SAFE_INTEGER, 0), null);
     await Promise.all([watches.of("").closed, watches.of("a").closed]);
+  });
+
+  it("doesn't watch a folder on a network or FUSE file system, by its statfs type, signed or not, and watches one on a local file system", async t => {
+    const watches = await Watches.startAsync(t);
+    const nfs = 0x6969;
+    const cifsSigned = 0xff534d42 | 0;
+    const fuse = 0x65735546;
+    const ext4 = 0xef53;
+
+    const refused = await Promise.all([nfs, cifsSigned, fuse].map(async u => await TreeWatch.openAsync(watches.folder, () => undefined, () => undefined, 3, 3, u)));
+    const watched = await TreeWatch.openAsync(watches.folder, () => undefined, () => undefined, 3, 3, ext4);
+    t.after(() => watched?.close());
+
+    assert.deepEqual(refused, [null, null, null]);
+    assert.ok(watched instanceof TreeWatch);
   });
 
   it("fails to open when a folder can't be watched for another reason", async t => {
@@ -95,7 +110,7 @@ describe("TreeWatch when a watch fails", () => {
     const failure = Watches.failure("EACCES");
     watches.refusals.set("a", failure);
 
-    await assert.rejects(TreeWatch.openAsync(watches.folder, () => undefined, () => undefined, 2, Number.MAX_SAFE_INTEGER), failure);
+    await assert.rejects(TreeWatch.openAsync(watches.folder, () => undefined, () => undefined, 2, Number.MAX_SAFE_INTEGER, 0), failure);
   });
 
   it("notes a change with no name, or with a name the system gives whole, as a change it can't place", async t => {

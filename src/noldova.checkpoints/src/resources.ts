@@ -253,6 +253,12 @@ export class Resources {
   public static readonly noMatchPattern: string = "(?!)";
   public static readonly noStepIndex: number = -1;
   public static readonly noWatchesLeftCodes: readonly string[] = ["ENOSPC"];
+  // The statfs types of the file systems a watch doesn't trust, as Git's fsmonitor refuses them: changes made on another
+  // machine through a network file system, or by a FUSE file system's own process, give the kernel's watch no event.
+  // NFS, SMB, CIFS, SMB2, FUSE, 9P, Ceph, AFS, Coda, NCP, OCFS2, GFS2 and Lustre.
+  public static readonly remoteFileSystemTypes: readonly number[] = [
+    0x6969, 0x517b, 0xff534d42, 0xfe534d42, 0x65735546, 0x01021997, 0x00c36400, 0x5346414f, 0x73757245, 0x564c, 0x7461636f, 0x01161970, 0x0bd00bd0
+  ];
   public static readonly ntfsRepositoryPattern: RegExp = /^(?:\.git|git~1)[. ]*(?::.*)?$/i;
   public static readonly nulByte: number = 0;
   public static readonly nulCharacter: string = "\0";

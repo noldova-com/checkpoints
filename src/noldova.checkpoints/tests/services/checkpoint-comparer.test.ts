@@ -366,6 +366,38 @@ describe("CheckpointComparer with the folder's watch", { concurrency: true }, ()
     assert.deepEqual(ended.changes.map(u => u.path), [".gitignore"]);
   });
 
+  it("walks the whole folder when a folder that went or came holds an ignore file, whose rules then change with no change of their own", async t => {
+    const watched = await Watched.startAsync(t);
+    const { harness } = watched;
+    harness.context.settings.write("checkpoints.followIgnoreFiles", true);
+    await harness.writeAsync("b/data.tmp", "data");
+    await harness.writeAsync("plain/p.txt", "plain");
+    const first = await watched.captureAsync();
+    await harness.writeAsync("b/.gitignore", "*.tmp\n");
+    watched.watch.change("b/.gitignore");
+    await watched.captureAsync();
+    await rm(path.join(harness.folder, "plain"), { recursive: true });
+    watched.watch.change("plain");
+    const plain = await watched.compareAsync(first);
+    const plainWalked = await watched.walkAsync(first);
+    await rename(path.join(harness.folder, "b"), path.join(harness.root, "b-away"));
+    watched.watch.change("b");
+    const went = await watched.compareAsync(first);
+    const wentWalked = await watched.walkAsync(first);
+    await mkdir(path.join(harness.root, "c-incoming"));
+    await writeFile(path.join(harness.root, "c-incoming", ".gitignore"), "*.tmp\n");
+    await writeFile(path.join(harness.root, "c-incoming", "x.tmp"), "x");
+    await rename(path.join(harness.root, "c-incoming"), path.join(harness.folder, "c"));
+    watched.watch.change("c");
+    const came = await watched.compareAsync(first);
+    const walked = await watched.walkAsync(first);
+
+    assert.deepEqual([plain, went, came].map(u => u.method), [CompareMethod.Watch, CompareMethod.Walk, CompareMethod.Walk]);
+    assert.deepEqual([plain.changes, went.changes, came.changes], [plainWalked.changes, wentWalked.changes, walked.changes]);
+    assert.ok(went.changes.some(u => u.path === "b/data.tmp" && u.status.value === "Deleted"));
+    assert.ok(came.changes.some(u => u.path === "c/.gitignore") && !came.changes.some(u => u.path === "c/x.tmp"));
+  });
+
   it("finds no checkpoint it doesn't know and no folder that moved away, with the watch's base named", async t => {
     const watched = await Watched.startAsync(t);
     const { harness } = watched;

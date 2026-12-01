@@ -11,7 +11,9 @@ import { stat } from "node:fs/promises";
 import "@noldova/context.core";
 import { CompareMethod, CompareOutcome, CompareResult, type CaptureMode, type CompareRequest } from "@noldova/checkpoints.protocol";
 
+import { ComparedSides } from "../models/compared-sides.ts";
 import type { FolderStore } from "../models/folder-store.ts";
+import { IgnoreRules } from "../models/ignore-rules.ts";
 import { LoadedCheckpoint } from "../models/loaded-checkpoint.ts";
 import type { SideListing } from "../models/side-listing.ts";
 import type { WatchedChanges } from "../models/watched-changes.ts";
@@ -21,8 +23,6 @@ import type { FolderWatches } from "./folder-watches.ts";
 import { ListingComparer } from "./listing-comparer.ts";
 import type { SideLoader } from "./side-loader.ts";
 import { StoreOpener } from "./store-opener.ts";
-
-type Sides = readonly [SideListing, SideListing];
 
 export class CheckpointComparer {
   private readonly describer: ChangeDescriber;
@@ -43,12 +43,12 @@ export class CheckpointComparer {
     const listings = watched ?? (Object.isNull(request.to) ? await this.loadWithFolderAsync(store, request, signal) : await this.loadCheckpointsAsync(store, request.from, request.to, signal));
     if (listings instanceof CompareOutcome)
       return new CompareResult(listings, []);
-    const [from, to] = listings;
-    return new CompareResult(CompareOutcome.Compared, await this.describer.describeAsync(store, request.folder.path, ListingComparer.compare(from, to), signal),
+    return new CompareResult(CompareOutcome.Compared,
+      await this.describer.describeAsync(store, request.folder.path, ListingComparer.compare(listings.before, listings.after), signal),
       Object.isNull(watched) ? CompareMethod.Walk : CompareMethod.Watch);
   }
 
-  private async loadCheckpointsAsync(store: FolderStore, from: string, to: string, signal: AbortSignal): Promise<Sides | CompareOutcome> {
+  private async loadCheckpointsAsync(store: FolderStore, from: string, to: string, signal: AbortSignal): Promise<ComparedSides | CompareOutcome> {
     const before = await this.loader.readRecordAsync(store, from, signal);
     const after = await this.loader.readRecordAsync(store, to, signal);
     if (Object.isNull(before) || Object.isNull(after))
@@ -56,13 +56,13 @@ export class CheckpointComparer {
     // A file the same on both sides gives no change whatever either side's rules say, and a listing for given paths reads
     // every rule, so the files diff-tree names are all a comparison needs.
     const paths = await this.loader.listChangedAsync(store, from, to, signal);
-    return [await this.loader.listCheckpointAsync(store, before, signal, paths), await this.loader.listCheckpointAsync(store, after, signal, paths)];
+    return new ComparedSides(await this.loader.listCheckpointAsync(store, before, signal, paths), await this.loader.listCheckpointAsync(store, after, signal, paths));
   }
 
   // The folder is its watch's base checkpoint but for the paths changed since, so only those and the files that differ
   // between the checkpoint and that base are walked and compared; null to walk the whole folder, when the base is gone or
   // was captured in another mode.
-  private async loadWatchedAsync(store: FolderStore, request: CompareRequest, changes: WatchedChanges, signal: AbortSignal): Promise<Sides | CompareOutcome | null> {
+  private async loadWatchedAsync(store: FolderStore, request: CompareRequest, changes: WatchedChanges, signal: AbortSignal): Promise<ComparedSides | CompareOutcome | null> {
     const before = await this.loader.readRecordAsync(store, request.from, signal);
     if (Object.isNull(before))
       return CompareOutcome.CheckpointMissing;
@@ -72,15 +72,21 @@ export class CheckpointComparer {
     const paths = [...new Set([...await this.loader.listChangedAsync(store, request.from, changes.checkpoint, signal), ...changes.paths])];
     const baseListing = new LoadedCheckpoint(base, await this.loader.listCheckpointAsync(store, base, signal, paths));
     const to = await this.loader.loadFolderSinceAsync(store, request.folder.path, before.checkpoint.mode, signal, paths, baseListing);
-    return Object.isNull(to) ? CompareOutcome.FolderMissing : [await this.loader.listCheckpointAsync(store, before, signal, paths), to];
+    if (Object.isNull(to))
+      return CompareOutcome.FolderMissing;
+    // A folder that came or went with an ignore file or a repository's .git in it brings no event for them, so the base's
+    // rules may no longer hold there; the whole folder is walked then.
+    if (!IgnoreRules.holdSameUnder(baseListing.listing.rules, to.walk.rules, paths))
+      return null;
+    return new ComparedSides(await this.loader.listCheckpointAsync(store, before, signal, paths), to.listing);
   }
 
-  private async loadWithFolderAsync(store: FolderStore, request: CompareRequest, signal: AbortSignal): Promise<Sides | CompareOutcome> {
+  private async loadWithFolderAsync(store: FolderStore, request: CompareRequest, signal: AbortSignal): Promise<ComparedSides | CompareOutcome> {
     const from = await this.loader.loadCheckpointAsync(store, request.from, signal);
     if (Object.isNull(from))
       return CompareOutcome.CheckpointMissing;
     const to = await this.loadFolderAsync(store, request, from.record.checkpoint.mode, signal);
-    return to instanceof CompareOutcome ? to : [from.listing, to];
+    return to instanceof CompareOutcome ? to : new ComparedSides(from.listing, to);
   }
 
   private async loadFolderAsync(store: FolderStore, request: CompareRequest, mode: CaptureMode, signal: AbortSignal): Promise<SideListing | CompareOutcome> {

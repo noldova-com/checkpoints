@@ -45,7 +45,7 @@ async function folderAsync(t: TestContext, ...folders: readonly string[]): Promi
 }
 
 async function openAsync(t: TestContext, watch: Seen, folder: string, lost: string[]): Promise<TreeWatch> {
-  const handle = await TreeWatch.openAsync(folder, u => watch.see(u), () => lost.push(folder), Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER);
+  const handle = await TreeWatch.openAsync(folder, u => watch.see(u), () => lost.push(folder), Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER, 0);
   assert.ok(!Object.isNull(handle));
   t.after(() => handle.close());
   return handle;
@@ -104,8 +104,8 @@ describe("TreeWatch", { concurrency: true }, () => {
   it("doesn't watch when the folder and the folders under it are more than the watches left, leaving out a repository's .git", async t => {
     const folder = await folderAsync(t, "a/b", ".git/objects");
 
-    const refused = await TreeWatch.openAsync(folder, () => undefined, () => undefined, 2, Number.MAX_SAFE_INTEGER);
-    const watched = await TreeWatch.openAsync(folder, () => undefined, () => undefined, 3, Number.MAX_SAFE_INTEGER);
+    const refused = await TreeWatch.openAsync(folder, () => undefined, () => undefined, 2, Number.MAX_SAFE_INTEGER, 0);
+    const watched = await TreeWatch.openAsync(folder, () => undefined, () => undefined, 3, Number.MAX_SAFE_INTEGER, 0);
     t.after(() => watched?.close());
 
     assert.equal(refused, null);

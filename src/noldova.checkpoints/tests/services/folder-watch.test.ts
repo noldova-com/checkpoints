@@ -11,8 +11,7 @@ import { describe, it } from "node:test";
 
 import { WatchedChanges } from "../../src/models/watched-changes.ts";
 import { FolderWatch } from "../../src/services/folder-watch.ts";
-
-const closing = (): { closed: number; close(): void } => ({ closed: 0, close() { this.closed++; } });
+import { CountedHandle } from "../fixtures/watch.fixture.ts";
 
 describe("FolderWatch", { concurrency: true }, () => {
   it("knows no changes until a whole capture names its base, then only what changed since that capture's walk began", () => {
@@ -65,10 +64,10 @@ describe("FolderWatch", { concurrency: true }, () => {
     assert.deepEqual(watch.changes(), new WatchedChanges("c2", ["b.txt"]));
   });
 
-  it("ends, closing its handle, at a change with no path or to an ignore file, and takes no base after", () => {
-    for (const change of [null, ".gitignore", "src/.gitignore"]) {
+  it("ends, closing its handle, at a change with no path, to an ignore file or to a repository's .git itself, and takes no base after", () => {
+    for (const change of [null, ".gitignore", "src/.gitignore", ".git", "vendor/lib/.git"]) {
       const watch = new FolderWatch("/folder");
-      const handle = closing();
+      const handle = new CountedHandle();
       watch.attach(handle);
       watch.begin();
       watch.keep("c1", true);
@@ -87,7 +86,7 @@ describe("FolderWatch", { concurrency: true }, () => {
   it("closes a handle attached once it has ended", () => {
     const watch = new FolderWatch("/folder");
     watch.lose();
-    const handle = closing();
+    const handle = new CountedHandle();
 
     watch.attach(handle);
 

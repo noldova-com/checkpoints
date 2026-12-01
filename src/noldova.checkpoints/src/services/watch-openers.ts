@@ -6,7 +6,7 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import { readdir, readFile } from "node:fs/promises";
+import { readdir, readFile, statfs } from "node:fs/promises";
 import path from "node:path";
 
 import "@noldova/context.core";
@@ -22,7 +22,7 @@ export class WatchOpeners {
   public static forPlatform(platform: string, procFolder: string = Resources.procFolder): WatchOpener | null {
     if (platform === Resources.linuxPlatform)
       return async (folder, note, lose) => await TreeWatch.openAsync(folder, note, lose, await WatchOpeners.readWatchesLeftAsync(procFolder),
-        await WatchOpeners.readQueueLimitAsync(procFolder));
+        await WatchOpeners.readQueueLimitAsync(procFolder), (await statfs(folder)).type);
     return null;
   }
 

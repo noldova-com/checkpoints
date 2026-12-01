@@ -8,7 +8,7 @@
 
 import "@noldova/context.core";
 
-import type { WatchOpener } from "../../src/models/watch-opener.ts";
+import type { WatchHandle, WatchOpener } from "../../src/models/watch-opener.ts";
 
 // A watch a test tells of each change, as a system's watch would, so a test runs the same on every system.
 export class WatchFixture {
@@ -22,5 +22,14 @@ export class WatchFixture {
   public change(...paths: readonly string[]): void {
     for (const path of paths)
       this.note(path);
+  }
+}
+
+// A watch's handle that counts its closes.
+export class CountedHandle implements WatchHandle {
+  public closed: number = 0;
+
+  public close(): void {
+    this.closed++;
   }
 }

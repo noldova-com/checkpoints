@@ -31,6 +31,15 @@ export class IgnoreRules {
     return [...this.repositoryFolderSet];
   }
 
+  // Whether two sets of rules hold the same ignore files, with the same content, and the same repository folders at or
+  // under each of the paths; rules of no mode hold none.
+  public static holdSameUnder(first: IgnoreRules | null, second: IgnoreRules | null, paths: readonly string[]): boolean {
+    const scope = new RestoreScope(paths);
+    const firstKeys = IgnoreRules.keysUnder(first, scope);
+    const secondKeys = IgnoreRules.keysUnder(second, scope);
+    return firstKeys.length === secondKeys.length && firstKeys.every((t, index) => t === secondKeys[index]);
+  }
+
   public addFile(file: IgnoreFile): void {
     this.fileMap.set(file.folderPath, file);
   }
@@ -59,5 +68,12 @@ export class IgnoreRules {
         return decision;
     } while (folder !== "" && !this.repositoryFolderSet.has(folder));
     return false;
+  }
+
+  private static keysUnder(rules: IgnoreRules | null, scope: RestoreScope): readonly string[] {
+    if (Object.isNull(rules))
+      return [];
+    const files = rules.files.filter(t => scope.includes(t.folderPath)).map(t => `${t.folderPath}${Resources.nulCharacter}${t.content.toString(Resources.hexEncoding)}`);
+    return [...files, ...rules.repositoryFolders.filter(t => scope.includes(t))].sort();
   }
 }

@@ -66,16 +66,19 @@ export class FolderWatch {
     return this.isLost || Object.isNull(this.base) ? null : new WatchedChanges(this.base, [...this.changed]);
   }
 
-  // A change with no path, or to an ignore file, which changes what other paths the rules leave out, can't be followed,
-  // so the watch ends; a change inside a repository's .git is never part of a checkpoint.
+  // A change with no path, to an ignore file, or to a repository's .git itself, which comes or goes, changes what other
+  // paths the rules leave out and can't be followed, so the watch ends; a change inside a repository's .git is never part
+  // of a checkpoint.
   public note(path: string | null): void {
     if (this.isLost)
       return;
-    if (Object.isNull(path) || path.split(Resources.relativePathSeparator).at(-1) === Resources.ignoreFileName) {
+    const names = path?.split(Resources.relativePathSeparator) ?? [];
+    const name = names.at(-1) ?? "";
+    if (Object.isNull(path) || name === Resources.ignoreFileName || RepositoryName.matches(name)) {
       this.lose();
       return;
     }
-    if (path.split(Resources.relativePathSeparator).some(t => RepositoryName.matches(t)))
+    if (names.some(t => RepositoryName.matches(t)))
       return;
     this.changed.add(path);
     this.sinceWalk?.add(path);
