@@ -6,7 +6,7 @@ Each version's section is written by the pull request that changes the version, 
 
 ## 0.0.9
 
-- A preview, plan or restore of given paths, and a read of one path, now list only those paths of the checkpoint and the folders above them, rather than its whole tree, so they no longer take longer as the checkpoint grows:
+- A preview, plan or restore of given paths, and a read of one path, now list only those paths of the checkpoint and the folders above them, rather than its whole tree, so they take far less time on a large checkpoint:
   - each path is taken as written, so `*`, `?` and `[` in a name are names, not patterns;
   - many paths are listed in as many Git commands as keep each one's paths under 16,000 characters;
   - a folder above the paths that the checkpoint holds only through other files stays a folder, so a restore keeps it and a plan puts it back where a file now is, as with the whole tree.
