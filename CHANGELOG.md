@@ -4,6 +4,14 @@
 
 Each version's section is written by the pull request that changes the version, from the pull requests merged since the previous version; other pull requests don't edit this file.
 
+## 0.0.10
+
+- A comparison of two checkpoints now lists only the files that differ between them, from one `diff-tree` of their commits, rather than both whole trees: on a folder of 300,000 files it took 3.8 s on Linux, 0.9 s on macOS and 4.4 s on Windows, and now takes 0.09 s, 0.04 s and 0.83 s.
+- A capture writes only what changed since the store's newest checkpoint, when the index was written for it, rather than every path; a capture of 15 paths in a folder of 300,000 files writes 15 entries, and takes 1.1 s on Linux, 0.6 s on macOS and 5.3 s on Windows.
+- A preview and a restore of 15 paths in that folder took 4.9 s and 19.2 s on Linux, and now take 0.5 s and 2.0 s; on Windows, 6.5 s and 26.0 s, now 1.6 s and 7.9 s.
+- Reading the folder's index is faster: 0.3 s on Linux for 300,000 entries, where it took 1.9 s.
+- A comparison with the folder now still walks the whole folder.
+
 ## 0.0.9
 
 - A preview, plan or restore of given paths, and a read of one path, now list only those paths of the checkpoint and the folders above them, rather than its whole tree, so they take far less time on a large checkpoint:
