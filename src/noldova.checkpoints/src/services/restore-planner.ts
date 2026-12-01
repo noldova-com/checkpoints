@@ -63,13 +63,14 @@ export class RestorePlanner {
       return NoPlan.FolderMissing;
 
     const { record, listing: saved } = loaded;
-    const walked = await this.loader.loadFolderWalkAsync(store, folder.path, record.checkpoint.mode, signal);
+    const narrowed = RestoreScope.narrow(paths, record.paths);
+    const walked = await this.loader.loadFolderWalkAsync(store, folder.path, record.checkpoint.mode, signal, narrowed);
     if (Object.isNull(walked))
       return NoPlan.FolderMissing;
     const { listing: now, walk } = walked;
     const stays = RestorePlanner.findStays(now, saved, walk);
     const canLink = await LinkProbe.canCreateLinksAsync(store.folder);
-    const scope = new RestoreScope(RestoreScope.narrow(paths, record.paths));
+    const scope = new RestoreScope(narrowed);
     const changes: PendingChange<FolderFile | SideFolder>[] = [];
     for (const change of ListingComparer.compare(now, saved).filter(t => scope.needs(t))) {
       const reason = RestorePlanner.keepReasonOf(change, saved, now, walk, canLink);

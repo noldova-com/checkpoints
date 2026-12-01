@@ -52,7 +52,8 @@ export class CheckpointRecord {
 
   public static fromJson(value: unknown): CheckpointRecord {
     const version = StoreFormat.readVersion(StoreFormat.read(value, Resources.checkpointRecordModel, CheckpointRecord.FIELDS),
-      [Resources.formatVersion, Resources.version2CheckpointFormat, Resources.version3CheckpointFormat, Resources.checkpointFormatVersion]);
+      [Resources.formatVersion, Resources.version2CheckpointFormat, Resources.version3CheckpointFormat, Resources.version4CheckpointFormat,
+        Resources.checkpointFormatVersion]);
     const reader = StoreFormat.read(value, Resources.checkpointRecordModel, CheckpointRecord.fieldsOf(version));
     const written = reader.readValue(Resources.checkpointField);
     const checkpoint = version === Resources.formatVersion ? CheckpointRecord.checkpointOfVersion1(written) : Checkpoint.fromJson(written);
@@ -60,8 +61,8 @@ export class CheckpointRecord {
     const links = StoreFormat.readArray(reader, Resources.linksField).map(t => LinkRecord.fromJson(t));
     const ignoreRules = reader.readValue(Resources.ignoreRulesField);
     const earlierPaths = version >= Resources.version3CheckpointFormat ? reader.readStringArray(Resources.earlierPathsField) : [];
-    const paths = version === Resources.checkpointFormatVersion && !Object.isNull(reader.readValue(Resources.pathsField)) ? reader.readStringArray(Resources.pathsField) : null;
-    return new CheckpointRecord(checkpoint, emptyFolders, links, Object.isNull(ignoreRules) ? null : IgnoreRecord.fromJson(ignoreRules), earlierPaths, paths);
+    const paths = version >= Resources.version4CheckpointFormat && !Object.isNull(reader.readValue(Resources.pathsField)) ? reader.readStringArray(Resources.pathsField) : null;
+    return new CheckpointRecord(checkpoint, emptyFolders, links, Object.isNull(ignoreRules) ? null : IgnoreRecord.fromJson(ignoreRules, version), earlierPaths, paths);
   }
 
   public linkKindOf(relativePath: string): LinkKind | null {
@@ -81,7 +82,7 @@ export class CheckpointRecord {
   }
 
   private static fieldsOf(version: number): readonly string[] {
-    if (version === Resources.checkpointFormatVersion)
+    if (version >= Resources.version4CheckpointFormat)
       return CheckpointRecord.FIELDS;
     return version === Resources.version3CheckpointFormat ? CheckpointRecord.VERSION_3_FIELDS : CheckpointRecord.VERSION_2_FIELDS;
   }

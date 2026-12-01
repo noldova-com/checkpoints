@@ -22,6 +22,7 @@ export class WalkResult {
   private readonly folderTimeMap: Map<string, bigint> = new Map();
   private readonly ignoredPathList: string[] = [];
   private readonly linkList: LinkRecord[] = [];
+  private readonly partialFolderSet: Set<string> = new Set();
   private readonly repositoryFolderSet: Set<string> = new Set();
   private readonly repositoryPathList: string[] = [];
   private readonly unreadPathList: UnreadPath[] = [];
@@ -55,6 +56,10 @@ export class WalkResult {
     return this.linkList;
   }
 
+  public get partialFolders(): ReadonlySet<string> {
+    return this.partialFolderSet;
+  }
+
   public get repositoryFolders(): ReadonlySet<string> {
     return this.repositoryFolderSet;
   }
@@ -86,6 +91,10 @@ export class WalkResult {
 
   public addIgnoredPath(path: string): void {
     this.ignoredPathList.push(path);
+  }
+
+  public addPartialFolder(path: string): void {
+    this.partialFolderSet.add(path);
   }
 
   public addRepositoryFolder(path: string): void {

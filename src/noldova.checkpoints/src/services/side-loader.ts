@@ -58,8 +58,9 @@ export class SideLoader {
     return (await this.loadFolderWalkAsync(store, folder, mode, signal))?.listing ?? null;
   }
 
-  public async loadFolderWalkAsync(store: FolderStore, folder: string, mode: CaptureMode, signal: AbortSignal): Promise<WalkedListing | null> {
-    const walk = await this.walker.walkAsync(folder, mode, signal);
+  public async loadFolderWalkAsync(
+    store: FolderStore, folder: string, mode: CaptureMode, signal: AbortSignal, paths: readonly string[] | null = null): Promise<WalkedListing | null> {
+    const walk = await this.walker.walkAsync(folder, mode, signal, paths);
     if (Object.isNull(walk))
       return null;
     const index = await StoreFile.readAsync(store.indexFile, t => FolderIndex.fromJson(t)) ?? FolderIndex.Empty;
@@ -87,7 +88,7 @@ export class SideLoader {
     if (Object.isNull(record.ignoreRules))
       return null;
 
-    const rules = new IgnoreRules(record.ignoreRules.ignoresCase);
+    const rules = new IgnoreRules(record.ignoreRules.ignoresCase, record.ignoreRules.paths);
     for (const folder of record.ignoreRules.repositoryFolders)
       rules.addRepositoryFolder(folder);
     const contents = await this.objects.readAsync(store, [...ruleObjects.values()], Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY, signal);

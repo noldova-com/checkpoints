@@ -12,6 +12,7 @@ export class Resources {
     "src/noldova.checkpoints/tests/services/blob-batch.writer.test.ts",
     "src/noldova.checkpoints/tests/services/blob-stager.test.ts",
     "src/noldova.checkpoints/tests/services/change-describer.test.ts",
+    "src/noldova.checkpoints/tests/services/checkpoint-capture.paths-walk.test.ts",
     "src/noldova.checkpoints/tests/services/checkpoint-capture.test.ts",
     "src/noldova.checkpoints/tests/services/checkpoint-comparer.deleted.test.ts",
     "src/noldova.checkpoints/tests/services/checkpoint-comparer.test.ts",

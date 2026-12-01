@@ -29,6 +29,7 @@ import { IgnoreFileReader } from "./ignore-file.reader.ts";
 import { NameDecoder } from "./name-decoder.ts";
 import { RelativePath } from "./relative-path.ts";
 import { RepositoryName } from "./repository-name.ts";
+import { RestoreScope } from "./restore-scope.ts";
 
 export class FolderWalker {
   private readonly platform: string;
@@ -37,16 +38,17 @@ export class FolderWalker {
     this.platform = platform;
   }
 
-  public async walkAsync(folder: string, mode: CaptureMode, signal: AbortSignal): Promise<WalkResult | null> {
-    return await Failures.recoverAsync(this.walkFolderAsync(folder, mode, signal), t => Failures.isAbsent(t), null);
+  public async walkAsync(folder: string, mode: CaptureMode, signal: AbortSignal, paths: readonly string[] | null = null): Promise<WalkResult | null> {
+    const scope = Object.isNull(paths) ? null : new RestoreScope(paths);
+    return await Failures.recoverAsync(this.walkFolderAsync(folder, mode, scope, signal), t => Failures.isAbsent(t), null);
   }
 
-  private async walkFolderAsync(folder: string, mode: CaptureMode, signal: AbortSignal): Promise<WalkResult> {
+  private async walkFolderAsync(folder: string, mode: CaptureMode, scope: RestoreScope | null, signal: AbortSignal): Promise<WalkResult> {
     const names = (await readdir(folder, Resources.bufferEncoding)).sort(Buffer.compare);
     const result = new WalkResult(mode === CaptureMode.IgnoreFiles ? new IgnoreRules(await CaseProbe.ignoresCaseAsync(folder, names, this.platform)) : null);
     const root = await stat(folder, { bigint: true });
     result.addFolder("", FolderWalker.idOf(root), FolderWalker.timeOf(root));
-    await this.walkNamesAsync(folder, "", names, result, signal);
+    await this.walkNamesAsync(folder, "", names, scope, result, signal);
     result.addFolder("", FolderWalker.idOf(root), FolderWalker.timeOf(await stat(folder, { bigint: true })));
     return result;
   }
@@ -100,7 +102,8 @@ export class FolderWalker {
       rules.addFile(new IgnoreFile(folderPath, content, rules.ignoresCase));
   }
 
-  private async walkChildAsync(location: string, childPath: string, repositories: ReadonlySet<string>, result: WalkResult, signal: AbortSignal): Promise<boolean> {
+  private async walkChildAsync(
+    location: string, childPath: string, repositories: ReadonlySet<string>, scope: RestoreScope | null, result: WalkResult, signal: AbortSignal): Promise<boolean> {
     const read = await FolderWalker.readChildAsync(location, t => FolderWalker.leavesOut(t, childPath, repositories, result))
       .catch((t: unknown) => ReadFailure.of(t));
     if (read instanceof ReadFailure)
@@ -111,7 +114,7 @@ export class FolderWalker {
     const { stats, names } = read;
     if (!Object.isNull(names)) {
       result.addFolder(childPath, FolderWalker.idOf(stats), FolderWalker.timeOf(stats));
-      if (!await this.walkNamesAsync(location, childPath, names, result, signal))
+      if (!await this.walkNamesAsync(location, childPath, names, scope, result, signal))
         result.addEmptyFolder(childPath);
       const after = await lstat(location, { bigint: true }).catch((t: unknown) => ReadFailure.of(t));
       if (after instanceof ReadFailure)
@@ -137,7 +140,8 @@ export class FolderWalker {
     return true;
   }
 
-  private async walkNamesAsync(location: string, folderPath: string, names: readonly Buffer[], result: WalkResult, signal: AbortSignal): Promise<boolean> {
+  private async walkNamesAsync(
+    location: string, folderPath: string, names: readonly Buffer[], scope: RestoreScope | null, result: WalkResult, signal: AbortSignal): Promise<boolean> {
     const decoded = NameDecoder.decode(names, folderPath, result);
     const repositoryNames = decoded.filter(t => RepositoryName.matches(t));
     for (const name of repositoryNames)
@@ -150,7 +154,12 @@ export class FolderWalker {
     let kept = decoded.length < names.length;
     for (const name of decoded.filter(t => !RepositoryName.matches(t))) {
       signal.throwIfAborted();
-      if (await this.walkChildAsync(path.join(location, name), RelativePath.join(folderPath, name), repositories, result, signal))
+      const childPath = RelativePath.join(folderPath, name);
+      if (!Object.isNull(scope) && !scope.reports(childPath)) {
+        result.addPartialFolder(folderPath);
+        kept = true;
+      }
+      else if (await this.walkChildAsync(path.join(location, name), childPath, repositories, scope?.includes(childPath) === false ? scope : null, result, signal))
         kept = true;
     }
     return kept;

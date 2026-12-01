@@ -9,15 +9,18 @@
 import "@noldova/context.core";
 
 import { Resources } from "../resources.ts";
+import { RestoreScope } from "../services/restore-scope.ts";
 import { IgnoreFile } from "./ignore-file.ts";
 
 export class IgnoreRules {
   private readonly fileMap: Map<string, IgnoreFile> = new Map();
   private readonly repositoryFolderSet: Set<string> = new Set();
+  private readonly scope: RestoreScope;
   public readonly ignoresCase: boolean;
 
-  public constructor(ignoresCase: boolean) {
+  public constructor(ignoresCase: boolean, paths: readonly string[] | null = null) {
     this.ignoresCase = ignoresCase;
+    this.scope = new RestoreScope(paths);
   }
 
   public get files(): readonly IgnoreFile[] {
@@ -37,6 +40,8 @@ export class IgnoreRules {
   }
 
   public excludes(path: string, isFolder: boolean): boolean {
+    if (!this.scope.reports(path))
+      return true;
     for (let end = path.indexOf(Resources.relativePathSeparator); end >= 0; end = path.indexOf(Resources.relativePathSeparator, end + 1))
       if (this.isIgnored(path.slice(0, end), true))
         return true;

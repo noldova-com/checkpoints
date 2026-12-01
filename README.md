@@ -149,6 +149,7 @@ Every pull request into `main` must pass "Check / Linked issue" and "Build and t
   | `services/checkpoint-capture.test.ts` | 15.9 s | 7.0 s | 46.2 s | 8.0 s | Captures real folders through the build's fast-import, some with 64 and 65 MiB files. |
   | `services/git-runner.test.ts` | 13.0 s | 3.3 s | 32.4 s | 5.5 s | Starts and stops real Git commands, among them the long-lived cat-file and fast-import. |
   | `services/module-activation.test.ts` | 8.3 s | 3.0 s | 28.9 s | 4.8 s | Activates the module in each test, starting the build's Git, and runs every method through it in its wire form, captures and a restore among them. |
+  | `services/checkpoint-capture.paths-walk.test.ts` | 19.7 s | 2.8 s | 27.1 s | not measured | Captures, previews and restores limited to paths through the build's real Git, recording each file the module reads to show it reads no path outside them. |
   | `services/checkpoint-comparer.test.ts` | 9.7 s | 3.3 s | 26.8 s | 4.3 s | Compares checkpoints captured through real Git in a store of their own per test. |
   | `services/restore-planner.test.ts` | 8.2 s | 2.4 s | 24.0 s | 3.8 s | Plans restores of checkpoints captured through real Git. |
   | `services/checkpoint-lister.test.ts` | 6.7 s | 2.1 s | 22.4 s | 2.6 s | Lists checkpoints captured through real Git in a store of their own per test. |
