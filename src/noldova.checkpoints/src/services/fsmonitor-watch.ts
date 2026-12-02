@@ -42,9 +42,10 @@ export class FsmonitorWatch implements WatchHandle {
   // Starts the daemon and asks it for its first token, again every 50 ms while its endpoint isn't there yet, for 5 s at
   // most; null when the daemon exits first, as for a folder on a network drive, which it refuses, or doesn't answer. A
   // folder on a network or FUSE file system, by its statfs type, isn't watched: a change made from another machine, or
-  // by a FUSE file system's own process, gives the system's watch no event.
+  // by a FUSE file system's own process, gives the system's watch no event. `startTries` is a timing seam, for a test
+  // that runs the shipped daemon to wait for it as long as the suite's hang limit.
   public static async openAsync(start: () => Promise<OwnedProcess>, endpoint: FsmonitorEndpoint, query: FsmonitorQuery, note: (path: string | null) => void,
-    lose: () => void, clock: Clock, fileSystemType: number): Promise<FsmonitorWatch | null> {
+    lose: () => void, clock: Clock, fileSystemType: number, startTries: number = Resources.fsmonitorStartTries): Promise<FsmonitorWatch | null> {
     if (Resources.remoteFileSystemTypes.includes(fileSystemType >>> 0)) {
       await endpoint.closeAsync();
       return null;
@@ -54,7 +55,7 @@ export class FsmonitorWatch implements WatchHandle {
     void program.exited.then(() => {
       hasExited = true;
     });
-    for (let tries = 0; tries < Resources.fsmonitorStartTries && !hasExited; tries++) {
+    for (let tries = 0; tries < startTries && !hasExited; tries++) {
       const answer = await query(endpoint.path, Resources.fsmonitorUnknownToken);
       if (!Object.isNull(answer)) {
         const watch = new FsmonitorWatch(program, endpoint, answer.token, note, lose, query);

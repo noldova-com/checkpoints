@@ -21,8 +21,11 @@ export class WatchOpeners {
   // inotify instance on Linux, so no other watch in the app's process can overflow its queue, and it flushes macOS's
   // FSEvents and Windows's ReadDirectoryChangesW, which Node can't, before it answers.
   public static forPlatform(platform: string, clock: Clock): WatchOpener {
-    return async (git, store, folder, note, lose) => await FsmonitorWatch.openAsync(async () => await git.startDaemonAsync(store, folder),
-      await FsmonitorEndpoint.openAsync(store.gitFolder, platform), async (endpoint, token) => await FsmonitorClient.queryAsync(endpoint, token), note, lose, clock,
-      (await statfs(folder)).type);
+    // The folder's file system is read before the endpoint opens, so a folder that can't be read leaves no link behind.
+    return async (git, store, folder, note, lose) => {
+      const fileSystemType = (await statfs(folder)).type;
+      return await FsmonitorWatch.openAsync(async () => await git.startDaemonAsync(store, folder), await FsmonitorEndpoint.openAsync(store.gitFolder, platform),
+        async (endpoint, token) => await FsmonitorClient.queryAsync(endpoint, token), note, lose, clock, fileSystemType);
+    };
   }
 }

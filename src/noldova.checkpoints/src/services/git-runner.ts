@@ -103,10 +103,9 @@ export class GitRunner {
       async output => await read(GitRunner.watchedOf(output, deadline)), signal, deadline.signal));
   }
 
-  // Git's fsmonitor daemon for the store's folder, run in the foreground so the runtime ends it with the module, at its
-  // stop and after a crash; `start` would leave the runtime's process group.
-  // Runs Git's fsmonitor daemon for the folder in the foreground, so the runtime owns it and ends it with the module;
-  // what it writes is drained, so a full pipe never stalls it.
+  // Runs Git's fsmonitor daemon for the folder in the foreground, so the runtime owns it and ends it with the module, at
+  // its stop and after a crash, where `start` would leave the runtime's process group; what it writes is drained, so a
+  // full pipe never stalls it.
   public async startDaemonAsync(store: FolderStore, folder: string): Promise<OwnedProcess> {
     const program = await this.context.startProcessAsync(new ProcessRequest(this.build.program, [Resources.fsmonitorDaemonCommand, Resources.daemonRunArgument],
       store.folder, { ...this.environmentOf(store), [Resources.gitWorkTreeVariable]: folder }));
