@@ -21,6 +21,7 @@ import type { ChangeDescriber } from "./change-describer.ts";
 import { Failures } from "./failures.ts";
 import type { FolderWatches } from "./folder-watches.ts";
 import { ListingComparer } from "./listing-comparer.ts";
+import { RestoreScope } from "./restore-scope.ts";
 import type { SideLoader } from "./side-loader.ts";
 import { StoreOpener } from "./store-opener.ts";
 
@@ -38,13 +39,17 @@ export class CheckpointComparer {
   public async compareAsync(store: FolderStore, request: CompareRequest, signal: AbortSignal): Promise<CompareResult> {
     if (!await StoreOpener.existsAsync(store))
       return new CompareResult(CompareOutcome.CheckpointMissing, []);
-    const changes = Object.isNull(request.to) ? await this.watches.changesOfAsync(store, request.folder.path) : null;
+    const from = Object.isNull(request.to) ? await this.loader.readRecordAsync(store, request.from, signal) : null;
+    const paths = from?.paths ?? null;
+    const changes = Object.isNull(request.to) && Object.isNull(paths) ? await this.watches.changesOfAsync(store, request.folder.path) : null;
     const watched = Object.isNull(changes) ? null : await this.loadWatchedAsync(store, request, changes, signal);
-    const listings = watched ?? (Object.isNull(request.to) ? await this.loadWithFolderAsync(store, request, signal) : await this.loadCheckpointsAsync(store, request.from, request.to, signal));
+    const listings = watched ?? (Object.isNull(request.to) ? await this.loadWithFolderAsync(store, request, paths, signal) : await this.loadCheckpointsAsync(store, request.from, request.to, signal));
     if (listings instanceof CompareOutcome)
       return new CompareResult(listings, []);
+    // A checkpoint captured with paths is restored only at them, so it is compared with the folder only there too.
+    const scope = new RestoreScope(paths);
     return new CompareResult(CompareOutcome.Compared,
-      await this.describer.describeAsync(store, request.folder.path, ListingComparer.compare(listings.before, listings.after), signal),
+      await this.describer.describeAsync(store, request.folder.path, ListingComparer.compare(listings.before, listings.after).filter(t => scope.needs(t)), signal),
       Object.isNull(watched) ? CompareMethod.Walk : CompareMethod.Watch);
   }
 
@@ -81,18 +86,18 @@ export class CheckpointComparer {
     return new ComparedSides(await this.loader.listCheckpointAsync(store, before, signal, paths), to.listing);
   }
 
-  private async loadWithFolderAsync(store: FolderStore, request: CompareRequest, signal: AbortSignal): Promise<ComparedSides | CompareOutcome> {
-    const from = await this.loader.loadCheckpointAsync(store, request.from, signal);
+  private async loadWithFolderAsync(store: FolderStore, request: CompareRequest, paths: readonly string[] | null, signal: AbortSignal): Promise<ComparedSides | CompareOutcome> {
+    const from = await this.loader.loadCheckpointAsync(store, request.from, signal, paths);
     if (Object.isNull(from))
       return CompareOutcome.CheckpointMissing;
-    const to = await this.loadFolderAsync(store, request, from.record.checkpoint.mode, signal);
+    const to = await this.loadFolderAsync(store, request, from.record.checkpoint.mode, paths, signal);
     return to instanceof CompareOutcome ? to : new ComparedSides(from.listing, to);
   }
 
-  private async loadFolderAsync(store: FolderStore, request: CompareRequest, mode: CaptureMode, signal: AbortSignal): Promise<SideListing | CompareOutcome> {
+  private async loadFolderAsync(store: FolderStore, request: CompareRequest, mode: CaptureMode, paths: readonly string[] | null, signal: AbortSignal): Promise<SideListing | CompareOutcome> {
     if (!await CheckpointComparer.isFolderAsync(request.folder.path))
       return CompareOutcome.FolderMissing;
-    return await this.loader.loadFolderAsync(store, request.folder.path, mode, signal) ?? CompareOutcome.FolderMissing;
+    return (await this.loader.loadFolderWalkAsync(store, request.folder.path, mode, signal, paths))?.listing ?? CompareOutcome.FolderMissing;
   }
 
   private static async isFolderAsync(folder: string): Promise<boolean> {

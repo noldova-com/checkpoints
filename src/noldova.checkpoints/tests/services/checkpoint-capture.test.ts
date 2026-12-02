@@ -767,7 +767,7 @@ describe("CheckpointCapture", { concurrency: true }, () => {
 
     assert.deepEqual(checkpoint.unreadPaths, [new UnreadPath("big.bin", UnreadReason.TooLarge, null)]);
     assert.deepEqual(sinceWhole.changes.map(u => `${u.path}|${u.status.value}`), [`big.bin|${ChangeStatus.Unknown.value}`, `src/b.txt|${ChangeStatus.Modified.value}`]);
-    assert.deepEqual(untilNow.changes.map(u => `${u.path}|${u.status.value}`), [`big.bin|${ChangeStatus.Unknown.value}`]);
+    assert.deepEqual(untilNow.changes.map(u => `${u.path}|${u.status.value}`), []);
   });
 
   it("keeps the last whole capture's start in the index, so a file outside the paths is still read again, and its own start when there was no index", async t => {

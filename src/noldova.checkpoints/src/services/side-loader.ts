@@ -66,10 +66,6 @@ export class SideLoader {
     return await this.trees.listChangedAsync(store, `${Resources.checkpointReferencePrefix}${from}`, `${Resources.checkpointReferencePrefix}${to}`, signal);
   }
 
-  public async loadFolderAsync(store: FolderStore, folder: string, mode: CaptureMode, signal: AbortSignal): Promise<SideListing | null> {
-    return (await this.loadFolderWalkAsync(store, folder, mode, signal))?.listing ?? null;
-  }
-
   public async loadFolderWalkAsync(
     store: FolderStore, folder: string, mode: CaptureMode, signal: AbortSignal, paths: readonly string[] | null = null): Promise<WalkedListing | null> {
     const walk = await this.walker.walkAsync(folder, mode, signal, paths);

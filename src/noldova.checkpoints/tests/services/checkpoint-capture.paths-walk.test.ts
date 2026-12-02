@@ -132,3 +132,26 @@ describe("A preview and a restore of a checkpoint limited to paths", () => {
     await access(path.join(harness.folder, "new"));
   });
 });
+
+describe("A compare of a checkpoint limited to paths with the folder", () => {
+  for (const earlier of [false, true])
+    it(`reports and reads only its paths, as its restore changes only them, ${earlier ? "after a whole capture" : "with no earlier capture"}`, async t => {
+      const harness = await CheckpointsHarness.startAsync(t);
+      await harness.writeAsync("a.txt", "alpha");
+      await harness.writeAsync("other/x.txt", "x");
+      await harness.writeAsync("src/b.txt", "beta");
+      await harness.writeAsync("src/c.txt", "gamma");
+      if (earlier)
+        await harness.checkpointAsync(null);
+      const checkpoint = await harness.checkpointAsync("Before discard", ["src/b.txt"]);
+      await harness.writeAsync("src/b.txt", "beta 2");
+      await harness.writeAsync("other/x.txt", "x 2");
+      await harness.writeAsync("other/y.txt", "y");
+      const reads = ReadRecordFixture.record(t, harness.folder);
+
+      const compared = await harness.compareAsync(checkpoint, null);
+
+      assert.deepEqual(compared.changes.map(u => `${u.path}|${u.status.value}`), [`src/b.txt|${ChangeStatus.Modified.value}`]);
+      assert.deepEqual(reads().filter(u => outside.test(u)), []);
+    });
+});
