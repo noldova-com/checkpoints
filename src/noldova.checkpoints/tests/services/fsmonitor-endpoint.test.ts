@@ -34,6 +34,11 @@ describe("FsmonitorEndpoint", { concurrency: true }, () => {
     assert.ok(endpoints[1]?.path.startsWith("\\\\.\\pipe\\"));
   });
 
+  it("puts the link in the temporary folder while a link there fits in 103 bytes, and in /tmp past that", () => {
+    const fits = "/" + "t".repeat(55);
+    assert.deepEqual([fits, `${fits}t`].map(u => FsmonitorEndpoint.linkBaseOf(u)), [fits, "/tmp"]);
+  });
+
   it("reaches a socket whose path is past 103 bytes through a link in its own temporary folder, which closing removes", { skip: withoutLinks }, async t => {
     const folder = await realpath(await mkdtemp(path.join(tmpdir(), "fse-")));
     t.after(() => rm(folder, { recursive: true, force: true }));
@@ -44,7 +49,7 @@ describe("FsmonitorEndpoint", { concurrency: true }, () => {
     const isLink = (await lstat(endpoint.path)).isSymbolicLink();
     await endpoint.closeAsync();
 
-    assert.deepEqual([isLink, path.dirname(path.dirname(endpoint.path)), Buffer.byteLength(endpoint.path) <= 103], [true, tmpdir(), true]);
+    assert.deepEqual([isLink, path.dirname(path.dirname(endpoint.path)), Buffer.byteLength(endpoint.path) <= 103], [true, FsmonitorEndpoint.linkBaseOf(tmpdir()), true]);
     await assert.rejects(access(path.dirname(endpoint.path)), { code: "ENOENT" });
   });
 });
