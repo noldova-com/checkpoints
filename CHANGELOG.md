@@ -4,6 +4,12 @@
 
 Each version's section is written by the pull request that changes the version, from the pull requests merged since the previous version; other pull requests don't edit this file.
 
+## 0.0.11
+
+- A comparison of a checkpoint with the folder walks only the paths that changed since the newest whole capture, through a watch of the folder by the shipped Git's fsmonitor daemon, on Linux, macOS and Windows; `CompareResult.method` says whether it used the watch or walked. It walks the whole folder, as before, when the watch can't answer: before the first whole capture, after a change to an ignore file or a repository's `.git`, on a network or FUSE file system, or when the daemon doesn't answer within 5 s.
+- A comparison of a checkpoint captured with paths with the folder reads and reports only those paths and the folders above them that its restore would put back, so it shows what its restore would change: on a folder of 20,000 files it took 5.7 s on Linux and 14.2 s on Windows and listed every other file as added, and now takes 0.08 s and 0.25 s.
+- The module takes Noldova Desktop 0.0.29 or later.
+
 ## 0.0.10
 
 - A comparison of two checkpoints now lists only the files that differ between them, from one `diff-tree` of their commits, rather than both whole trees: on a folder of 300,000 files it took 3.8 s on Linux, 0.9 s on macOS and 4.4 s on Windows, and now takes 0.09 s, 0.04 s and 0.83 s.
