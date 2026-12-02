@@ -38,6 +38,12 @@ export class RestoreScope {
     return this.includes(change.path) || (this.isAbove(change.path) && change.after?.kind === PathKind.Folder);
   }
 
+  // A change from the checkpoint to the folder, the other way round from the restore's, so the folder above the paths
+  // that the restore puts back is the one the checkpoint holds, its before side.
+  public needsAgainstFolder(change: PendingChange): boolean {
+    return this.includes(change.path) || (this.isAbove(change.path) && change.before?.kind === PathKind.Folder);
+  }
+
   public reports(relativePath: string): boolean {
     return this.includes(relativePath) || this.isAbove(relativePath);
   }
