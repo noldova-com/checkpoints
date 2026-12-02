@@ -15,10 +15,12 @@ import "@noldova/context.core";
 
 // Whether the system's file events reach a watch within the second Git's fsmonitor daemon waits for its cookie file's
 // event before it answers that anything may have changed. Where fseventsd lags, as on a busy Mac, a watch's test can't
-// pass, so it fails here naming the machine's delay rather than the module's walk.
+// pass, so it fails here naming the machine's delay rather than the module's walk. A lagging Mac lets an event through in
+// time now and then, so it takes several in a row.
 export class FileEventsFixture {
   public static readonly cookieWaitMilliseconds: number = 1_000;
   public static readonly boundMilliseconds: number = 60_000;
+  public static readonly timelyInARow: number = 3;
 
   public static async requireTimelyAsync(folder: string, write: (file: string) => Promise<void> = async t => await writeFile(t, String.empty),
     cookieWait: number = FileEventsFixture.cookieWaitMilliseconds, bound: number = FileEventsFixture.boundMilliseconds): Promise<void> {
@@ -33,6 +35,7 @@ export class FileEventsFixture {
       waiters.get(name)?.();
     });
     const began = performance.now();
+    let timely = 0;
     try {
       for (let tries = 1; ; tries++) {
         const name = `cookie-${tries}`;
@@ -45,7 +48,8 @@ export class FileEventsFixture {
         });
         written.set(name, performance.now());
         await write(path.join(folder, name));
-        if (await seen)
+        timely = await seen ? timely + 1 : 0;
+        if (timely === FileEventsFixture.timelyInARow)
           return;
         if (performance.now() - began >= bound)
           assert.fail(FileEventsFixture.formatLate(tries, Math.round(performance.now() - began), cookieWait, FileEventsFixture.latestOf(written, arrived)));
@@ -67,6 +71,6 @@ export class FileEventsFixture {
 
   private static formatLate(tries: number, waited: number, cookieWait: number, latest: number | null): string {
     const arrival = Object.isNull(latest) ? "none of their events arrived" : `the latest of their events arrived ${latest} ms after its file was written`;
-    return `This machine's file events, FSEvents on macOS, are too slow for Git's fsmonitor daemon: none of ${tries} files written over ${waited} ms gave its event within the ${cookieWait} ms the daemon waits for its cookie file, and ${arrival}. The daemon then answers that anything may have changed, so the compare walks; this is the machine's file-event delay, not the module's.`;
+    return `This machine's file events, FSEvents on macOS, are too slow for Git's fsmonitor daemon: no ${FileEventsFixture.timelyInARow} files in a row of ${tries} written over ${waited} ms gave their events within the ${cookieWait} ms the daemon waits for its cookie file, and ${arrival}. The daemon then answers that anything may have changed, so the compare walks; this is the machine's file-event delay, not the module's.`;
   }
 }

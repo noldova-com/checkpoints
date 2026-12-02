@@ -18,7 +18,7 @@ describe("FileEventsFixture", () => {
     const harness = await CheckpointsHarness.startAsync(t);
 
     await assert.rejects(FileEventsFixture.requireTimelyAsync(path.join(harness.root, "file-events"), async () => await Promise.resolve(), 50, 200),
-      (error: unknown) => error instanceof assert.AssertionError && error.message.startsWith("This machine's file events, FSEvents on macOS, are too slow for Git's fsmonitor daemon: none of ")
+      (error: unknown) => error instanceof assert.AssertionError && error.message.startsWith("This machine's file events, FSEvents on macOS, are too slow for Git's fsmonitor daemon: no 3 files in a row of ")
         && error.message.includes("within the 50 ms the daemon waits for its cookie file, and none of their events arrived.")
         && error.message.endsWith("this is the machine's file-event delay, not the module's."));
   });

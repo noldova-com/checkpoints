@@ -975,7 +975,7 @@ describe("GitRunner's idle stop", { concurrency: true }, () => {
     watch.close();
     const exit = await started[0]?.exited;
 
-    assert.ok(!changed.includes(null), `The shipped Git's fsmonitor daemon's reply has changed its framing: ${JSON.stringify(changed)}`);
+    assert.ok(!changed.includes(null), `The shipped Git's fsmonitor daemon's reply has changed its framing, or the daemon gave up waiting for its cookie file's event: ${JSON.stringify(changed)}; it wrote: ${written.join("")}`);
     assert.deepEqual(changed.filter(u => u === "a.txt" || u === "sub/b.txt").sort(), ["a.txt", "sub/b.txt"], JSON.stringify(changed));
     assert.ok(!changed.includes(".git"), `A write inside the folder's own .git named the .git itself: ${JSON.stringify(changed)}`);
     const request = context.requests.find(u => u.arguments[0] === "fsmonitor--daemon");
