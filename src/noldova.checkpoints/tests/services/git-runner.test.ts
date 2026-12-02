@@ -32,6 +32,7 @@ import { FsmonitorWatch } from "../../src/services/fsmonitor-watch.ts";
 import { GitBuildLocator } from "../../src/services/git-build.locator.ts";
 import { GitRunner } from "../../src/services/git-runner.ts";
 import { CheckpointsContext } from "../fixtures/checkpoints-context.fixture.ts";
+import { FileEventsFixture } from "../fixtures/file-events.fixture.ts";
 import { ManualClock } from "../fixtures/manual-clock.fixture.ts";
 
 class ScriptContext extends CheckpointsContext {
@@ -948,6 +949,7 @@ describe("GitRunner's idle stop", { concurrency: true }, () => {
   it("runs the shipped Git's fsmonitor daemon for a folder outside the store, whose replies give each path changed since a token, until it's stopped", async t => {
     const [git, store, context] = await startAsync(t);
     const folder = path.join(path.dirname(store.folder), "watched");
+    await FileEventsFixture.requireTimelyAsync(path.join(path.dirname(store.folder), "file-events"));
     await mkdir(path.join(folder, ".git", "objects"), { recursive: true });
     const started: OwnedProcess[] = [];
     const written: string[] = [];

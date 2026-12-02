@@ -20,6 +20,7 @@ import { Clock } from "../../src/services/clock.ts";
 import { WatchOpeners } from "../../src/services/watch-openers.ts";
 import { AccessFixture } from "../fixtures/access.fixture.ts";
 import { CheckpointsHarness } from "../fixtures/checkpoints-harness.fixture.ts";
+import { FileEventsFixture } from "../fixtures/file-events.fixture.ts";
 import { ServiceSeams } from "../fixtures/service-seams.fixture.ts";
 import { WatchFixture } from "../fixtures/watch.fixture.ts";
 
@@ -319,6 +320,7 @@ describe("CheckpointComparer", { concurrency: true }, () => {
 describe("CheckpointComparer with the folder's watch", { concurrency: true }, () => {
   it("compares through Git's fsmonitor daemon what a walk finds, and stops the daemon when the module stops", async t => {
     const harness = await CheckpointsHarness.startAsync(t);
+    await FileEventsFixture.requireTimelyAsync(path.join(harness.root, "file-events"));
     const service = await harness.createServiceAsync(ServiceSeams.system.withWatch(WatchOpeners.forPlatform(process.platform, Clock.system)));
     const reference = harness.reference;
     await harness.writeAsync("a.txt", "alpha");
