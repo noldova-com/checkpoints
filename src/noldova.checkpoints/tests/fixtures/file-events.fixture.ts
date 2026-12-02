@@ -21,6 +21,7 @@ export class FileEventsFixture {
   public static readonly cookieWaitMilliseconds: number = 1_000;
   public static readonly boundMilliseconds: number = 60_000;
   public static readonly timelyInARow: number = 3;
+  private static readonly cookieTimeout: string = "cookie_result";
 
   public static async requireTimelyAsync(folder: string, write: (file: string) => Promise<void> = async t => await writeFile(t, String.empty),
     cookieWait: number = FileEventsFixture.cookieWaitMilliseconds, bound: number = FileEventsFixture.boundMilliseconds): Promise<void> {
@@ -58,6 +59,13 @@ export class FileEventsFixture {
     finally {
       watcher.close();
     }
+  }
+
+  // Fails when the daemon wrote that it stopped waiting for its cookie file's event, which a lag that began after the
+  // check above leaves as its only sign.
+  public static requireCookieSeen(written: string): void {
+    if (written.includes(FileEventsFixture.cookieTimeout))
+      assert.fail(`Git's fsmonitor daemon stopped waiting for its cookie file's event, as this machine's file events, FSEvents on macOS, came later than the ${FileEventsFixture.cookieWaitMilliseconds} ms it waits, so it answered that anything may have changed; this is the machine's file-event delay, not the module's. It wrote: ${written.trim()}`);
   }
 
   private static latestOf(written: ReadonlyMap<string, number>, arrived: ReadonlyMap<string, number>): number | null {

@@ -22,4 +22,13 @@ describe("FileEventsFixture", () => {
         && error.message.includes("within the 50 ms the daemon waits for its cookie file, and none of their events arrived.")
         && error.message.endsWith("this is the machine's file-event delay, not the module's."));
   });
+
+  it("fails naming the machine's file-event delay when the daemon wrote that it stopped waiting for its cookie, and passes any other output", () => {
+    const written = "error: fsmonitor: cookie_result '-1' != SEEN\n";
+
+    assert.throws(() => FileEventsFixture.requireCookieSeen(written), (error: unknown) => error instanceof assert.AssertionError
+      && error.message === "Git's fsmonitor daemon stopped waiting for its cookie file's event, as this machine's file events, FSEvents on macOS, came later than the 1000 ms it waits, so it answered that anything may have changed; this is the machine's file-event delay, not the module's. It wrote: error: fsmonitor: cookie_result '-1' != SEEN");
+    assert.doesNotThrow(() => FileEventsFixture.requireCookieSeen(""));
+    assert.doesNotThrow(() => FileEventsFixture.requireCookieSeen("warning: something else\n"));
+  });
 });

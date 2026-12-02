@@ -327,16 +327,19 @@ describe("CheckpointComparer with the folder's watch", { concurrency: true }, ()
     await harness.writeAsync("sub/b.txt", "beta");
     const first = (await service.captureAsync(new CaptureRequest(reference, null, null, null))).checkpoint;
     assert.ok(!Object.isNull(first));
+    const daemon = harness.context.started.find(u => u.command === "fsmonitor--daemon");
+    const written: string[] = [];
+    daemon?.owned.errors.on("data", (chunk: Buffer) => written.push(chunk.toString("utf8")));
     await harness.writeAsync("a.txt", "alpha 2");
     await rm(path.join(harness.folder, "sub"), { recursive: true });
     await harness.writeAsync("new/c.txt", "gamma");
 
     const result = await service.compareAsync(new CompareRequest(reference, first.id, null));
     const walked = await (await harness.createServiceAsync(ServiceSeams.system)).compareAsync(new CompareRequest(reference, first.id, null));
-    const daemon = harness.context.started.find(u => u.command === "fsmonitor--daemon");
     await service.stopAsync();
     await daemon?.owned.exited;
 
+    FileEventsFixture.requireCookieSeen(written.join(""));
     assert.deepEqual([result.outcome, result.method], [CompareOutcome.Compared, CompareMethod.Watch]);
     assert.deepEqual(result.changes, walked.changes);
     assert.deepEqual(result.changes.map(u => [u.path, u.status.value]), [["a.txt", "Modified"], ["new/c.txt", "Added"], ["sub/b.txt", "Deleted"]]);

@@ -971,6 +971,7 @@ describe("GitRunner's idle stop", { concurrency: true }, () => {
     await writeFile(path.join(folder, ".git", "index"), "index");
     await writeFile(path.join(folder, ".git", "objects", "o"), "object");
     await watch.flushAsync();
+    FileEventsFixture.requireCookieSeen(written.join(""));
     const changed = [...noted];
     watch.close();
     const exit = await started[0]?.exited;
