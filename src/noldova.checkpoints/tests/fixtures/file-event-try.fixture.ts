@@ -7,8 +7,14 @@
  */
 
 // How one file's event came: in time, after the daemon's wait, or unknown, as the test process stalled past the wait.
-export enum FileEventTry {
-  Seen = "Seen",
-  Late = "Late",
-  Stalled = "Stalled"
+export class FileEventTry {
+  public static readonly Seen: FileEventTry = new FileEventTry("Seen");
+  public static readonly Late: FileEventTry = new FileEventTry("Late");
+  public static readonly Stalled: FileEventTry = new FileEventTry("Stalled");
+
+  public readonly value: string;
+
+  private constructor(value: string) {
+    this.value = value;
+  }
 }
