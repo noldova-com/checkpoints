@@ -7,7 +7,7 @@
  */
 
 import assert from "node:assert/strict";
-import { access, rm } from "node:fs/promises";
+import { access, mkdir, rename, rm } from "node:fs/promises";
 import path from "node:path";
 import { describe, it } from "node:test";
 
@@ -130,5 +130,64 @@ describe("A preview and a restore of a checkpoint limited to paths", () => {
     assert.deepEqual([await harness.fileTextAsync("src/b.txt"), await harness.fileTextAsync("new/d.txt"), await harness.fileTextAsync("new/e.txt")],
       ["beta", null, "epsilon"]);
     await access(path.join(harness.folder, "new"));
+  });
+});
+
+describe("A compare of a checkpoint limited to paths with the folder", () => {
+  for (const earlier of [false, true])
+    it(`reports and reads only its paths, as its restore changes only them, ${earlier ? "after a whole capture" : "with no earlier capture"}`, async t => {
+      const harness = await CheckpointsHarness.startAsync(t);
+      await harness.writeAsync("a.txt", "alpha");
+      await harness.writeAsync("other/x.txt", "x");
+      await harness.writeAsync("src/b.txt", "beta");
+      await harness.writeAsync("src/c.txt", "gamma");
+      if (earlier)
+        await harness.checkpointAsync(null);
+      const checkpoint = await harness.checkpointAsync("Before discard", ["src/b.txt"]);
+      await harness.writeAsync("src/b.txt", "beta 2");
+      await harness.writeAsync("other/x.txt", "x 2");
+      await harness.writeAsync("other/y.txt", "y");
+      const reads = ReadRecordFixture.record(t, harness.folder);
+
+      const compared = await harness.compareAsync(checkpoint, null);
+
+      assert.deepEqual(compared.changes.map(u => `${u.path}|${u.status.value}`), [`src/b.txt|${ChangeStatus.Modified.value}`]);
+      assert.deepEqual(reads().filter(u => outside.test(u)), []);
+    });
+
+  it("reports a deleted, an added and a renamed path under its paths, as its preview does, and nothing a rename takes out of them", async t => {
+    const harness = await CheckpointsHarness.startAsync(t);
+    await harness.writeAsync("src/b.txt", "beta");
+    await harness.writeAsync("src/c.txt", "gamma");
+    await harness.writeAsync("src/lib/d.txt", "delta");
+    await harness.writeAsync("src/lib/f.txt", "phi");
+    const checkpoint = await harness.checkpointAsync("Before discard", ["src/lib", "src/b.txt"]);
+    await rm(path.join(harness.folder, "src", "b.txt"));
+    await harness.writeAsync("src/lib/new.txt", "new");
+    await rename(path.join(harness.folder, "src", "lib", "d.txt"), path.join(harness.folder, "src", "lib", "e.txt"));
+    await mkdir(path.join(harness.folder, "other"));
+    await rename(path.join(harness.folder, "src", "lib", "f.txt"), path.join(harness.folder, "other", "f.txt"));
+
+    const compared = await harness.compareAsync(checkpoint, null);
+    const preview = await harness.previewAsync(checkpoint);
+
+    assert.deepEqual(compared.changes.map(u => `${u.path}|${u.status.value}`), [`src/b.txt|${ChangeStatus.Deleted.value}`, `src/lib/d.txt|${ChangeStatus.Deleted.value}`,
+      `src/lib/e.txt|${ChangeStatus.Added.value}`, `src/lib/f.txt|${ChangeStatus.Deleted.value}`, `src/lib/new.txt|${ChangeStatus.Added.value}`]);
+    assert.deepEqual(compared.changes.map(u => u.path), [...new Set(preview.plan?.steps.map(u => u.path))].sort());
+  });
+
+  it("reports a folder above its paths that became a file, as its restore puts the folder back", async t => {
+    const harness = await CheckpointsHarness.startAsync(t);
+    await harness.writeAsync("src/b.txt", "beta");
+    await harness.writeAsync("src/c.txt", "gamma");
+    const checkpoint = await harness.checkpointAsync("Before discard", ["src/b.txt"]);
+    await rm(path.join(harness.folder, "src"), { recursive: true });
+    await harness.writeAsync("src", "now a file");
+
+    const compared = await harness.compareAsync(checkpoint, null);
+    const preview = await harness.previewAsync(checkpoint);
+
+    assert.deepEqual(compared.changes.map(u => `${u.path}|${u.status.value}`), [`src|${ChangeStatus.KindChanged.value}`, `src/b.txt|${ChangeStatus.Deleted.value}`]);
+    assert.deepEqual(compared.changes.map(u => u.path), [...new Set(preview.plan?.steps.map(u => u.path))].sort());
   });
 });

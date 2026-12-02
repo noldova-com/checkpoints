@@ -140,9 +140,9 @@ describe("SideLoader", { concurrency: true }, () => {
     await harness.writeAsync("empty/.git", "gitdir: x\n");
     const start = harness.context.requests.length;
 
-    const every = await loader.loadFolderAsync(store, harness.folder, CaptureMode.EveryFile, uncancelled);
+    const every = (await loader.loadFolderWalkAsync(store, harness.folder, CaptureMode.EveryFile, uncancelled))?.listing ?? null;
     assert.ok(!Object.isNull(every));
-    const following = await loader.loadFolderAsync(store, harness.folder, CaptureMode.IgnoreFiles, uncancelled);
+    const following = (await loader.loadFolderWalkAsync(store, harness.folder, CaptureMode.IgnoreFiles, uncancelled))?.listing ?? null;
     assert.ok(!Object.isNull(following));
 
     const stats = await lstat(location, { bigint: true });
@@ -166,7 +166,7 @@ describe("SideLoader", { concurrency: true }, () => {
     const entries = JsonFixture.objectsOf(index["entries"]).map(u => ({ ...u, objectId: idOf("planted") }));
     await writeFile(path.join(harness.store, "index"), JSON.stringify({ formatVersion: 1, start: later, entries }));
 
-    const listing = await loader.loadFolderAsync(store, harness.folder, CaptureMode.EveryFile, uncancelled);
+    const listing = (await loader.loadFolderWalkAsync(store, harness.folder, CaptureMode.EveryFile, uncancelled))?.listing ?? null;
     assert.ok(!Object.isNull(listing));
 
     const planted = listing.entryOf("a.txt");
@@ -189,8 +189,8 @@ describe("SideLoader", { concurrency: true }, () => {
     });
     const loader = new SideLoader(new ObjectReader(git), new TreeLister(git), walker, new EntryReader(process.platform));
 
-    const listing = await loader.loadFolderAsync(new FolderStore(harness.context.moduleFolder, CheckpointsHarness.identity), harness.folder, CaptureMode.EveryFile,
-      uncancelled);
+    const listing = (await loader.loadFolderWalkAsync(new FolderStore(harness.context.moduleFolder, CheckpointsHarness.identity), harness.folder, CaptureMode.EveryFile,
+      uncancelled))?.listing ?? null;
     assert.ok(!Object.isNull(listing));
 
     const now = (await real.walkAsync(harness.folder, CaptureMode.EveryFile, uncancelled))?.entries.find(u => u.path === "a.txt");
@@ -207,7 +207,7 @@ describe("SideLoader", { concurrency: true }, () => {
 
     await AccessFixture.whileDeniedAsync(secret, async () => {
       await AccessFixture.whileDeniedAsync(path.join(harness.folder, "closed"), async () => {
-        const listing = await loader.loadFolderAsync(store, harness.folder, CaptureMode.EveryFile, uncancelled);
+        const listing = (await loader.loadFolderWalkAsync(store, harness.folder, CaptureMode.EveryFile, uncancelled))?.listing ?? null;
         assert.ok(!Object.isNull(listing));
 
         assert.deepEqual(["closed", "secret.txt"].map(u => listing.unreadReasonOf(u)), [UnreadReason.Denied, UnreadReason.Denied]);
