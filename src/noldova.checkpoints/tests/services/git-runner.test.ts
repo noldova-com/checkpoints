@@ -32,6 +32,7 @@ import { FsmonitorWatch } from "../../src/services/fsmonitor-watch.ts";
 import { GitBuildLocator } from "../../src/services/git-build.locator.ts";
 import { GitRunner } from "../../src/services/git-runner.ts";
 import { CheckpointsContext } from "../fixtures/checkpoints-context.fixture.ts";
+import { FileEventsFixture } from "../fixtures/file-events.fixture.ts";
 import { ManualClock } from "../fixtures/manual-clock.fixture.ts";
 
 class ScriptContext extends CheckpointsContext {
@@ -941,13 +942,17 @@ describe("GitRunner's idle stop", { concurrency: true }, () => {
     assert.deepEqual([CheckpointsContext.messagesOf(context.log).filter(u => u.startsWith("Stopping the idle Git")), commandsOf(context, store.folder)],
       [[`Stopping the idle Git of the store ${store.folder} failed: The input failed.`], []]);
   });
+});
 
+// One test at a time, so a stall of another test's work can't hold the event loop past the daemon's cookie wait.
+describe("GitRunner's fsmonitor daemon", () => {
   // Git doesn't document its fsmonitor daemon's replies as a stable interface: this fails when the shipped Git's framing
   // changes, before a person's compare would walk every time. The daemon's start and its answers wait as long as the
   // suite's hang limit, not the product's limits, so no clock decides the result.
   it("runs the shipped Git's fsmonitor daemon for a folder outside the store, whose replies give each path changed since a token, until it's stopped", async t => {
     const [git, store, context] = await startAsync(t);
     const folder = path.join(path.dirname(store.folder), "watched");
+    await FileEventsFixture.requireTimelyAsync(path.join(path.dirname(store.folder), "file-events"));
     await mkdir(path.join(folder, ".git", "objects"), { recursive: true });
     const started: OwnedProcess[] = [];
     const written: string[] = [];
@@ -969,11 +974,12 @@ describe("GitRunner's idle stop", { concurrency: true }, () => {
     await writeFile(path.join(folder, ".git", "index"), "index");
     await writeFile(path.join(folder, ".git", "objects", "o"), "object");
     await watch.flushAsync();
+    FileEventsFixture.requireCookieSeen(written.join(""));
     const changed = [...noted];
     watch.close();
     const exit = await started[0]?.exited;
 
-    assert.ok(!changed.includes(null), `The shipped Git's fsmonitor daemon's reply has changed its framing: ${JSON.stringify(changed)}`);
+    assert.ok(!changed.includes(null), `The shipped Git's fsmonitor daemon's reply has changed its framing, or the daemon gave up waiting for its cookie file's event: ${JSON.stringify(changed)}; it wrote: ${written.join("")}`);
     assert.deepEqual(changed.filter(u => u === "a.txt" || u === "sub/b.txt").sort(), ["a.txt", "sub/b.txt"], JSON.stringify(changed));
     assert.ok(!changed.includes(".git"), `A write inside the folder's own .git named the .git itself: ${JSON.stringify(changed)}`);
     const request = context.requests.find(u => u.arguments[0] === "fsmonitor--daemon");

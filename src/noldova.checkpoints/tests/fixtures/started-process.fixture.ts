@@ -11,6 +11,7 @@ import type { OwnedProcess, ProcessRequest } from "@noldova/desktop.runtime";
 export class StartedProcess {
   public readonly owned: OwnedProcess;
   public readonly request: ProcessRequest;
+  public readonly written: string[] = [];
 
   public constructor(request: ProcessRequest, owned: OwnedProcess) {
     this.owned = owned;

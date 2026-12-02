@@ -20,6 +20,7 @@ import { Clock } from "../../src/services/clock.ts";
 import { WatchOpeners } from "../../src/services/watch-openers.ts";
 import { AccessFixture } from "../fixtures/access.fixture.ts";
 import { CheckpointsHarness } from "../fixtures/checkpoints-harness.fixture.ts";
+import { FileEventsFixture } from "../fixtures/file-events.fixture.ts";
 import { ServiceSeams } from "../fixtures/service-seams.fixture.ts";
 import { WatchFixture } from "../fixtures/watch.fixture.ts";
 
@@ -316,31 +317,36 @@ describe("CheckpointComparer", { concurrency: true }, () => {
   });
 });
 
-describe("CheckpointComparer with the folder's watch", { concurrency: true }, () => {
+// One test at a time, so a stall of another test's work can't hold the event loop past the daemon's cookie wait.
+describe("CheckpointComparer with Git's fsmonitor daemon", () => {
   it("compares through Git's fsmonitor daemon what a walk finds, and stops the daemon when the module stops", async t => {
     const harness = await CheckpointsHarness.startAsync(t);
+    await FileEventsFixture.requireTimelyAsync(path.join(harness.root, "file-events"));
     const service = await harness.createServiceAsync(ServiceSeams.system.withWatch(WatchOpeners.forPlatform(process.platform, Clock.system)));
     const reference = harness.reference;
     await harness.writeAsync("a.txt", "alpha");
     await harness.writeAsync("sub/b.txt", "beta");
     const first = (await service.captureAsync(new CaptureRequest(reference, null, null, null))).checkpoint;
     assert.ok(!Object.isNull(first));
+    const daemon = harness.context.started.find(u => u.command === "fsmonitor--daemon");
     await harness.writeAsync("a.txt", "alpha 2");
     await rm(path.join(harness.folder, "sub"), { recursive: true });
     await harness.writeAsync("new/c.txt", "gamma");
 
     const result = await service.compareAsync(new CompareRequest(reference, first.id, null));
     const walked = await (await harness.createServiceAsync(ServiceSeams.system)).compareAsync(new CompareRequest(reference, first.id, null));
-    const daemon = harness.context.started.find(u => u.command === "fsmonitor--daemon");
     await service.stopAsync();
     await daemon?.owned.exited;
 
+    FileEventsFixture.requireCookieSeen(daemon?.written.join("") ?? "");
     assert.deepEqual([result.outcome, result.method], [CompareOutcome.Compared, CompareMethod.Watch]);
     assert.deepEqual(result.changes, walked.changes);
     assert.deepEqual(result.changes.map(u => [u.path, u.status.value]), [["a.txt", "Modified"], ["new/c.txt", "Added"], ["sub/b.txt", "Deleted"]]);
     assert.equal(daemon?.isRunning, false);
   });
+});
 
+describe("CheckpointComparer with the folder's watch", { concurrency: true }, () => {
   it("compares only the paths changed since the watch's base and those that differ from it, finding what a walk of the whole folder finds, and says it watched", async t => {
     const watched = await Watched.startAsync(t);
     const { harness } = watched;

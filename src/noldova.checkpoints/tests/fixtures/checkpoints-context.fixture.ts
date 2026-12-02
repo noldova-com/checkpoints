@@ -81,6 +81,10 @@ export class CheckpointsContext extends FakeRuntimePartContext {
     const processes = await this.processes;
     const owned = await processes.startAsync(request);
     const started = new StartedProcess(request, owned);
+    // Only the fsmonitor daemon's errors are kept from its start: Git drains them, and a listener on another command's
+    // errors would set them flowing before Git's own read.
+    if (started.command === "fsmonitor--daemon")
+      owned.errors.on("data", (chunk: Buffer) => started.written.push(chunk.toString("utf8")));
     this.started.push(started);
     this.watch(started.command, owned.input);
     this.watchStart(started.command, processes.recorded);
