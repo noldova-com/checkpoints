@@ -30,6 +30,20 @@ describe("IgnoreRules", { concurrency: true }, () => {
       [true, true, true, false, false, false, true]);
   });
 
+  it("holds the same rules under paths only when the ignore files there have the same content and the repository folders there are the same", () => {
+    const base = rulesOf({ "": "*.log\n", "src": "/gen/\n", "docs": "*.tmp\n" }, ["src/vendor"]);
+    const pairs: readonly (IgnoreRules | null)[][] = [
+      [base, rulesOf({ "": "*.log\n", "src": "/gen/\n" }, ["src/vendor"])],
+      [base, rulesOf({ "": "*.log\n", "src": "/out/\n", "docs": "*.tmp\n" }, ["src/vendor"])],
+      [base, rulesOf({ "": "*.log\n", "src": "/gen/\n", "docs": "*.tmp\n" })],
+      [base, rulesOf({ "": "*.log\n", "docs": "*.tmp\n" }, ["src/vendor"])],
+      [base, null],
+      [null, null]
+    ];
+
+    assert.deepEqual(pairs.map(([first = null, second = null]) => IgnoreRules.holdSameUnder(first, second, ["src"])), [true, false, false, false, false, true]);
+  });
+
   it("ignores nothing without a file that matches", () => {
     assert.equal(new IgnoreRules(false).isIgnored("a.txt", false), false);
     assert.equal(rulesOf({ "": "*.log\n" }).isIgnored("src/a.txt", false), false);
