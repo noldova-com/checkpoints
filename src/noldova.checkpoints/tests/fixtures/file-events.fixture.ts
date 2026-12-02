@@ -13,14 +13,18 @@ import path from "node:path";
 
 import "@noldova/context.core";
 
+import { FileEventTry } from "./file-event-try.fixture.ts";
+
 // Whether the system's file events reach a watch within the second Git's fsmonitor daemon waits for its cookie file's
 // event before it answers that anything may have changed. Where fseventsd lags, as on a busy Mac, a watch's test can't
 // pass, so it fails here naming the machine's delay rather than the module's walk. A lagging Mac lets an event through in
-// time now and then, so it takes several in a row.
+// time now and then, so it takes several in a row. A try whose wait ended well after it was due says only that the test
+// process stalled, so it counts neither way and the next try takes its place.
 export class FileEventsFixture {
   public static readonly cookieWaitMilliseconds: number = 1_000;
   public static readonly boundMilliseconds: number = 60_000;
   public static readonly timelyInARow: number = 3;
+  public static readonly stallMilliseconds: number = 250;
   private static readonly cookieTimeout: string = "cookie_result";
 
   public static async requireTimelyAsync(folder: string, write: (file: string) => Promise<void> = async t => await writeFile(t, String.empty),
@@ -37,23 +41,32 @@ export class FileEventsFixture {
     });
     const began = performance.now();
     let timely = 0;
+    let late = 0;
     try {
       for (let tries = 1; ; tries++) {
         const name = `cookie-${tries}`;
-        const seen = new Promise<boolean>(resolve => {
-          const timer = setTimeout(() => resolve(false), cookieWait);
+        const due = performance.now() + cookieWait;
+        const outcome = new Promise<FileEventTry>(resolve => {
+          const timer = setTimeout(() => resolve(performance.now() - due > FileEventsFixture.stallMilliseconds ? FileEventTry.Stalled : FileEventTry.Late), cookieWait);
           waiters.set(name, () => {
             clearTimeout(timer);
-            resolve(true);
+            resolve(FileEventTry.Seen);
           });
         });
         written.set(name, performance.now());
         await write(path.join(folder, name));
-        timely = await seen ? timely + 1 : 0;
+        const result = await outcome;
+        if (result === FileEventTry.Seen)
+          timely++;
+        else if (result === FileEventTry.Late) {
+          timely = 0;
+          late++;
+        }
         if (timely === FileEventsFixture.timelyInARow)
           return;
-        if (performance.now() - began >= bound)
-          assert.fail(FileEventsFixture.formatLate(tries, Math.round(performance.now() - began), cookieWait, FileEventsFixture.latestOf(written, arrived)));
+        const waited = Math.round(performance.now() - began);
+        if (waited >= bound)
+          assert.fail(late === 0 ? FileEventsFixture.formatStalled(tries, waited, cookieWait) : FileEventsFixture.formatLate(tries, waited, cookieWait, FileEventsFixture.latestOf(written, arrived)));
       }
     }
     finally {
@@ -62,10 +75,11 @@ export class FileEventsFixture {
   }
 
   // Fails when the daemon wrote that it stopped waiting for its cookie file's event, which a lag that began after the
-  // check above leaves as its only sign.
+  // check above leaves as its only sign. The daemon writes the same when it can't see its cookie at all, so the message
+  // names the delay as the likely cause, not the only one.
   public static requireCookieSeen(written: string): void {
     if (written.includes(FileEventsFixture.cookieTimeout))
-      assert.fail(`Git's fsmonitor daemon stopped waiting for its cookie file's event, as this machine's file events, FSEvents on macOS, came later than the ${FileEventsFixture.cookieWaitMilliseconds} ms it waits, so it answered that anything may have changed; this is the machine's file-event delay, not the module's. It wrote: ${written.trim()}`);
+      assert.fail(`Git's fsmonitor daemon stopped waiting for its cookie file's event and answered that anything may have changed. This machine's file events reached a watch within the daemon's ${FileEventsFixture.cookieWaitMilliseconds} ms wait shortly before, so the likely cause is a delay in them, FSEvents on macOS, that began since; if this machine's events stay on time, look at the daemon's setup, such as its Git folder and work tree. It wrote: ${written.trim()}`);
   }
 
   private static latestOf(written: ReadonlyMap<string, number>, arrived: ReadonlyMap<string, number>): number | null {
@@ -75,6 +89,10 @@ export class FileEventsFixture {
       latest = Math.max(latest ?? lateness, lateness);
     }
     return latest;
+  }
+
+  private static formatStalled(tries: number, waited: number, cookieWait: number): string {
+    return `The test process stalled past the ${cookieWait} ms the daemon waits for its cookie file in each of ${tries} tries over ${waited} ms, so whether this machine's file events arrive in time is unknown; this is the test process's load, not the machine's file events or the module.`;
   }
 
   private static formatLate(tries: number, waited: number, cookieWait: number, latest: number | null): string {

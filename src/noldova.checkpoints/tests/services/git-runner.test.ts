@@ -942,7 +942,10 @@ describe("GitRunner's idle stop", { concurrency: true }, () => {
     assert.deepEqual([CheckpointsContext.messagesOf(context.log).filter(u => u.startsWith("Stopping the idle Git")), commandsOf(context, store.folder)],
       [[`Stopping the idle Git of the store ${store.folder} failed: The input failed.`], []]);
   });
+});
 
+// One test at a time, so a stall of another test's work can't hold the event loop past the daemon's cookie wait.
+describe("GitRunner's fsmonitor daemon", () => {
   // Git doesn't document its fsmonitor daemon's replies as a stable interface: this fails when the shipped Git's framing
   // changes, before a person's compare would walk every time. The daemon's start and its answers wait as long as the
   // suite's hang limit, not the product's limits, so no clock decides the result.
