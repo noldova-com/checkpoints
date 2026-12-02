@@ -17,7 +17,8 @@ import { FsmonitorClient } from "./fsmonitor-client.ts";
 
 // Where the watch reaches Git's fsmonitor daemon. A Unix socket's path holds at most 103 bytes on macOS and 107 on Linux,
 // and a store's git dir in the app's data folder can be past that: Git reaches the socket from inside its folder, which
-// Node can't, so the watch reaches it through a link in a folder only this user may enter, which it removes when it ends.
+// Node can't, so the watch reaches it through a link in a folder only this user may enter, which it removes when it ends,
+// or at once when the system refuses the link.
 // The link's folder is in the user's temporary folder, or in /tmp when that is too deep for the link to fit.
 export class FsmonitorEndpoint {
   private readonly linkFolder: string | null;
@@ -34,7 +35,13 @@ export class FsmonitorEndpoint {
       return new FsmonitorEndpoint(endpoint, null);
     const linkFolder = await mkdtemp(path.join(FsmonitorEndpoint.linkBaseOf(tmpdir()), Resources.socketLinkPrefix));
     const link = path.join(linkFolder, Resources.fsmonitorIpcFile);
-    await symlink(endpoint, link);
+    try {
+      await symlink(endpoint, link);
+    }
+    catch (error) {
+      await rm(linkFolder, { recursive: true, force: true });
+      throw error;
+    }
     return new FsmonitorEndpoint(link, linkFolder);
   }
 
