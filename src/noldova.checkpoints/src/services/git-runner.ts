@@ -10,7 +10,7 @@ import path from "node:path";
 import { pipeline, Transform, type Readable } from "node:stream";
 
 import "@noldova/context.core";
-import { ProcessRequest, type IRuntimePartContext } from "@noldova/desktop.runtime";
+import { ProcessRequest, type IRuntimePartContext, type OwnedProcess } from "@noldova/desktop.runtime";
 
 import { GitStoppedException } from "../exceptions/git-stopped.exception.ts";
 import type { FolderStore } from "../models/folder-store.ts";
@@ -101,6 +101,18 @@ export class GitRunner {
     signal: AbortSignal): Promise<T> {
     return await this.limitAsync(signal, this.limits.batchIdleMilliseconds, command, async deadline => await this.executeAsync(store, command, commandArguments, input,
       async output => await read(GitRunner.watchedOf(output, deadline)), signal, deadline.signal));
+  }
+
+  // Runs Git's fsmonitor daemon for the folder in the foreground, so the runtime owns it and ends it with the module, at
+  // its stop and after a crash, where `start` would leave the runtime's process group; what it writes is drained, so a
+  // full pipe never stalls it.
+  public async startDaemonAsync(store: FolderStore, folder: string): Promise<OwnedProcess> {
+    const program = await this.context.startProcessAsync(new ProcessRequest(this.build.program, [Resources.fsmonitorDaemonCommand, Resources.daemonRunArgument],
+      store.folder, { ...this.environmentOf(store), [Resources.gitWorkTreeVariable]: folder }));
+    program.input.end();
+    program.output.resume();
+    program.errors.resume();
+    return program;
   }
 
   public async startOnceAsync(moduleFolder: string, signal: AbortSignal): Promise<number> {

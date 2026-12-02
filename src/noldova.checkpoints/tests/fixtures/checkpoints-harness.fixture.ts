@@ -117,7 +117,7 @@ export class CheckpointsHarness {
     await writeFile(path.join(root, "git-config"), "");
     const { promise: gitStarted, resolve: logged } = Promise.withResolvers<void>();
     context.log.answer("write", () => logged());
-    const host = await ModuleActivation.activateAsync(context, clock);
+    const host = await ModuleActivation.activateAsync(context, clock, null);
     hosts.push(host);
     await gitStarted;
     context.requests.splice(0);
@@ -132,7 +132,7 @@ export class CheckpointsHarness {
 
   public async activateAsync(): Promise<void> {
     this.clock.tick(1);
-    this.host = await ModuleActivation.activateAsync(this.context, this.clock);
+    this.host = await ModuleActivation.activateAsync(this.context, this.clock, null);
     this.hosts.push(this.host);
   }
 
@@ -149,7 +149,7 @@ export class CheckpointsHarness {
     const build = await new GitBuildLocator(import.meta.dirname).locateAsync(process.platform, process.arch);
     this.clock.tick(1);
     const service = new CheckpointsHost(this.context, build, process.platform, nowhere(), nowhere(), nowhere(), nowhere(), seams.journals, seams.hasRoom,
-      seams.hardLink, seams.readFree, seams.renameFolder, seams.removeFolder, seams.statFile, this.clock);
+      seams.hardLink, seams.readFree, seams.renameFolder, seams.removeFolder, seams.statFile, seams.openWatch, this.clock);
     this.stops.push(async () => await service.stopAsync());
     return service;
   }

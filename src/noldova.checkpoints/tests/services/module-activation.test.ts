@@ -94,7 +94,7 @@ describe("ModuleActivation", { concurrency: true }, () => {
     await mkdir(project);
     const context = new CheckpointsContext(t, moduleFolder);
     const folder = { identity: "project-1", path: project };
-    const host = await ModuleActivation.activateAsync(context, new ManualClock());
+    const host = await ModuleActivation.activateAsync(context, new ManualClock(), null);
     const captured = CaptureResult.fromJson(await context.callAsync("checkpoints.capture", { folder, label: null, asOf: null }));
 
     await host.stopAsync();
@@ -110,7 +110,7 @@ describe("ModuleActivation", { concurrency: true }, () => {
     const logged = nextLogged(context);
     const build = await new GitBuildLocator(import.meta.dirname).locateAsync(process.platform, process.arch);
 
-    const host = await ModuleActivation.activateAsync(context, clock);
+    const host = await ModuleActivation.activateAsync(context, clock, null);
     const message = await logged;
     await host.stopAsync();
 
@@ -123,7 +123,7 @@ describe("ModuleActivation", { concurrency: true }, () => {
     const context = new UnstartedContext(t, await moduleFolderAsync(t, "checkpoints-unstarted-"), new Error("The program can't start."), null);
     const logged = nextLogged(context);
 
-    const host = await ModuleActivation.activateAsync(context, new ManualClock());
+    const host = await ModuleActivation.activateAsync(context, new ManualClock(), null);
     const message = await logged;
     await host.stopAsync();
 
@@ -135,7 +135,7 @@ describe("ModuleActivation", { concurrency: true }, () => {
   it("activates while Git's first start hangs, and its stop ends that start without logging it", async t => {
     const context = new UnstartedContext(t, await moduleFolderAsync(t, "checkpoints-held-"), null, null);
 
-    const host = await ModuleActivation.activateAsync(context, new ManualClock());
+    const host = await ModuleActivation.activateAsync(context, new ManualClock(), null);
     const started = [context.requests.length, context.services.has("checkpoints.service"), context.requests[0]?.signal?.aborted];
     await host.stopAsync();
 
@@ -147,7 +147,7 @@ describe("ModuleActivation", { concurrency: true }, () => {
   it("logs a failure of Git's first start that isn't its stop's, though the stop came first", async t => {
     const context = new UnstartedContext(t, await moduleFolderAsync(t, "checkpoints-broken-"), null, new Error("The program broke as it stopped."));
 
-    const host = await ModuleActivation.activateAsync(context, new ManualClock());
+    const host = await ModuleActivation.activateAsync(context, new ManualClock(), null);
     await host.stopAsync();
 
     assert.equal(context.requests[0]?.signal?.aborted, true);
@@ -336,7 +336,7 @@ describe("ModuleActivation's order", { concurrency: true }, () => {
       throw failure;
     });
 
-    await assert.rejects(ModuleActivation.activateAsync(context, new ManualClock()), failure);
+    await assert.rejects(ModuleActivation.activateAsync(context, new ManualClock(), null), failure);
     await new Promise<void>(resolve => setImmediate(resolve));
 
     assert.deepEqual(context.requests, []);

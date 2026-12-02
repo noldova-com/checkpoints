@@ -92,6 +92,7 @@ export class Resources {
   public static readonly createdRecord: string = "Created";
   public static readonly createField: string = "create";
   public static readonly cruftRepackPhase: string = "cruft repack";
+  public static readonly daemonRunArgument: string = "run";
   public static readonly deletedFolder: string = "deleted";
   public static readonly deletedSign: string = "-";
   public static readonly deniedCodes: readonly string[] = ["EACCES", "EPERM", "EBUSY"];
@@ -100,8 +101,16 @@ export class Resources {
   public static readonly diffTreeArguments: readonly string[] = ["-r", "-z", "--no-renames"];
   public static readonly diffTreeCommand: string = "diff-tree";
   public static readonly diffTreeNamesArguments: readonly string[] = [...Resources.diffTreeArguments, "--name-only"];
+  public static readonly driveColon: string = ":";
   public static readonly emptyFile: string = "empty";
   public static readonly earlierPathsField: string = "earlierPaths";
+  public static readonly fsmonitorDaemonCommand: string = "fsmonitor--daemon";
+  public static readonly fsmonitorIpcFile: string = "fsmonitor--daemon.ipc";
+  public static readonly fsmonitorQueryMilliseconds: number = 5_000;
+  public static readonly fsmonitorStartMilliseconds: number = 50;
+  public static readonly fsmonitorStartTries: number = 100;
+  public static readonly fsmonitorUnknownToken: string = "builtin:none";
+  public static readonly gitWorkTreeVariable: string = "GIT_WORK_TREE";
   public static readonly pathsField: string = "paths";
   public static readonly emptyFoldersField: string = "emptyFolders";
   public static readonly emptyTreeId: string = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
@@ -271,6 +280,12 @@ export class Resources {
   public static readonly patternStart: string = "^";
   public static readonly phaseCountsSeparator: string = "; ";
   public static readonly phaseSeparator: string = ", ";
+  public static readonly pipeDriveColon: string = "_";
+  public static readonly pipePrefix: string = "\\\\.\\pipe\\";
+  public static readonly pktLineFlush: string = "0000";
+  public static readonly pktLineHeaderLength: number = 4;
+  public static readonly pktLineHeaderPattern: RegExp = /^[0-9a-f]{4}$/i;
+  public static readonly pktLineLengthRadix: number = 16;
   public static readonly placedRecord: string = "Placed";
   public static readonly placingRecord: string = "Placing";
   public static readonly posixClassAlnum: string = "alnum";
@@ -304,6 +319,12 @@ export class Resources {
   public static readonly referenceLocksPhase: string = "reference locks";
   public static readonly refsFolder: string = "refs";
   public static readonly relativePathSeparator: string = "/";
+  // The statfs types of the file systems a watch doesn't trust, as Git's fsmonitor refuses them: changes made on another
+  // machine through a network file system, or by a FUSE file system's own process, give the kernel's watch no event.
+  // NFS, SMB, CIFS, SMB2, FUSE, 9P, Ceph, AFS, Coda, NCP, OCFS2, GFS2 and Lustre.
+  public static readonly remoteFileSystemTypes: readonly number[] = [
+    0x6969, 0x517b, 0xff534d42, 0xfe534d42, 0x65735546, 0x01021997, 0x00c36400, 0x5346414f, 0x73757245, 0x564c, 0x7461636f, 0x01161970, 0x0bd00bd0
+  ];
   public static readonly removeField: string = "remove";
   public static readonly removeRetries: number = 5;
   public static readonly removingRecord: string = "Removing";
@@ -328,6 +349,10 @@ export class Resources {
   public static readonly scriptField: string = "script";
   public static readonly scriptStepModel: string = "ScriptStep";
   public static readonly sizeField: string = "size";
+  public static readonly socketLinkPrefix: string = "noldova-fsmonitor-";
+  public static readonly socketPathLimit: number = 103;
+  public static readonly temporarySuffixPattern: string = "XXXXXX";
+  public static readonly systemTemporaryFolder: string = "/tmp";
   public static readonly space: string = " ";
   public static readonly spaceCheckInterval: number = 64 * 1024 * 1024;
   public static readonly spaceMargin: number = 2 * 1024 * 1024 * 1024;
@@ -350,6 +375,7 @@ export class Resources {
   public static readonly timeField: string = "time";
   public static readonly treeFieldSeparator: string = " ";
   public static readonly treeGitMode: string = "040000";
+  public static readonly trivialPath: string = "/";
   public static readonly typeField: string = "type";
   public static readonly unknownField: string = "The field is not part of this record, which accepts no unknown fields.";
   public static readonly unreachableAge: number = 14 * 24 * 60 * 60 * 1000;
@@ -701,6 +727,10 @@ export class Resources {
 
   public static formatUnsupportedFormat(version: string): string {
     return `its format version is ${version}, which this version of the module doesn't read.`;
+  }
+
+  public static formatWatchNotStarted(identity: string, reason: string): string {
+    return `The watch of the folder ${identity} didn't start, so compares walk it: ${reason}`;
   }
 
   private static formatConfigValue(value: string): string {

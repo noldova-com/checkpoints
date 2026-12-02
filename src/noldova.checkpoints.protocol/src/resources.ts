@@ -74,6 +74,7 @@ export class Resources {
   public static readonly maximumLabelLength: number = 1_024;
   public static readonly maximumReadLimit: number = 16 * 1024 * 1024;
   public static readonly minimumReadLimit: number = 1;
+  public static readonly methodField: string = "method";
   public static readonly modeField: string = "mode";
   public static readonly outcomeField: string = "outcome";
   public static readonly parentFolderName: string = "..";
@@ -227,6 +228,10 @@ export class Resources {
 
   public static formatUnknownChangeStatus(value: string): string {
     return `"${value}" is not a known change status.`;
+  }
+
+  public static formatUnknownCompareMethod(value: string): string {
+    return `"${value}" is not a known compare method.`;
   }
 
   public static formatUnknownCompareOutcome(value: string): string {
