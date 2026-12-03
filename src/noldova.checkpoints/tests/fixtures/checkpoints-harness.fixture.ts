@@ -7,7 +7,7 @@
  */
 
 import { existsSync, truncateSync } from "node:fs";
-import { mkdir, mkdtemp, readdir, readFile, readlink, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, readlink, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { buffer } from "node:stream/consumers";
@@ -98,8 +98,10 @@ export class CheckpointsHarness {
       await setTimeout(CheckpointsHarness.appearInterval, undefined, { signal });
   }
 
-  public static async startAsync(t: ICleanups): Promise<CheckpointsHarness> {
-    const root = await realpath(await mkdtemp(path.join(tmpdir(), "checkpoints-")));
+  /** Starts the module in a new folder, or, with `isLinked`, in one reached through a link, a junction on Windows, whose path the module is given. */
+  public static async startAsync(t: ICleanups, isLinked: boolean = false): Promise<CheckpointsHarness> {
+    const created = await realpath(await mkdtemp(path.join(tmpdir(), "checkpoints-")));
+    const root = isLinked ? await CheckpointsHarness.linkedAsync(created) : created;
     const clock = new ManualClock(Date.now());
     const hosts: CheckpointsHost[] = [];
     const stops: (() => Promise<void>)[] = [];
@@ -111,7 +113,7 @@ export class CheckpointsHarness {
       for (const stop of stops)
         await stop();
       await processes.disposeAsync();
-      await rm(root, { recursive: true, force: true });
+      await rm(created, { recursive: true, force: true });
     });
     await mkdir(path.join(root, "project"));
     await writeFile(path.join(root, "git-config"), "");
@@ -317,5 +319,13 @@ export class CheckpointsHarness {
     if (refused.length > 0)
       throw new AggregateError(refused, `git ${args.join(" ")} refused its input.`);
     return new GitRun(exit.code, output, errors);
+  }
+
+  private static async linkedAsync(created: string): Promise<string> {
+    const target = path.join(created, "target");
+    const link = path.join(created, "link");
+    await mkdir(target);
+    await symlink(target, link, "junction");
+    return link;
   }
 }

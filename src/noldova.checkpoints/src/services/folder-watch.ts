@@ -20,6 +20,7 @@ export class FolderWatch {
   private readonly changed: Set<string> = new Set();
   private handle: WatchHandle | null = null;
   private isLost: boolean = false;
+  private isWalkMissed: boolean = false;
   private sinceWalk: Set<string> | null = null;
   public readonly folder: string;
 
@@ -40,15 +41,18 @@ export class FolderWatch {
   // Starts collecting what changes from now on, as a capture's walk starts.
   public begin(): void {
     this.sinceWalk = new Set();
+    this.isWalkMissed = false;
   }
 
   // Takes the capture's checkpoint as the base once its index is written: a whole capture holds the folder as it walked
   // it, so only what changed since its walk began differs; one of given paths or with a turn's start keeps earlier copies
-  // or paths it didn't walk, so what differed before still may, and with no earlier base nothing is known.
+  // or paths it didn't walk, so what differed before still may, and with no earlier base nothing is known. A capture
+  // whose walk a missed change may have passed takes no base.
   public keep(checkpoint: string, isWhole: boolean): void {
     const since = this.sinceWalk ?? new Set<string>();
-    this.sinceWalk = null;
-    if (this.isLost || (!isWhole && Object.isNull(this.base)))
+    const isMissed = this.isWalkMissed;
+    this.end();
+    if (this.isLost || isMissed || (!isWhole && Object.isNull(this.base)))
       return;
     if (isWhole)
       this.changed.clear();
@@ -60,6 +64,7 @@ export class FolderWatch {
   // Ends a capture that took no checkpoint; what changed meanwhile is already among the changes.
   public end(): void {
     this.sinceWalk = null;
+    this.isWalkMissed = false;
   }
 
   public async flushAsync(): Promise<void> {
@@ -70,15 +75,20 @@ export class FolderWatch {
     return this.isLost || Object.isNull(this.base) ? null : new WatchedChanges(this.base, [...this.changed]);
   }
 
-  // A change with no path, to an ignore file, or to a repository's .git itself, which comes or goes, changes what other
-  // paths the rules leave out and can't be followed, so the watch ends; a change inside a repository's .git is never part
-  // of a checkpoint.
+  // A change with no path says changes may have been missed: nothing is known since the base until a whole capture walks
+  // the folder again, and the watch goes on. A change to an ignore file, or to a repository's .git itself, which comes or
+  // goes, changes what other paths the rules leave out and can't be followed, so the watch ends; a change inside a
+  // repository's .git is never part of a checkpoint.
   public note(path: string | null): void {
     if (this.isLost)
       return;
-    const names = path?.split(Resources.relativePathSeparator) ?? [];
-    const name = names.at(-1) ?? "";
-    if (Object.isNull(path) || name === Resources.ignoreFileName || RepositoryName.matches(name)) {
+    if (Object.isNull(path)) {
+      this.forget();
+      return;
+    }
+    const names = path.split(Resources.relativePathSeparator);
+    const name = path.slice(path.lastIndexOf(Resources.relativePathSeparator) + 1);
+    if (name === Resources.ignoreFileName || RepositoryName.matches(name)) {
       this.lose();
       return;
     }
@@ -94,5 +104,11 @@ export class FolderWatch {
     this.changed.clear();
     this.handle?.close();
     this.handle = null;
+  }
+
+  private forget(): void {
+    this.base = null;
+    this.changed.clear();
+    this.isWalkMissed = !Object.isNull(this.sinceWalk);
   }
 }

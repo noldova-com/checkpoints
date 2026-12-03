@@ -64,8 +64,48 @@ describe("FolderWatch", { concurrency: true }, () => {
     assert.deepEqual(watch.changes(), new WatchedChanges("c2", ["b.txt"]));
   });
 
-  it("ends, closing its handle, at a change with no path, to an ignore file or to a repository's .git itself, and takes no base after", () => {
-    for (const change of [null, ".gitignore", "src/.gitignore", ".git", "vendor/lib/.git"]) {
+  it("forgets its base and what changed at a change with no path, staying live, until a whole capture names a base again", () => {
+    const watch = new FolderWatch("/folder");
+    const handle = new CountedHandle();
+    watch.attach(handle);
+    watch.begin();
+    watch.keep("c1", true);
+    watch.note("a.txt");
+
+    watch.note(null);
+    const forgotten = watch.changes();
+    watch.begin();
+    watch.keep("c2", false);
+    const afterPartial = watch.changes();
+    watch.begin();
+    watch.note("b.txt");
+    watch.keep("c3", true);
+
+    assert.deepEqual([forgotten, afterPartial], [null, null]);
+    assert.deepEqual(watch.changes(), new WatchedChanges("c3", ["b.txt"]));
+    assert.equal(watch.isLive, true);
+    assert.equal(handle.closed, 0);
+  });
+
+  it("takes no base from a whole capture whose walk a change with no path came during", () => {
+    const watch = new FolderWatch("/folder");
+    watch.begin();
+    watch.keep("c1", true);
+
+    watch.begin();
+    watch.note(null);
+    watch.note("a.txt");
+    watch.keep("c2", true);
+    const missed = watch.changes();
+    watch.begin();
+    watch.keep("c3", true);
+
+    assert.equal(missed, null);
+    assert.deepEqual(watch.changes(), new WatchedChanges("c3", []));
+  });
+
+  it("ends, closing its handle, at a change to an ignore file or to a repository's .git itself, and takes no base after", () => {
+    for (const change of [".gitignore", "src/.gitignore", ".git", "vendor/lib/.git"]) {
       const watch = new FolderWatch("/folder");
       const handle = new CountedHandle();
       watch.attach(handle);

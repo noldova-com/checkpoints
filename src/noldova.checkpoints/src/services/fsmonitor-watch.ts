@@ -19,7 +19,8 @@ export type FsmonitorQuery = (endpoint: string, token: string) => Promise<Fsmoni
 
 // A folder's watch through Git's fsmonitor daemon, for macOS and Windows, whose own watches Node can't flush: the daemon
 // flushes them before it answers a query with a cookie file in the store's git dir, so a query gives every change made
-// before it. A query that answers "anything may have changed", or anything unexpected, and the daemon's exit end it.
+// before it. A query that answers "anything may have changed" keeps the daemon, as Git's own client does, and takes its
+// token, so the next query asks from it; an unexpected answer, or none, and the daemon's exit end the watch.
 export class FsmonitorWatch implements WatchHandle {
   private readonly endpoint: FsmonitorEndpoint;
   private readonly lose: () => void;
@@ -84,11 +85,15 @@ export class FsmonitorWatch implements WatchHandle {
     if (this.isEnded)
       return;
     const answer = await this.query(this.endpoint.path, this.token);
-    if (Object.isNull(answer) || answer.isTrivial) {
-      this.note(null);
+    if (Object.isNull(answer)) {
+      this.lose();
       return;
     }
     this.token = answer.token;
+    if (answer.isTrivial) {
+      this.note(null);
+      return;
+    }
     for (const path of answer.paths)
       this.note(path.endsWith(Resources.relativePathSeparator) ? path.slice(0, -1) : path);
   }
