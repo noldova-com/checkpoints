@@ -84,7 +84,9 @@ export class FsmonitorWatch implements WatchHandle {
   private async takeAsync(): Promise<void> {
     if (this.isEnded)
       return;
+    const t0 = performance.now();
     const answer = await this.query(this.endpoint.path, this.token);
+    process.stderr.write(`PROBE query ${Math.round(performance.now() - t0)} ms answer=${Object.isNull(answer) ? "none" : `${String(answer.isTrivial)} ${answer.paths.slice(0, 5).join("|")}`}` + String.fromCharCode(10));
     if (Object.isNull(answer)) {
       this.lose();
       return;

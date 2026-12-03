@@ -89,6 +89,7 @@ export class FolderWatch {
     const names = path.split(Resources.relativePathSeparator);
     const name = names.at(-1) ?? "";
     if (name === Resources.ignoreFileName || RepositoryName.matches(name)) {
+      process.stderr.write(`PROBE lose at ${path}` + String.fromCharCode(10));
       this.lose();
       return;
     }

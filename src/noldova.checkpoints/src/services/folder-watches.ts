@@ -32,8 +32,11 @@ export class FolderWatches {
   public async beginAsync(store: FolderStore, folder: string, isWhole: boolean): Promise<FolderWatch | null> {
     const running = this.watches.get(store.folder);
     const isRunning = running?.isLive === true && running.folder === folder;
+    const t0 = performance.now();
     const watch = isRunning ? running : isWhole ? await this.startAsync(store, folder) : null;
+    const t1 = performance.now();
     await watch?.flushAsync();
+    process.stderr.write(`PROBE begin running=${String(isRunning)} start=${Math.round(t1 - t0)} flush=${Math.round(performance.now() - t1)}` + String.fromCharCode(10));
     watch?.begin();
     return watch;
   }
