@@ -100,6 +100,21 @@ describe("FolderWatches", { concurrency: true }, () => {
     assert.deepEqual([await watches.changesOfAsync(store, "/folder"), await watches.changesOfAsync(store, "/moved")], [null, new WatchedChanges("c3", [])]);
   });
 
+  it("keeps the watch, opening no other, when changes may have been missed, and knows none until the next whole capture", async () => {
+    const opener = new Opener();
+    const watches = new FolderWatches(opener.open, new FakeModuleLog());
+    (await watches.beginAsync(store, "/folder", true))?.keep("c1", true);
+
+    opener.note(null);
+    const missed = await watches.changesOfAsync(store, "/folder");
+    (await watches.beginAsync(store, "/folder", true))?.keep("c2", true);
+
+    assert.equal(missed, null);
+    assert.equal(opener.handles.length, 1);
+    assert.equal(opener.handles[0]?.closed, 0);
+    assert.deepEqual(await watches.changesOfAsync(store, "/folder"), new WatchedChanges("c2", []));
+  });
+
   it("closes a store's watch when the store goes, and every watch when the module stops", async () => {
     const opener = new Opener();
     const watches = new FolderWatches(opener.open, new FakeModuleLog());

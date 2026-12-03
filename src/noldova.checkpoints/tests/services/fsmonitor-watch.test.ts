@@ -109,16 +109,28 @@ describe("FsmonitorWatch", { concurrency: true }, () => {
     assert.deepEqual(notes.noted, ["src", "src/a.txt"]);
   });
 
-  it("notes that anything may have changed when the daemon says so, or its answer is unexpected or doesn't come", async () => {
-    for (const answer of [new FsmonitorAnswer("t2", ["a.txt", "/"]), null]) {
-      const daemon = new Daemon(new FsmonitorAnswer("t1", []), answer);
-      const notes = new Notes();
-      const watch = await FsmonitorWatch.openAsync(daemon.start, plain, daemon.query, notes.note, notes.lose, new ManualClock(), 0);
+  it("notes that anything may have changed when the daemon says so, and keeps the daemon, asking with the token it gave", async () => {
+    const daemon = new Daemon(new FsmonitorAnswer("t1", []), new FsmonitorAnswer("t2", ["a.txt", "/"]), new FsmonitorAnswer("t3", ["b.txt"]));
+    const notes = new Notes();
+    const watch = await FsmonitorWatch.openAsync(daemon.start, plain, daemon.query, notes.note, notes.lose, new ManualClock(), 0);
 
-      await watch?.flushAsync();
+    await watch?.flushAsync();
+    await watch?.flushAsync();
 
-      assert.deepEqual(notes.noted, [null]);
-    }
+    assert.deepEqual(daemon.asked.slice(1), ["endpoint t1", "endpoint t2"]);
+    assert.deepEqual(notes.noted, [null, "b.txt"]);
+    assert.deepEqual([notes.lost, daemon.stops], [0, 0]);
+  });
+
+  it("ends the watch when the daemon's answer is unexpected or doesn't come, noting nothing", async () => {
+    const daemon = new Daemon(new FsmonitorAnswer("t1", []), null);
+    const notes = new Notes();
+    const watch = await FsmonitorWatch.openAsync(daemon.start, plain, daemon.query, notes.note, notes.lose, new ManualClock(), 0);
+
+    await watch?.flushAsync();
+
+    assert.deepEqual(notes.noted, []);
+    assert.equal(notes.lost, 1);
   });
 
   it("starts no daemon for a folder on a network or FUSE file system, by its statfs type, signed or not", async () => {
