@@ -28,7 +28,8 @@ export class FileEventsFixture {
   private static readonly cookieTimeout: string = "cookie_result";
 
   public static async requireTimelyAsync(folder: string, write: (file: string) => Promise<void> = async t => await writeFile(t, String.empty),
-    cookieWait: number = FileEventsFixture.cookieWaitMilliseconds, bound: number = FileEventsFixture.boundMilliseconds): Promise<void> {
+    cookieWait: number = FileEventsFixture.cookieWaitMilliseconds, bound: number = FileEventsFixture.boundMilliseconds,
+    stall: number = FileEventsFixture.stallMilliseconds): Promise<void> {
     await mkdir(folder, { recursive: true });
     const written = new Map<string, number>();
     const arrived = new Map<string, number>();
@@ -47,7 +48,7 @@ export class FileEventsFixture {
         const name = `cookie-${tries}`;
         const due = performance.now() + cookieWait;
         const outcome = new Promise<FileEventTry>(resolve => {
-          const timer = setTimeout(() => resolve(performance.now() - due > FileEventsFixture.stallMilliseconds ? FileEventTry.Stalled : FileEventTry.Late), cookieWait);
+          const timer = setTimeout(() => resolve(performance.now() - due > stall ? FileEventTry.Stalled : FileEventTry.Late), cookieWait);
           waiters.set(name, () => {
             clearTimeout(timer);
             resolve(FileEventTry.Seen);
