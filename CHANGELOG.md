@@ -7,6 +7,7 @@ Each version's section is written by the pull request that changes the version, 
 ## 0.0.12
 
 - A comparison through the watch of the folder keeps the watch when the shipped Git's fsmonitor daemon answers that anything may have changed: it walks the whole folder for that comparison and the ones after it until the next whole capture, and no longer starts a new daemon at each capture. The daemon starts with the real paths of the folder and the store, so on macOS a folder or store reached through a link, such as the temporary folder under `/var`, is watched: it lost its watch at every capture, and each capture took about 2 s more.
+- A watch whose fsmonitor daemon fails to start now closes the link to it, removing the link's folder from the temporary folder, and fails with the start's error. A folder or store that goes away while the watch opens fails before anything opens.
 - The module takes Noldova Desktop 0.0.31 or later.
 
 ## 0.0.11
