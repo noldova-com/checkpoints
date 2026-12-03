@@ -6,7 +6,6 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import { realpath } from "node:fs/promises";
 import path from "node:path";
 import { pipeline, Transform, type Readable } from "node:stream";
 
@@ -106,11 +105,8 @@ export class GitRunner {
 
   // Runs Git's fsmonitor daemon for the folder in the foreground, so the runtime owns it and ends it with the module, at
   // its stop and after a crash, where `start` would leave the runtime's process group; what it writes is drained, so a
-  // full pipe never stalls it. It's given the real paths of the store's Git folder and of the folder: on macOS the
-  // system's events name a path through a link, such as /var for /private/var, by its real path, so the daemon given
-  // the link never sees its cookie file's event and answers that anything may have changed to every query.
-  public async startDaemonAsync(store: FolderStore, folder: string): Promise<OwnedProcess> {
-    const [gitFolder, workTree] = await Promise.all([realpath(store.gitFolder), realpath(folder)]);
+  // full pipe never stalls it. The caller gives the real paths of the store's Git folder and of the folder.
+  public async startDaemonAsync(store: FolderStore, gitFolder: string, workTree: string): Promise<OwnedProcess> {
     const program = await this.context.startProcessAsync(new ProcessRequest(this.build.program, [Resources.fsmonitorDaemonCommand, Resources.daemonRunArgument],
       store.folder, { ...this.environmentOf(store), [Resources.gitDirVariable]: gitFolder, [Resources.gitWorkTreeVariable]: workTree }));
     program.input.end();
