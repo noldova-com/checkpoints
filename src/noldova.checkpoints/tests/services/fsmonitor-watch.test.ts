@@ -8,6 +8,9 @@
 
 import assert from "node:assert/strict";
 import { ChildProcess, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { access, mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { PassThrough } from "node:stream";
 import { describe, it } from "node:test";
 import { setImmediate } from "node:timers/promises";
@@ -18,7 +21,10 @@ import { OwnedProcess, ProcessExit } from "@noldova/desktop.runtime";
 import { FsmonitorAnswer } from "../../src/models/fsmonitor-answer.ts";
 import { FsmonitorEndpoint } from "../../src/services/fsmonitor-endpoint.ts";
 import { FsmonitorWatch } from "../../src/services/fsmonitor-watch.ts";
+import { LinkFixture } from "../fixtures/link.fixture.ts";
 import { ManualClock } from "../fixtures/manual-clock.fixture.ts";
+
+const withoutLinks = await LinkFixture.withoutLinksAsync();
 
 class StreamChild extends ChildProcess implements ChildProcessWithoutNullStreams {
   public override stdin: PassThrough = new PassThrough();
@@ -231,5 +237,21 @@ describe("FsmonitorWatch", { concurrency: true }, () => {
     await setImmediate();
 
     assert.deepEqual([watches, [remote, failed, ended, closed].map(u => u.released)], [[null, null], [1, 1, 1, 1]]);
+  });
+
+  it("closes its endpoint, removing the link's folder, and fails with the start's error when the daemon can't start", { skip: withoutLinks }, async t => {
+    const folder = await realpath(await mkdtemp(path.join(tmpdir(), "fsw-")));
+    t.after(() => rm(folder, { recursive: true, force: true }));
+    const gitFolder = path.join(folder, "g".repeat(110 - folder.length));
+    await mkdir(gitFolder);
+    const endpoint = await FsmonitorEndpoint.openAsync(gitFolder, "linux");
+    const failure = new Error("The daemon didn't start.");
+    const daemon = new Daemon(new FsmonitorAnswer("t1", []));
+
+    await assert.rejects(FsmonitorWatch.openAsync(async () => await Promise.reject(failure), endpoint, daemon.query, () => undefined, () => undefined,
+      new ManualClock(), 0), failure);
+
+    await assert.rejects(access(path.dirname(endpoint.path)), { code: "ENOENT" });
+    assert.deepEqual(daemon.asked, []);
   });
 });

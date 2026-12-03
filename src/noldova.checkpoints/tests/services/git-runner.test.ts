@@ -960,7 +960,7 @@ describe("GitRunner's fsmonitor daemon", () => {
     let lost = 0;
 
     const watch = await FsmonitorWatch.openAsync(async () => {
-      const program = await git.startDaemonAsync(store, folder);
+      const program = await git.startDaemonAsync(store, await realpath(store.gitFolder), await realpath(folder));
       program.errors.on("data", (chunk: Buffer) => written.push(chunk.toString("utf8")));
       started.push(program);
       return program;

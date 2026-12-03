@@ -6,7 +6,7 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import { statfs } from "node:fs/promises";
+import { realpath, statfs } from "node:fs/promises";
 
 import "@noldova/context.core";
 
@@ -21,10 +21,14 @@ export class WatchOpeners {
   // inotify instance on Linux, so no other watch in the app's process can overflow its queue, and it flushes macOS's
   // FSEvents and Windows's ReadDirectoryChangesW, which Node can't, before it answers.
   public static forPlatform(platform: string, clock: Clock): WatchOpener {
-    // The folder's file system is read before the endpoint opens, so a folder that can't be read leaves no link behind.
+    // The folder's file system and the real paths of the store's Git folder and of the folder are read before the endpoint
+    // opens, so a folder that can't be read, or goes away, leaves no link behind. The daemon is given the real paths: on
+    // macOS the system's events name a path through a link, such as /var for /private/var, by its real path, so the daemon
+    // given the link never sees its cookie file's event and answers that anything may have changed to every query.
     return async (git, store, folder, note, lose) => {
       const fileSystemType = (await statfs(folder)).type;
-      return await FsmonitorWatch.openAsync(async () => await git.startDaemonAsync(store, folder), await FsmonitorEndpoint.openAsync(store.gitFolder, platform),
+      const [gitFolder, workTree] = await Promise.all([realpath(store.gitFolder), realpath(folder)]);
+      return await FsmonitorWatch.openAsync(async () => await git.startDaemonAsync(store, gitFolder, workTree), await FsmonitorEndpoint.openAsync(gitFolder, platform),
         async (endpoint, token) => await FsmonitorClient.queryAsync(endpoint, token), note, lose, clock, fileSystemType);
     };
   }
