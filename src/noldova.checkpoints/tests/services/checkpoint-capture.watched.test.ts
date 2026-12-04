@@ -12,12 +12,13 @@ import path from "node:path";
 import { describe, it, type TestContext } from "node:test";
 
 import "@noldova/context.core";
-import { CaptureRequest, type Checkpoint } from "@noldova/checkpoints.protocol";
+import { CaptureOutcome, CaptureRequest, type Checkpoint } from "@noldova/checkpoints.protocol";
 
+import { JournalRecordType } from "../../src/models/journal-record-type.ts";
 import type { CheckpointsHost } from "../../src/services/checkpoints-host.ts";
 import { CheckpointsContext } from "../fixtures/checkpoints-context.fixture.ts";
 import { CheckpointsHarness } from "../fixtures/checkpoints-harness.fixture.ts";
-import { JournalRecordType } from "../../src/models/journal-record-type.ts";
+import { ListingFixture } from "../fixtures/listing.fixture.ts";
 import { PreparedRestore } from "../fixtures/prepared-restore.fixture.ts";
 import { RestoreFolder } from "../fixtures/restore-folder.fixture.ts";
 import { ScriptedJournal } from "../fixtures/scripted-journal.fixture.ts";
@@ -159,6 +160,20 @@ describe("CheckpointCapture with the folder's watch", { concurrency: true }, () 
     assert.deepEqual((await harness.recordAsync(unsettled)).largeFiles.map(u => u.path), []);
     assert.deepEqual((await harness.recordAsync(settled)).largeFiles.map(u => u.path), ["large.bin"]);
     assert.equal(await watched.holdingsAsync(settled), await watched.holdingsAsync(walked));
+  });
+
+  it("reports a folder deleted while the watch's paths are walked as missing, and takes no checkpoint", async t => {
+    const watched = await WatchedCapture.startAsync(t);
+    const { harness } = watched;
+    await harness.writeAsync("sub/a.txt", "a");
+    await watched.captureAsync();
+    await harness.writeAsync("sub/b.txt", "b");
+    watched.watch.change("sub");
+    ListingFixture.beforeListing(t, [() => path.join(harness.folder, "sub"), async () => await rm(harness.folder, { recursive: true })]);
+    const result = await watched.service.captureAsync(new CaptureRequest(harness.reference, null, null, null));
+
+    assert.deepEqual([result.outcome, result.checkpoint], [CaptureOutcome.FolderMissing, null]);
+    assert.equal((await harness.listAsync()).length, 1);
   });
 
   it("walks the whole folder before the watch names a base, with a base in another mode, after an ignore file changes, and once the watch may have missed a change", async t => {
