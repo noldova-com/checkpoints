@@ -4,6 +4,10 @@
 
 Each version's section is written by the pull request that changes the version, from the pull requests merged since the previous version; other pull requests don't edit this file.
 
+## 0.0.14
+
+- The module takes `@noldova/context.*` 0.0.18 or later again, as before 0.0.13, so an app still on context 0.0.18 can install it.
+
 ## 0.0.13
 
 - Following the ignore files is now on by default: a capture leaves out what the folder's `.gitignore` files leave out, so a nested clone's ignored build output, such as `node_modules`, no longer counts toward the 1 GiB limit or fills the store. The setting was off by default before, and an "off" that was the default is not stored, so it now reads as on: anyone who had it off and wants it off should turn it off again.
