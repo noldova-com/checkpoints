@@ -123,7 +123,7 @@ export class CheckpointsHost extends CheckpointsService {
     const objects = new ObjectReader(git);
     const loader = new SideLoader(objects, new TreeLister(git), walker, new EntryReader(platform));
     this.lister = new CheckpointLister(git);
-    this.capture = new CheckpointCapture(git, new StoreOpener(git), walker, this.lister, new CheckpointIdSource(clock), platform, readFreeAsync, context.log, this.watches, clock);
+    this.capture = new CheckpointCapture(git, new StoreOpener(git), walker, this.lister, loader, new CheckpointIdSource(clock), platform, readFreeAsync, context.log, this.watches, clock);
     this.pause = new CapturePause(context, paused, resumed);
     const stager = new BlobStager(git);
     const describer = new ChangeDescriber(objects);

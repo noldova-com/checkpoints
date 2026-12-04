@@ -23,6 +23,11 @@ export class WatchFixture {
     for (const path of paths)
       this.note(path);
   }
+
+  // A change with no path, as the system's watch gives when it may have missed changes.
+  public missChanges(): void {
+    this.note(null);
+  }
 }
 
 // A watch's handle that counts its closes, and gives the watch the paths it holds when flushed, as a system's watch
