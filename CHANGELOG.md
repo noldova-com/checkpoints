@@ -4,6 +4,13 @@
 
 Each version's section is written by the pull request that changes the version, from the pull requests merged since the previous version; other pull requests don't edit this file.
 
+## 0.0.13
+
+- Following the ignore files is now on by default: a capture leaves out what the folder's `.gitignore` files leave out, so a nested clone's ignored build output, such as `node_modules`, no longer counts toward the 1 GiB limit or fills the store. The setting was off by default before, and an "off" that was the default is not stored, so it now reads as on: anyone who had it off and wants it off should turn it off again.
+- A file over the 10 MiB read limit compares as unchanged while its size, its modification and change times and its file id stay as a checkpoint recorded them; it compared as unknown between every two checkpoints before. A checkpoint that keeps such a file is written as `checkpoint.json` format version 6, which an older module refuses to read: it still captures the whole folder, but fails to list the folder's checkpoints and fails a compare, preview, restore or capture of given paths that reads that checkpoint, until it is updated again. Every other checkpoint stays version 5, and nothing in the store is changed or lost.
+- A whole capture with a live watch of the folder walks only the paths the watch saw change since the newest checkpoint, and takes the rest from that checkpoint, as a compare does; it walks the whole folder when the watch can't answer, after another checkpoint became the newest, and when a folder that came or went changes the ignore files or repositories in it. A capture of an unchanged folder of 50,000 files took about 0.1 s on macOS, 0.4–0.5 s on Linux and 0.2–1.3 s on Windows on the test machines, against several seconds for a whole walk.
+- The module takes Noldova Desktop 0.0.32 or later and `@noldova/context.*` 0.0.19 or later.
+
 ## 0.0.12
 
 - A comparison through the watch of the folder keeps the watch when the shipped Git's fsmonitor daemon answers that anything may have changed: it walks the whole folder for that comparison and the ones after it until the next whole capture, and no longer starts a new daemon at each capture. The daemon starts with the real paths of the folder and the store, so on macOS a folder or store reached through a link, such as the temporary folder under `/var`, is watched: it lost its watch at every capture, and each capture took about 2 s more.
