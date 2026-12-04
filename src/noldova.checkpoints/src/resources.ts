@@ -394,6 +394,7 @@ export class Resources {
   public static readonly version5CheckpointFormat: number = 5;
   public static readonly waitPhase: string = "wait";
   public static readonly walkPhase: string = "walk";
+  public static readonly watchedWalkPhase: string = "watched walk";
   public static readonly wildcardBackslash: number = 0x5c;
   public static readonly wildcardBang: number = 0x21;
   public static readonly wildcardCaret: number = 0x5e;

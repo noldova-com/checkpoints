@@ -18,12 +18,14 @@ import { FolderIndex } from "../models/folder-index.ts";
 import { FolderRecord } from "../models/folder-record.ts";
 import type { FolderStore } from "../models/folder-store.ts";
 import { IgnoreRecord } from "../models/ignore-record.ts";
+import { IgnoreRules } from "../models/ignore-rules.ts";
 import { IndexEntry } from "../models/index-entry.ts";
 import { LargeFile } from "../models/large-file.ts";
 import type { NewestCheckpoint } from "../models/newest-checkpoint.ts";
 import type { PathEntry } from "../models/path-entry.ts";
 import type { WalkResult } from "../models/walk-result.ts";
 import type { WalkedEntry } from "../models/walked-entry.ts";
+import { WatchedWalk } from "../models/watched-walk.ts";
 import { Resources } from "../resources.ts";
 import type { CheckpointIdSource } from "./checkpoint-id-source.ts";
 import type { CheckpointLister } from "./checkpoint-lister.ts";
@@ -32,6 +34,7 @@ import { EntryReader } from "./entry.reader.ts";
 import { Failures } from "./failures.ts";
 import { FastImportLeftovers } from "./fast-import-leftovers.ts";
 import type { FolderWalker } from "./folder-walker.ts";
+import type { FolderWatch } from "./folder-watch.ts";
 import type { FolderWatches } from "./folder-watches.ts";
 import type { FreeSpace } from "./free-space.ts";
 import { GitPath } from "./git-path.ts";
@@ -40,6 +43,7 @@ import type { InputWriter } from "./input-writer.ts";
 import { PhaseTimes } from "./phase-times.ts";
 import { RelativePath } from "./relative-path.ts";
 import { RestoreScope } from "./restore-scope.ts";
+import type { SideLoader } from "./side-loader.ts";
 import { StoreFile } from "./store-file.ts";
 import type { StoreOpener } from "./store-opener.ts";
 import { TreeLister } from "./tree-lister.ts";
@@ -49,6 +53,7 @@ export class CheckpointCapture {
   private readonly git: GitRunner;
   private readonly ids: CheckpointIdSource;
   private readonly lister: CheckpointLister;
+  private readonly loader: SideLoader;
   private readonly log: IModuleLog;
   private readonly opener: StoreOpener;
   private readonly reader: EntryReader;
@@ -62,6 +67,7 @@ export class CheckpointCapture {
     opener: StoreOpener,
     walker: FolderWalker,
     lister: CheckpointLister,
+    loader: SideLoader,
     ids: CheckpointIdSource,
     platform: string,
     readFreeAsync: typeof FreeSpace.readAsync,
@@ -72,6 +78,7 @@ export class CheckpointCapture {
     this.git = git;
     this.ids = ids;
     this.lister = lister;
+    this.loader = loader;
     this.log = log;
     this.opener = opener;
     this.reader = new EntryReader(platform);
@@ -115,7 +122,7 @@ export class CheckpointCapture {
     const isWhole = Object.isNull(paths) && Object.isNull(asOf);
     const watch = await this.watches.beginAsync(store, folder, isWhole);
     try {
-      const result = await this.captureTimedAsync(store, folder, label, mode, asOf, signal, paths, times);
+      const result = await this.captureTimedAsync(store, folder, label, mode, asOf, signal, paths, times, isWhole ? watch : null);
       if (!Object.isNull(result.checkpoint))
         watch?.keep(result.checkpoint.id, isWhole);
       return result;
@@ -127,22 +134,24 @@ export class CheckpointCapture {
 
   private async captureTimedAsync(
     store: FolderStore, folder: string, label: string | null, mode: CaptureMode, asOf: Date | null, signal: AbortSignal, paths: readonly string[] | null,
-    times: PhaseTimes
+    times: PhaseTimes, watch: FolderWatch | null
   ): Promise<CaptureResult> {
     const time = new Date(this.clock.now());
     const start = this.clock.fileTime();
-    const walk = await this.walker.walkAsync(folder, mode, signal, paths);
-    times.end(Resources.walkPhase);
-    if (Object.isNull(walk))
-      return new CaptureResult(CaptureOutcome.FolderMissing, null, null, null);
-    times.count(Resources.pathsWalkedCount, walk.entries.length);
     const index = await StoreFile.readAsync(store.indexFile, t => FolderIndex.fromJson(t)) ?? FolderIndex.Empty;
     times.end(Resources.indexReadPhase);
     const newest = await this.lister.findNewestCheckpointAsync(store, signal);
+    const watched = await this.walkWatchedAsync(store, folder, mode, index, newest, watch, signal);
+    const walk = watched?.walk ?? await this.walker.walkAsync(folder, mode, signal, paths);
+    times.end(Object.isNull(watched) ? Resources.walkPhase : Resources.watchedWalkPhase);
+    if (Object.isNull(walk))
+      return new CaptureResult(CaptureOutcome.FolderMissing, null, null, null);
+    times.count(Resources.pathsWalkedCount, walk.entries.length);
+    const walkedPaths = watched?.paths ?? paths;
     const parent = CheckpointCapture.commitOf(newest);
     const base = newest?.isOf(index.checkpoint) === true ? index.entries : null;
     const cutoff = Object.isNull(asOf) ? null : BigInt(asOf.getTime()) * Resources.nanosecondsPerMillisecond - Resources.racyWindowNanoseconds;
-    const scope = new RestoreScope(paths);
+    const scope = new RestoreScope(walkedPaths);
     const isInScope = (entry: PathEntry): boolean => scope.includes(entry.path);
     const isOutOfScope = (entry: PathEntry): boolean => !scope.includes(entry.path);
     const entries = walk.entries.filter(isInScope);
@@ -154,7 +163,7 @@ export class CheckpointCapture {
       return new CaptureResult(CaptureOutcome.LowDiskSpace, null, free, Resources.spaceMargin + adding);
 
     const source = Object.isNull(index.checkpoint) ? parent : `${Resources.checkpointReferencePrefix}${index.checkpoint}`;
-    const earlier = await this.lister.readRecordsAsync(store, Object.isNull(paths) || Object.isNull(source) ? [] : [source], signal);
+    const earlier = Object.isNull(watched) ? await this.lister.readRecordsAsync(store, Object.isNull(paths) || Object.isNull(source) ? [] : [source], signal) : [watched.base];
     const before = earlier.at(0);
     const earlierRules = before?.ignoreRules ?? null;
     const isCarried = (folderPath: string): boolean => !walk.folderIds.has(folderPath) && !scope.reports(folderPath);
@@ -220,7 +229,7 @@ export class CheckpointCapture {
       files = kept.filter(isOutside);
       const taken = new Checkpoint(this.ids.next(), time, mode, label, unreadPaths.filter(isOutside));
       const ignoreRecord = Object.isNull(walk.rules) ? null : new IgnoreRecord(walk.rules.ignoresCase,
-        [...walk.rules.repositoryFolders, ...earlierRules?.repositoryFolders.filter(isCarried) ?? []], CheckpointCapture.rulePathsOf(paths, earlierRules));
+        [...walk.rules.repositoryFolders, ...earlierRules?.repositoryFolders.filter(isCarried) ?? []], Object.isNull(watched) ? CheckpointCapture.rulePathsOf(paths, earlierRules) : earlierRules?.paths ?? null);
       const emptyFolders = [...walk.emptyFolders.filter(t => scope.includes(t) && !replaced.includes(t) && !isInside(t)),
         ...earlier.flatMap(t => t.emptyFolders.filter(u => !scope.includes(u)))];
       const links = [...walk.links.filter(isInScope).filter(isOutside), ...earlier.flatMap(t => t.links.filter(isOutOfScope))];
@@ -242,7 +251,7 @@ export class CheckpointCapture {
 
     times.end(Resources.commitPhase);
     const checkpoint = imported;
-    await StoreFile.writeAsync(store.indexFile, new FolderIndex(Object.isNull(paths) || index.entries.length === 0 ? start : index.start, files, checkpoint.id).toJson());
+    await StoreFile.writeAsync(store.indexFile, new FolderIndex(Object.isNull(walkedPaths) || index.entries.length === 0 ? start : index.start, files, checkpoint.id).toJson());
     await StoreFile.writeAsync(store.folderFile, new FolderRecord(folder).toJson());
     times.end(Resources.indexWritePhase);
     return new CaptureResult(CaptureOutcome.Captured, checkpoint, null, null);
@@ -273,6 +282,27 @@ export class CheckpointCapture {
       await input.writeAsync(CheckpointCapture.formatInline(Resources.checkpointFile, Buffer.from(JSON.stringify(new CheckpointRecord(taken, [], [], null).toJson()))));
       return taken;
     }, Resources.neverCancelled);
+  }
+
+  // A whole capture with a live watch whose base is the index's checkpoint and the newest, taken in the same mode, walks only
+  // the paths the watch saw change and takes the rest from that base, as a compare does; null to walk the whole folder, as
+  // after a restore's recovery wrote a newer checkpoint, or when a folder that came or went changes the ignore files or
+  // repositories under those paths.
+  private async walkWatchedAsync(
+    store: FolderStore, folder: string, mode: CaptureMode, index: FolderIndex, newest: NewestCheckpoint | null, watch: FolderWatch | null, signal: AbortSignal
+  ): Promise<WatchedWalk | null> {
+    const changes = watch?.changes() ?? null;
+    if (Object.isNull(changes) || changes.checkpoint !== index.checkpoint || newest?.isOf(index.checkpoint) !== true)
+      return null;
+    const base = await this.loader.readRecordAsync(store, changes.checkpoint, signal);
+    if (base?.checkpoint.mode !== mode)
+      return null;
+    const paths = changes.paths;
+    const walk = await this.walker.walkAsync(folder, mode, signal, paths);
+    if (Object.isNull(walk))
+      return null;
+    const listing = await this.loader.listCheckpointAsync(store, base, signal, paths);
+    return IgnoreRules.holdSameUnder(listing.rules, walk.rules, paths) ? new WatchedWalk(paths, walk, base) : null;
   }
 
   private static goneSince(index: FolderIndex, walk: WalkResult, cutoff: bigint | null): readonly string[] {

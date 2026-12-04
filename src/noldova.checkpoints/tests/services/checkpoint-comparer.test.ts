@@ -381,6 +381,7 @@ describe("CheckpointComparer with the folder's watch", { concurrency: true }, ()
     const first = await watched.captureAsync();
     await harness.writeAsync("a.txt", "alpha 2");
     await harness.writeAsync("x.txt", "new since the first");
+    watched.watch.change("a.txt", "x.txt");
     await watched.captureAsync();
     await harness.writeAsync("b.txt", "beta 2");
     await rm(path.join(harness.folder, "sub"), { recursive: true });
