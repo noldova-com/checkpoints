@@ -232,7 +232,7 @@ export class CheckpointCapture {
       files = kept.filter(isOutside);
       const taken = new Checkpoint(this.ids.next(), time, mode, label, unreadPaths.filter(isOutside));
       const ignoreRecord = Object.isNull(walk.rules) ? null : new IgnoreRecord(walk.rules.ignoresCase,
-        [...walk.rules.repositoryFolders, ...earlierRules?.repositoryFolders.filter(isCarried) ?? []], Object.isNull(watched) ? CheckpointCapture.rulePathsOf(paths, earlierRules) : earlierRules?.paths ?? null);
+        [...walk.rules.repositoryFolders, ...earlierRules?.repositoryFolders.filter(isCarried) ?? []], CheckpointCapture.rulePathsOf(paths, earlierRules));
       const emptyFolders = [...walk.emptyFolders.filter(t => scope.includes(t) && !replaced.includes(t) && !isInside(t)),
         ...earlier.flatMap(t => t.emptyFolders.filter(u => !scope.includes(u)))];
       const links = [...walk.links.filter(isInScope).filter(isOutside), ...earlier.flatMap(t => t.links.filter(isOutOfScope))];
@@ -288,9 +288,10 @@ export class CheckpointCapture {
   }
 
   // A whole capture with a live watch whose base is the index's checkpoint and the newest, taken in the same mode, walks only
-  // the paths the watch saw change and takes the rest from that base, as a compare does; null to walk the whole folder, as
-  // after a restore's recovery wrote a newer checkpoint, or when a folder that came or went changes the ignore files or
-  // repositories under those paths.
+  // the paths the watch saw change and those the base couldn't read or record, such as a large file not yet settled, as a
+  // walk of the whole folder would try them again, and takes the rest from that base, as a compare does; null to walk the
+  // whole folder, as after a restore's recovery wrote a newer checkpoint, or when a folder that came or went changes the
+  // ignore files or repositories under those paths.
   private async walkWatchedAsync(
     store: FolderStore, folder: string, mode: CaptureMode, index: FolderIndex, newest: NewestCheckpoint | null, watch: FolderWatch | null, signal: AbortSignal
   ): Promise<WatchedWalk | null> {
@@ -300,7 +301,7 @@ export class CheckpointCapture {
     const base = await this.loader.readRecordAsync(store, changes.checkpoint, signal);
     if (base?.checkpoint.mode !== mode)
       return null;
-    const paths = changes.paths;
+    const paths = [...new Set([...changes.paths, ...base.checkpoint.unreadPaths.map(t => t.path)])];
     const walk = await this.walker.walkAsync(folder, mode, signal, paths);
     if (Object.isNull(walk))
       return null;

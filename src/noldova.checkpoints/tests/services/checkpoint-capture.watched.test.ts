@@ -145,6 +145,22 @@ describe("CheckpointCapture with the folder's watch", { concurrency: true }, () 
     assert.equal(await watched.holdingsAsync(afterRecovery), await watched.holdingsAsync(walked));
   });
 
+  it("walks again a path the base couldn't read or record, so a large file not yet settled at the base is kept once it settles", async t => {
+    const watched = await WatchedCapture.startAsync(t);
+    const { harness } = watched;
+    await harness.writeAsync("a.txt", "alpha");
+    await harness.writeAsync("large.bin", Buffer.alloc(10 * 1024 * 1024 + 1));
+    const unsettled = await watched.captureAsync();
+    harness.clock.tick(Date.now() + 3_000 - harness.clock.now());
+    const settled = await watched.captureAsync();
+    const walked = await watched.walkAsync();
+
+    assert.deepEqual(watched.methods(), ["walk, 2", "watched walk, 1", "walk, 2"]);
+    assert.deepEqual((await harness.recordAsync(unsettled)).largeFiles.map(u => u.path), []);
+    assert.deepEqual((await harness.recordAsync(settled)).largeFiles.map(u => u.path), ["large.bin"]);
+    assert.equal(await watched.holdingsAsync(settled), await watched.holdingsAsync(walked));
+  });
+
   it("walks the whole folder before the watch names a base, with a base in another mode, after an ignore file changes, and once the watch may have missed a change", async t => {
     const watched = await WatchedCapture.startAsync(t);
     const { harness } = watched;
