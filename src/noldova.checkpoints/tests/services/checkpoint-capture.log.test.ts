@@ -17,9 +17,13 @@ import { RestoreRunner } from "../../src/services/restore-runner.ts";
 import { CheckpointsContext } from "../fixtures/checkpoints-context.fixture.ts";
 import { CheckpointsHarness } from "../fixtures/checkpoints-harness.fixture.ts";
 
+class CaptureLines {
+  public static of(harness: CheckpointsHarness): readonly string[] {
+    return CheckpointsContext.messagesOf(harness.context.log).filter(u => u.startsWith("Capture of"));
+  }
+}
+
 describe("CheckpointCapture's log", () => {
-  const captureLinesOf = (harness: CheckpointsHarness): readonly string[] =>
-    CheckpointsContext.messagesOf(harness.context.log).filter(u => u.startsWith("Capture of"));
 
   it("writes a line for each capture naming each phase and its time, and the paths it walked and the files it read, never a path", async t => {
     const harness = await CheckpointsHarness.startAsync(t);
@@ -36,10 +40,10 @@ describe("CheckpointCapture's log", () => {
     await harness.writeAsync("b.txt", "ccc");
     await harness.checkpointAsync("Second");
 
-    assert.deepEqual(captureLinesOf(harness), [
-      "Capture of the folder project-1: Captured; wait 0 ms, recovery 0 ms, open 0 ms, walk 5 ms, index read 0 ms, records 0 ms, read 0 ms, commit 0 ms, " +
+    assert.deepEqual(CaptureLines.of(harness), [
+      "Capture of the folder project-1: Captured; wait 0 ms, recovery 0 ms, open 0 ms, index read 0 ms, walk 5 ms, records 0 ms, read 0 ms, commit 0 ms, " +
         "index write 0 ms; paths walked 2, files read 2, bytes read 3.",
-      "Capture of the folder project-1: Captured; wait 0 ms, recovery 0 ms, open 0 ms, walk 5 ms, index read 0 ms, records 0 ms, read 0 ms, commit 0 ms, " +
+      "Capture of the folder project-1: Captured; wait 0 ms, recovery 0 ms, open 0 ms, index read 0 ms, walk 5 ms, records 0 ms, read 0 ms, commit 0 ms, " +
         "index write 0 ms; paths walked 2, files read 1, bytes read 3."
     ]);
   });
@@ -61,9 +65,9 @@ describe("CheckpointCapture's log", () => {
     await rm(harness.folder, { recursive: true });
     await harness.captureAsync(null);
 
-    assert.deepEqual(captureLinesOf(harness), [
-      "Capture of the folder project-1: failed; wait 0 ms, recovery 0 ms, open 0 ms.",
-      "Capture of the folder project-1: stopped; wait 0 ms, recovery 0 ms, open 0 ms.",
+    assert.deepEqual(CaptureLines.of(harness), [
+      "Capture of the folder project-1: failed; wait 0 ms, recovery 0 ms, open 0 ms, index read 0 ms.",
+      "Capture of the folder project-1: stopped; wait 0 ms, recovery 0 ms, open 0 ms, index read 0 ms.",
       "Capture of the folder project-1: FolderMissing; wait 0 ms, recovery 0 ms."
     ]);
   });
@@ -93,9 +97,9 @@ describe("CheckpointCapture's log", () => {
     });
     await assert.rejects(harness.captureAsync(null), /The journal broke\./);
 
-    assert.deepEqual(captureLinesOf(harness), [
+    assert.deepEqual(CaptureLines.of(harness), [
       "Capture of the folder project-1: stopped.",
-      "Capture of the folder project-1: Captured; wait 0 ms, recovery 0 ms, open 0 ms, walk 0 ms, index read 0 ms, records 0 ms, read 0 ms, commit 0 ms, " +
+      "Capture of the folder project-1: Captured; wait 0 ms, recovery 0 ms, open 0 ms, index read 0 ms, walk 0 ms, records 0 ms, read 0 ms, commit 0 ms, " +
         "index write 0 ms; paths walked 1, files read 1, bytes read 1.",
       "Capture of the folder project-1: failed; wait 0 ms."
     ]);
