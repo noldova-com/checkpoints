@@ -469,6 +469,7 @@ describe("CheckpointCapture", { concurrency: true }, () => {
     truncateSync(big, limit + 1);
     truncateSync(await harness.writeAsync("edge.bin", ""), limit);
     await harness.writeAsync("a.txt", "alpha");
+    harness.clock.tick(Date.now() + 3_000 - harness.clock.now());
 
     const checkpoint = await harness.checkpointAsync(null);
     const index = await harness.readStoreFileAsync("index");
@@ -488,6 +489,7 @@ describe("CheckpointCapture", { concurrency: true }, () => {
     const harness = await CheckpointsHarness.startAsync(t);
     const big = await harness.writeAsync("big.jsonl", "");
     truncateSync(big, 10 * 1024 * 1024 + 1);
+    harness.clock.tick(Date.now() + 3_000 - harness.clock.now());
     const first = await harness.checkpointAsync(null);
     await harness.writeAsync("a.txt", "alpha");
     const second = await harness.checkpointAsync(null);
@@ -508,6 +510,7 @@ describe("CheckpointCapture", { concurrency: true }, () => {
     const big = await harness.writeAsync("big.jsonl", "");
     truncateSync(big, 10 * 1024 * 1024 + 1);
     utimesSync(big, time, time);
+    harness.clock.tick(Date.now() + 3_000 - harness.clock.now());
     const checkpoint = await harness.checkpointAsync(null);
     const other = await harness.writeAsync("other.jsonl", "");
     truncateSync(other, 10 * 1024 * 1024 + 1);
@@ -521,9 +524,10 @@ describe("CheckpointCapture", { concurrency: true }, () => {
 
   it("keeps no size and times of a file too large to read changed in the two seconds before the capture's start, and compares it as unknown", async t => {
     const harness = await CheckpointsHarness.startAsync(t);
-    const near = new Date(harness.clock.now() - 1_000);
     const big = await harness.writeAsync("big.jsonl", "");
     truncateSync(big, 10 * 1024 * 1024 + 1);
+    harness.clock.tick(Date.now() + 3_000 - harness.clock.now());
+    const near = new Date(harness.clock.now() - 1_000);
     utimesSync(big, near, near);
     const checkpoint = await harness.checkpointAsync(null);
     const record = JsonFixture.parse((await harness.contentAsync(checkpoint, "checkpoint.json")).toString());
@@ -539,9 +543,11 @@ describe("CheckpointCapture", { concurrency: true }, () => {
     const big = await harness.writeAsync("big.jsonl", "");
     truncateSync(big, 10 * 1024 * 1024 + 1);
     await harness.checkpointAsync(null);
-    const asOf = new Date(Date.now() + 60_000);
+    const asOf = new Date(Date.now() - 60_000);
+    const changed = new Date(Date.now() - 30_000);
     truncateSync(big, 10 * 1024 * 1024 + 2);
-    utimesSync(big, asOf, asOf);
+    utimesSync(big, changed, changed);
+    harness.clock.tick(Date.now() + 3_000 - harness.clock.now());
 
     const result = await harness.captureAsync(null, asOf);
     assert.ok(!Object.isNull(result.checkpoint));
@@ -832,6 +838,7 @@ describe("CheckpointCapture", { concurrency: true }, () => {
     await harness.writeAsync("src/b.txt", "beta");
     await mkdir(path.join(harness.folder, "logs"));
     truncateSync(await harness.writeAsync("big.bin", ""), 10 * 1024 * 1024 + 1);
+    harness.clock.tick(Date.now() + 3_000 - harness.clock.now());
     const whole = await harness.checkpointAsync(null);
     await harness.writeAsync("src/b.txt", "beta 2");
 
