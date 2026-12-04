@@ -19,6 +19,7 @@ import { FolderRecord } from "../models/folder-record.ts";
 import type { FolderStore } from "../models/folder-store.ts";
 import { IgnoreRecord } from "../models/ignore-record.ts";
 import { IndexEntry } from "../models/index-entry.ts";
+import { LargeFile } from "../models/large-file.ts";
 import type { NewestCheckpoint } from "../models/newest-checkpoint.ts";
 import type { PathEntry } from "../models/path-entry.ts";
 import type { WalkResult } from "../models/walk-result.ts";
@@ -141,6 +142,7 @@ export class CheckpointCapture {
     const parent = CheckpointCapture.commitOf(newest);
     const base = newest?.isOf(index.checkpoint) === true ? index.entries : null;
     const cutoff = Object.isNull(asOf) ? null : BigInt(asOf.getTime()) * Resources.nanosecondsPerMillisecond - Resources.racyWindowNanoseconds;
+    const settledBefore = Object.isNull(cutoff) ? start - Resources.racyWindowNanoseconds : cutoff;
     const scope = new RestoreScope(paths);
     const isInScope = (entry: PathEntry): boolean => scope.includes(entry.path);
     const isOutOfScope = (entry: PathEntry): boolean => !scope.includes(entry.path);
@@ -164,6 +166,7 @@ export class CheckpointCapture {
     let files: readonly IndexEntry[] = kept;
     const earlierPaths: string[] = [];
     const unreadPaths: UnreadPath[] = [...walk.unreadPaths.filter(isInScope), ...earlier.flatMap(t => t.checkpoint.unreadPaths.filter(isOutOfScope))];
+    const largeFiles: LargeFile[] = earlier.flatMap(t => t.largeFiles.filter(isOutOfScope));
     const keepEarlier = (path: string): void => {
       const earlier = index.find(path);
       if (Object.isNull(earlier))
@@ -184,8 +187,12 @@ export class CheckpointCapture {
       for (const entry of entries) {
         signal.throwIfAborted();
         const known = index.findUnchanged(entry);
-        if (entry.isTooLarge)
+        if (entry.isTooLarge) {
           unreadPaths.push(new UnreadPath(entry.path, UnreadReason.TooLarge, null));
+          const large = LargeFile.of(entry);
+          if (large.isSettledBefore(settledBefore))
+            largeFiles.push(large);
+        }
         else if (!Object.isNull(known))
           kept.push(IndexEntry.of(entry, known.objectId));
         else if (CheckpointCapture.isAtOrAfter(entry, cutoff))
@@ -220,7 +227,7 @@ export class CheckpointCapture {
       const emptyFolders = [...walk.emptyFolders.filter(t => scope.includes(t) && !replaced.includes(t) && !isInside(t)),
         ...earlier.flatMap(t => t.emptyFolders.filter(u => !scope.includes(u)))];
       const links = [...walk.links.filter(isInScope).filter(isOutside), ...earlier.flatMap(t => t.links.filter(isOutOfScope))];
-      const record = new CheckpointRecord(taken, emptyFolders, links, ignoreRecord, earlierPaths, paths);
+      const record = new CheckpointRecord(taken, emptyFolders, links, ignoreRecord, earlierPaths, paths, largeFiles.filter(isOutside));
       await input.writeAsync(CheckpointCapture.formatCommit(taken, parent, files, carriedRules, base));
       for (const file of walk.rules?.files ?? [])
         await input.writeAsync(CheckpointCapture.formatInline(GitPath.ofRule(file.folderPath), file.content));
