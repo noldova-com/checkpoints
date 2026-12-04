@@ -6,6 +6,7 @@
  * LICENSE file in the root directory of this source tree.
  */
 
+import { readFileSync } from "node:fs";
 import type { Writable } from "node:stream";
 
 import "@noldova/context.core";
@@ -16,9 +17,12 @@ import { FakeRuntimePartContext, type FakeModuleLog } from "@noldova/desktop.run
 
 import { DesktopProcesses } from "./desktop-processes.fixture.ts";
 import type { ICleanups } from "./i-cleanups.fixture.ts";
+import { JsonFixture } from "./json.fixture.ts";
 import { StartedProcess } from "./started-process.fixture.ts";
 
 export class CheckpointsContext extends FakeRuntimePartContext {
+  private static readonly DEFAULTS: ReadonlyMap<string, boolean> = new Map(JsonFixture.objectsOf(JsonFixture.parse(
+    readFileSync(new URL("../../settings.json", import.meta.url), "utf8"))["settings"]).map(t => [JsonFixture.textOf(t["name"]), JsonFixture.booleanOf(t["default"])]));
   private readonly values: Map<string, JsonValue> = new Map([["checkpoints.followIgnoreFiles", false]]);
   private processes: Promise<DesktopProcesses> | undefined;
 
@@ -54,6 +58,10 @@ export class CheckpointsContext extends FakeRuntimePartContext {
 
   public static messagesOf(log: FakeModuleLog): readonly string[] {
     return log.callsOf("write").map(t => String(t[0]));
+  }
+
+  public forgetSetting(name: string): void {
+    this.values.delete(this.nameOf(name));
   }
 
   public get running(): readonly StartedProcess[] {
@@ -110,14 +118,15 @@ export class CheckpointsContext extends FakeRuntimePartContext {
   }
 
   private post(post: NotificationPost): NotificationHandle {
-    const remove = (): void => {
-      const index = this.notifications.findIndex(t => t.kind.text === post.kind.text && t.key === post.key);
-      if (index >= 0)
-        this.notifications.splice(index, 1);
-    };
-    remove();
+    this.removeNotification(post);
     this.notifications.push(post);
-    return new NotificationHandle(crypto.randomUUID(), () => false, remove);
+    return new NotificationHandle(crypto.randomUUID(), () => false, () => this.removeNotification(post));
+  }
+
+  private removeNotification(post: NotificationPost): void {
+    const index = this.notifications.findIndex(t => t.kind.text === post.kind.text && t.key === post.key);
+    if (index >= 0)
+      this.notifications.splice(index, 1);
   }
 
   private nameOf(name: string): string {
@@ -126,7 +135,7 @@ export class CheckpointsContext extends FakeRuntimePartContext {
   }
 
   private settingOf(name: string): JsonValue {
-    const value = this.values.get(name);
+    const value = this.values.get(name) ?? CheckpointsContext.DEFAULTS.get(name);
     if (Object.isUndefined(value))
       throw new Error(`The checkpoints module declares no setting ${name}.`);
     return value;

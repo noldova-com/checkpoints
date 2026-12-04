@@ -5,7 +5,7 @@
       "title": "Follow .gitignore files",
       "description": "Whether a checkpoint leaves out the files the folder's .gitignore files ignore. Each .git folder is always left out.",
       "type": { "kind": "Boolean" },
-      "default": false,
+      "default": true,
       "locality": "Shared",
       "scopes": [],
       "page": "Checkpoints",

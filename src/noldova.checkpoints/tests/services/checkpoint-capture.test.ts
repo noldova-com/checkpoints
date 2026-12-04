@@ -22,6 +22,24 @@ import { CheckpointsHarness } from "../fixtures/checkpoints-harness.fixture.ts";
 import { JsonFixture } from "../fixtures/json.fixture.ts";
 import { ServiceSeams } from "../fixtures/service-seams.fixture.ts";
 
+class NestedClonesFixture {
+  public static readonly partSize: number = 10 * 1024 * 1024;
+  public static readonly partCount: number = 103;
+
+  public static async writeAsync(harness: CheckpointsHarness): Promise<void> {
+    await harness.writeAsync("app/.git/HEAD", "ref: refs/heads/main\n");
+    await harness.writeAsync("app/.gitignore", "node_modules/\n_build/\n");
+    await harness.writeAsync("app/src/a.ts", "alpha");
+    await harness.writeAsync("app/_build/a.js", "built");
+    for (let count = 0; count < NestedClonesFixture.partCount; count++)
+      truncateSync(await harness.writeAsync(`app/node_modules/pkg/part-${String(count).padStart(3, "0")}.bin`, ""), NestedClonesFixture.partSize);
+    await harness.writeAsync("tool/.git/HEAD", "ref: refs/heads/main\n");
+    await harness.writeAsync("tool/.gitignore", "_build/\n");
+    await harness.writeAsync("tool/b.ts", "beta");
+    await harness.writeAsync("tool/_build/b.js", "built");
+  }
+}
+
 describe("CheckpointCapture", { concurrency: true }, () => {
   const watchContents = (harness: CheckpointsHarness, action: (count: number) => void): void => {
     let count = 0;
@@ -448,6 +466,33 @@ describe("CheckpointCapture", { concurrency: true }, () => {
     assert.deepEqual(JSON.parse((await harness.contentAsync(checkpoint, "checkpoint.json")).toString())["ignoreRules"], {
       ignoresCase: await CaseFixture.ignoresCaseAsync(), repositoryFolders: ["vendor/lib"], paths: null
     });
+  });
+
+  it("follows the ignore files by default, leaving out each nested clone's ignored build output and counting only the files it keeps toward the 1 GiB limit", async t => {
+    const harness = await CheckpointsHarness.startAsync(t);
+    harness.context.forgetSetting("checkpoints.followIgnoreFiles");
+    await NestedClonesFixture.writeAsync(harness);
+
+    const result = await harness.captureAsync(null);
+
+    assert.ok(!Object.isNull(result.checkpoint));
+    assert.deepEqual([result.outcome, result.checkpoint.mode, result.contentSize], [CaptureOutcome.Captured, CaptureMode.IgnoreFiles, null]);
+    assert.deepEqual([...(await harness.treeAsync(result.checkpoint)).keys()].sort(), [
+      "checkpoint.json", "files/app/.gitignore", "files/app/src/a.ts", "files/tool/.gitignore", "files/tool/b.ts", "rules/app/.gitignore", "rules/tool/.gitignore"
+    ]);
+  });
+
+  it("takes every file, ignored build output included, once the person turns following the ignore files off, and so refuses those clones as over 1 GiB", async t => {
+    const harness = await CheckpointsHarness.startAsync(t);
+    harness.context.forgetSetting("checkpoints.followIgnoreFiles");
+    harness.context.settings.write("checkpoints.followIgnoreFiles", false);
+    await NestedClonesFixture.writeAsync(harness);
+
+    const result = await harness.captureAsync(null);
+
+    assert.deepEqual([result.outcome, result.checkpoint, (result.contentSize ?? 0) > NestedClonesFixture.partCount * NestedClonesFixture.partSize],
+      [CaptureOutcome.TooLarge, null, true]);
+    assert.deepEqual(await harness.listAsync(), []);
   });
 
   it("keeps under rules/ a .gitignore that ignores itself, which files/ doesn't hold", async t => {
