@@ -151,6 +151,7 @@ export class CheckpointCapture {
     const parent = CheckpointCapture.commitOf(newest);
     const base = newest?.isOf(index.checkpoint) === true ? index.entries : null;
     const cutoff = Object.isNull(asOf) ? null : BigInt(asOf.getTime()) * Resources.nanosecondsPerMillisecond - Resources.racyWindowNanoseconds;
+    const settledBefore = Object.isNull(cutoff) ? start - Resources.racyWindowNanoseconds : cutoff;
     const scope = new RestoreScope(walkedPaths);
     const isInScope = (entry: PathEntry): boolean => scope.includes(entry.path);
     const isOutOfScope = (entry: PathEntry): boolean => !scope.includes(entry.path);
@@ -197,7 +198,9 @@ export class CheckpointCapture {
         const known = index.findUnchanged(entry);
         if (entry.isTooLarge) {
           unreadPaths.push(new UnreadPath(entry.path, UnreadReason.TooLarge, null));
-          largeFiles.push(LargeFile.of(entry));
+          const large = LargeFile.of(entry);
+          if (large.isSettledBefore(settledBefore))
+            largeFiles.push(large);
         }
         else if (!Object.isNull(known))
           kept.push(IndexEntry.of(entry, known.objectId));

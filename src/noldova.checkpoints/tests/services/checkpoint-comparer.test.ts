@@ -378,6 +378,7 @@ describe("CheckpointComparer with the folder's watch", { concurrency: true }, ()
     await harness.writeAsync("sub/c.txt", "gamma");
     await harness.writeAsync("large.bin", Buffer.alloc(10 * 1024 * 1024 + 1));
     await mkdir(path.join(harness.folder, "kept-empty"));
+    harness.clock.tick(Date.now() + 3_000 - harness.clock.now());
     const first = await watched.captureAsync();
     await harness.writeAsync("a.txt", "alpha 2");
     await harness.writeAsync("x.txt", "new since the first");

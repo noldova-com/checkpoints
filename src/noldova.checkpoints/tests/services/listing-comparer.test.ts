@@ -73,24 +73,27 @@ describe("ListingComparer", { concurrency: true }, () => {
     ]);
   });
 
-  it("takes a file too large to read on both sides, with the same size and modification time, as unchanged, and any other such file as unknown", () => {
+  it("takes a file too large to read on both sides, with the same size, times and file id, as unchanged, and any other such file as unknown", () => {
     const tooLarge = (path: string): UnreadPath => new UnreadPath(path, UnreadReason.TooLarge, null);
-    const paths = ["same.jsonl", "grown.jsonl", "touched.jsonl", "unkept.jsonl", "shrunk.jsonl", "locked.jsonl"];
+    const paths = ["same.jsonl", "grown.jsonl", "touched.jsonl", "replaced.jsonl", "unkept.jsonl", "shrunk.jsonl", "locked.jsonl"];
     const before = largeOf(paths.map(tooLarge),
-      ["same.jsonl", "grown.jsonl", "touched.jsonl", "locked.jsonl"].map(t => new LargeFile(t, 20, 5n)));
+      ["same.jsonl", "grown.jsonl", "touched.jsonl", "replaced.jsonl", "locked.jsonl"].map(t => new LargeFile(t, 20, 5n, 7n, "1:2")));
     const after = new SideListing(new Map([["shrunk.jsonl", file("1")]]), [], [...paths.filter(t => t !== "shrunk.jsonl" && t !== "locked.jsonl").map(tooLarge),
       new UnreadPath("locked.jsonl", UnreadReason.Denied, null)], null, [],
-      [new LargeFile("same.jsonl", 20, 5n), new LargeFile("grown.jsonl", 21, 5n), new LargeFile("touched.jsonl", 20, 6n), new LargeFile("unkept.jsonl", 20, 5n),
-        new LargeFile("locked.jsonl", 20, 5n)]);
+      [new LargeFile("same.jsonl", 20, 5n, 7n, "1:2"), new LargeFile("grown.jsonl", 21, 5n, 7n, "1:2"), new LargeFile("touched.jsonl", 20, 5n, 9n, "1:2"),
+        new LargeFile("replaced.jsonl", 20, 5n, 9n, "1:3"), new LargeFile("unkept.jsonl", 20, 5n, 7n, "1:2"),
+        new LargeFile("locked.jsonl", 20, 5n, 7n, "1:2")]);
 
     assert.deepEqual(ListingComparer.compare(before, after).map(t => [t.path, t.status, t.unreadReason]), [
       ["grown.jsonl", ChangeStatus.Unknown, UnreadReason.TooLarge],
       ["locked.jsonl", ChangeStatus.Unknown, UnreadReason.Denied],
+      ["replaced.jsonl", ChangeStatus.Unknown, UnreadReason.TooLarge],
       ["shrunk.jsonl", ChangeStatus.Unknown, UnreadReason.TooLarge],
       ["touched.jsonl", ChangeStatus.Unknown, UnreadReason.TooLarge],
       ["unkept.jsonl", ChangeStatus.Unknown, UnreadReason.TooLarge]
     ]);
-    assert.deepEqual(ListingComparer.compare(after, before).map(t => t.path), ["grown.jsonl", "locked.jsonl", "shrunk.jsonl", "touched.jsonl", "unkept.jsonl"]);
+    assert.deepEqual(ListingComparer.compare(after, before).map(t => t.path),
+      ["grown.jsonl", "locked.jsonl", "replaced.jsonl", "shrunk.jsonl", "touched.jsonl", "unkept.jsonl"]);
   });
 
   it("leaves out on both sides a path either side's rules ignore, itself or a folder above it", () => {

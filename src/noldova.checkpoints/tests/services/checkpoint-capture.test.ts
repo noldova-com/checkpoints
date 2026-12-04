@@ -22,6 +22,24 @@ import { CheckpointsHarness } from "../fixtures/checkpoints-harness.fixture.ts";
 import { JsonFixture } from "../fixtures/json.fixture.ts";
 import { ServiceSeams } from "../fixtures/service-seams.fixture.ts";
 
+class NestedClonesFixture {
+  public static readonly partSize: number = 10 * 1024 * 1024;
+  public static readonly partCount: number = 103;
+
+  public static async writeAsync(harness: CheckpointsHarness): Promise<void> {
+    await harness.writeAsync("app/.git/HEAD", "ref: refs/heads/main\n");
+    await harness.writeAsync("app/.gitignore", "node_modules/\n_build/\n");
+    await harness.writeAsync("app/src/a.ts", "alpha");
+    await harness.writeAsync("app/_build/a.js", "built");
+    for (let count = 0; count < NestedClonesFixture.partCount; count++)
+      truncateSync(await harness.writeAsync(`app/node_modules/pkg/part-${String(count).padStart(3, "0")}.bin`, ""), NestedClonesFixture.partSize);
+    await harness.writeAsync("tool/.git/HEAD", "ref: refs/heads/main\n");
+    await harness.writeAsync("tool/.gitignore", "_build/\n");
+    await harness.writeAsync("tool/b.ts", "beta");
+    await harness.writeAsync("tool/_build/b.js", "built");
+  }
+}
+
 describe("CheckpointCapture", { concurrency: true }, () => {
   const watchContents = (harness: CheckpointsHarness, action: (count: number) => void): void => {
     let count = 0;
@@ -63,7 +81,7 @@ describe("CheckpointCapture", { concurrency: true }, () => {
     assert.equal((await harness.contentAsync(checkpoint, "files/.git~")).toString(), "kept");
     assert.equal(tree.get("files/a.txt")?.mode, "100644");
     assert.deepEqual(JSON.parse((await harness.contentAsync(checkpoint, "checkpoint.json")).toString()), {
-      formatVersion: 6, checkpoint: checkpoint.toJson(), emptyFolders: ["logs"], links: [], ignoreRules: null, earlierPaths: [], paths: null, largeFiles: []
+      formatVersion: 5, checkpoint: checkpoint.toJson(), emptyFolders: ["logs"], links: [], ignoreRules: null, earlierPaths: [], paths: null
     });
     assert.equal(checkpoint.label, "Turn 3");
     assert.equal(checkpoint.mode, CaptureMode.EveryFile);
@@ -450,6 +468,33 @@ describe("CheckpointCapture", { concurrency: true }, () => {
     });
   });
 
+  it("follows the ignore files by default, leaving out each nested clone's ignored build output and counting only the files it keeps toward the 1 GiB limit", async t => {
+    const harness = await CheckpointsHarness.startAsync(t);
+    harness.context.forgetSetting("checkpoints.followIgnoreFiles");
+    await NestedClonesFixture.writeAsync(harness);
+
+    const result = await harness.captureAsync(null);
+
+    assert.ok(!Object.isNull(result.checkpoint));
+    assert.deepEqual([result.outcome, result.checkpoint.mode, result.contentSize], [CaptureOutcome.Captured, CaptureMode.IgnoreFiles, null]);
+    assert.deepEqual([...(await harness.treeAsync(result.checkpoint)).keys()].sort(), [
+      "checkpoint.json", "files/app/.gitignore", "files/app/src/a.ts", "files/tool/.gitignore", "files/tool/b.ts", "rules/app/.gitignore", "rules/tool/.gitignore"
+    ]);
+  });
+
+  it("takes every file, ignored build output included, once the person turns following the ignore files off, and so refuses those clones as over 1 GiB", async t => {
+    const harness = await CheckpointsHarness.startAsync(t);
+    harness.context.forgetSetting("checkpoints.followIgnoreFiles");
+    harness.context.settings.write("checkpoints.followIgnoreFiles", false);
+    await NestedClonesFixture.writeAsync(harness);
+
+    const result = await harness.captureAsync(null);
+
+    assert.deepEqual([result.outcome, result.checkpoint, (result.contentSize ?? 0) > NestedClonesFixture.partCount * NestedClonesFixture.partSize],
+      [CaptureOutcome.TooLarge, null, true]);
+    assert.deepEqual(await harness.listAsync(), []);
+  });
+
   it("keeps under rules/ a .gitignore that ignores itself, which files/ doesn't hold", async t => {
     const harness = await CheckpointsHarness.startAsync(t);
     harness.context.settings.write("checkpoints.followIgnoreFiles", true);
@@ -469,6 +514,7 @@ describe("CheckpointCapture", { concurrency: true }, () => {
     truncateSync(big, limit + 1);
     truncateSync(await harness.writeAsync("edge.bin", ""), limit);
     await harness.writeAsync("a.txt", "alpha");
+    harness.clock.tick(Date.now() + 3_000 - harness.clock.now());
 
     const checkpoint = await harness.checkpointAsync(null);
     const index = await harness.readStoreFileAsync("index");
@@ -488,6 +534,7 @@ describe("CheckpointCapture", { concurrency: true }, () => {
     const harness = await CheckpointsHarness.startAsync(t);
     const big = await harness.writeAsync("big.jsonl", "");
     truncateSync(big, 10 * 1024 * 1024 + 1);
+    harness.clock.tick(Date.now() + 3_000 - harness.clock.now());
     const first = await harness.checkpointAsync(null);
     await harness.writeAsync("a.txt", "alpha");
     const second = await harness.checkpointAsync(null);
@@ -499,6 +546,62 @@ describe("CheckpointCapture", { concurrency: true }, () => {
     assert.deepEqual(between.changes.map(u => `${u.path}|${u.status.value}`), [`a.txt|${ChangeStatus.Added.value}`]);
     assert.deepEqual(untilNow.changes, []);
     assert.deepEqual(touched.changes.map(u => `${u.path}|${u.status.value}|${u.unreadReason?.value}`),
+      [`big.jsonl|${ChangeStatus.Unknown.value}|${UnreadReason.TooLarge.value}`]);
+  });
+
+  it("compares a file too large to read as unknown once another file of the same size and modification time replaced it", async t => {
+    const harness = await CheckpointsHarness.startAsync(t);
+    const time = new Date("2026-01-02T00:00:00Z");
+    const big = await harness.writeAsync("big.jsonl", "");
+    truncateSync(big, 10 * 1024 * 1024 + 1);
+    utimesSync(big, time, time);
+    harness.clock.tick(Date.now() + 3_000 - harness.clock.now());
+    const checkpoint = await harness.checkpointAsync(null);
+    const other = await harness.writeAsync("other.jsonl", "");
+    truncateSync(other, 10 * 1024 * 1024 + 1);
+    utimesSync(other, time, time);
+    renameSync(other, big);
+    const replaced = await harness.compareAsync(checkpoint, null);
+
+    assert.deepEqual(replaced.changes.map(u => `${u.path}|${u.status.value}|${u.unreadReason?.value}`),
+      [`big.jsonl|${ChangeStatus.Unknown.value}|${UnreadReason.TooLarge.value}`]);
+  });
+
+  it("keeps no size and times of a file too large to read changed in the two seconds before the capture's start, and compares it as unknown", async t => {
+    const harness = await CheckpointsHarness.startAsync(t);
+    const big = await harness.writeAsync("big.jsonl", "");
+    truncateSync(big, 10 * 1024 * 1024 + 1);
+    harness.clock.tick(Date.now() + 3_000 - harness.clock.now());
+    const near = new Date(harness.clock.now() - 1_000);
+    utimesSync(big, near, near);
+    const checkpoint = await harness.checkpointAsync(null);
+    const record = JsonFixture.parse((await harness.contentAsync(checkpoint, "checkpoint.json")).toString());
+    const compared = await harness.compareAsync(checkpoint, null);
+
+    assert.deepEqual([record["formatVersion"], record["largeFiles"]], [5, undefined]);
+    assert.deepEqual(compared.changes.map(u => `${u.path}|${u.status.value}|${u.unreadReason?.value}`),
+      [`big.jsonl|${ChangeStatus.Unknown.value}|${UnreadReason.TooLarge.value}`]);
+  });
+
+  it("keeps no size and times of a file too large to read that the turn changed, so the turn's checkpoint and the next compare it as unknown", async t => {
+    const harness = await CheckpointsHarness.startAsync(t);
+    const big = await harness.writeAsync("big.jsonl", "");
+    truncateSync(big, 10 * 1024 * 1024 + 1);
+    await harness.checkpointAsync(null);
+    const asOf = new Date(Date.now() - 60_000);
+    const changed = new Date(Date.now() - 30_000);
+    truncateSync(big, 10 * 1024 * 1024 + 2);
+    utimesSync(big, changed, changed);
+    harness.clock.tick(Date.now() + 3_000 - harness.clock.now());
+
+    const result = await harness.captureAsync(null, asOf);
+    assert.ok(!Object.isNull(result.checkpoint));
+    const record = JsonFixture.parse((await harness.contentAsync(result.checkpoint, "checkpoint.json")).toString());
+    const next = await harness.checkpointAsync(null);
+    const compared = await harness.compareAsync(result.checkpoint, next);
+
+    assert.deepEqual([record["formatVersion"], record["largeFiles"]], [5, undefined]);
+    assert.deepEqual(compared.changes.map(u => `${u.path}|${u.status.value}|${u.unreadReason?.value}`),
       [`big.jsonl|${ChangeStatus.Unknown.value}|${UnreadReason.TooLarge.value}`]);
   });
 
@@ -780,6 +883,7 @@ describe("CheckpointCapture", { concurrency: true }, () => {
     await harness.writeAsync("src/b.txt", "beta");
     await mkdir(path.join(harness.folder, "logs"));
     truncateSync(await harness.writeAsync("big.bin", ""), 10 * 1024 * 1024 + 1);
+    harness.clock.tick(Date.now() + 3_000 - harness.clock.now());
     const whole = await harness.checkpointAsync(null);
     await harness.writeAsync("src/b.txt", "beta 2");
 
