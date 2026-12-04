@@ -68,7 +68,7 @@ export class Resources {
   public static readonly changingCodes: readonly string[] = ["ELOOP"];
   public static readonly checkpointField: string = "checkpoint";
   public static readonly checkpointFile: string = "checkpoint.json";
-  public static readonly checkpointFormatVersion: number = 5;
+  public static readonly checkpointFormatVersion: number = 6;
   public static readonly checkpointIdCounterBits: bigint = 12n;
   public static readonly checkpointIdCounterMask: bigint = 0xfffn;
   public static readonly checkpointIdRandomBytes: number = 8;
@@ -215,6 +215,8 @@ export class Resources {
   public static readonly keepSuffix: string = ".keep";
   public static readonly kindField: string = "kind";
   public static readonly labelField: string = "label";
+  public static readonly largeFileModel: string = "LargeFile";
+  public static readonly largeFilesField: string = "largeFiles";
   public static readonly latestCheckpointArguments:readonly string[] = ["--sort=-refname", "--format=%(refname) %(objectname)", "--count=1"];
   public static readonly latin1Encoding: BufferEncoding = "latin1";
   public static readonly lineFeed: string = "\n";
@@ -389,6 +391,7 @@ export class Resources {
   public static readonly version2CheckpointFormat: number = 2;
   public static readonly version3CheckpointFormat: number = 3;
   public static readonly version4CheckpointFormat: number = 4;
+  public static readonly version5CheckpointFormat: number = 5;
   public static readonly waitPhase: string = "wait";
   public static readonly walkPhase: string = "walk";
   public static readonly wildcardBackslash: number = 0x5c;

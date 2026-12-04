@@ -25,7 +25,7 @@ export class IgnoreRecord {
   }
 
   public static fromJson(value: unknown, version: number): IgnoreRecord {
-    const hasPaths = version === Resources.checkpointFormatVersion;
+    const hasPaths = version >= Resources.version5CheckpointFormat;
     const reader = StoreFormat.read(value, Resources.ignoreRecordModel, hasPaths ? IgnoreRecord.FIELDS : IgnoreRecord.VERSION_4_FIELDS);
     const paths = hasPaths && !Object.isNull(reader.readValue(Resources.pathsField)) ? reader.readStringArray(Resources.pathsField) : null;
     return new IgnoreRecord(reader.readBoolean(Resources.ignoresCaseField), reader.readStringArray(Resources.repositoryFoldersField), paths);

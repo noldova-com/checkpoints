@@ -462,22 +462,44 @@ describe("CheckpointCapture", { concurrency: true }, () => {
     assert.equal((await harness.contentAsync(checkpoint, "rules/.gitignore")).toString(), ".gitignore\n");
   });
 
-  it("leaves out a file over 10 MiB as too large, keeps one of exactly 10 MiB, and its restore preview keeps the one left out", async t => {
+  it("leaves out a file over 10 MiB as too large, keeps one of exactly 10 MiB, and its restore preview keeps the one left out once its size changed", async t => {
     const harness = await CheckpointsHarness.startAsync(t);
     const limit = 10 * 1024 * 1024;
-    truncateSync(await harness.writeAsync("big.bin", ""), limit + 1);
+    const big = await harness.writeAsync("big.bin", "");
+    truncateSync(big, limit + 1);
     truncateSync(await harness.writeAsync("edge.bin", ""), limit);
     await harness.writeAsync("a.txt", "alpha");
 
     const checkpoint = await harness.checkpointAsync(null);
     const index = await harness.readStoreFileAsync("index");
+    const unchanged = await harness.planAsync(checkpoint);
+    truncateSync(big, limit + 2);
     const plan = await harness.planAsync(checkpoint);
 
     assert.deepEqual(checkpoint.unreadPaths, [new UnreadPath("big.bin", UnreadReason.TooLarge, null)]);
     assert.deepEqual([...(await harness.treeAsync(checkpoint)).keys()].sort(), ["checkpoint.json", "files/a.txt", "files/edge.bin"]);
     assert.deepEqual(JsonFixture.objectsOf(index["entries"]).map(u => u["path"]), ["a.txt", "edge.bin"]);
+    assert.deepEqual([unchanged.stays, unchanged.steps], [[], []]);
     assert.deepEqual(plan.stays, [new KeptPath("big.bin", KeepReason.TooLarge)]);
     assert.deepEqual(plan.steps, []);
+  });
+
+  it("compares a file too large to read as unchanged while its size and modification time stay, and as unknown once its time moves", async t => {
+    const harness = await CheckpointsHarness.startAsync(t);
+    const big = await harness.writeAsync("big.jsonl", "");
+    truncateSync(big, 10 * 1024 * 1024 + 1);
+    const first = await harness.checkpointAsync(null);
+    await harness.writeAsync("a.txt", "alpha");
+    const second = await harness.checkpointAsync(null);
+    const between = await harness.compareAsync(first, second);
+    const untilNow = await harness.compareAsync(second, null);
+    utimesSync(big, new Date("2026-01-02T00:00:00Z"), new Date("2026-01-02T00:00:00Z"));
+    const touched = await harness.compareAsync(second, null);
+
+    assert.deepEqual(between.changes.map(u => `${u.path}|${u.status.value}`), [`a.txt|${ChangeStatus.Added.value}`]);
+    assert.deepEqual(untilNow.changes, []);
+    assert.deepEqual(touched.changes.map(u => `${u.path}|${u.status.value}|${u.unreadReason?.value}`),
+      [`big.jsonl|${ChangeStatus.Unknown.value}|${UnreadReason.TooLarge.value}`]);
   });
 
   it("lists a file that grows past 10 MiB once the walk has seen it as too large, without reading it again", async t => {
@@ -753,7 +775,7 @@ describe("CheckpointCapture", { concurrency: true }, () => {
     assert.deepEqual(JSON.parse((await harness.contentAsync(checkpoint, "checkpoint.json")).toString())["paths"], ["src", "d.txt", "f.txt"]);
   });
 
-  it("keeps the empty folders and the files left out as too large outside the paths as the last checkpoint had them, so a compare shows only the paths changing besides what neither side read", async t => {
+  it("keeps the empty folders and the files left out as too large outside the paths as the last checkpoint had them, so a compare shows only the paths changing", async t => {
     const harness = await CheckpointsHarness.startAsync(t);
     await harness.writeAsync("src/b.txt", "beta");
     await mkdir(path.join(harness.folder, "logs"));
@@ -766,7 +788,7 @@ describe("CheckpointCapture", { concurrency: true }, () => {
     const untilNow = await harness.compareAsync(checkpoint, null);
 
     assert.deepEqual(checkpoint.unreadPaths, [new UnreadPath("big.bin", UnreadReason.TooLarge, null)]);
-    assert.deepEqual(sinceWhole.changes.map(u => `${u.path}|${u.status.value}`), [`big.bin|${ChangeStatus.Unknown.value}`, `src/b.txt|${ChangeStatus.Modified.value}`]);
+    assert.deepEqual(sinceWhole.changes.map(u => `${u.path}|${u.status.value}`), [`src/b.txt|${ChangeStatus.Modified.value}`]);
     assert.deepEqual(untilNow.changes.map(u => `${u.path}|${u.status.value}`), []);
   });
 
