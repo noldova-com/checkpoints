@@ -19,6 +19,7 @@ import { FolderRecord } from "../models/folder-record.ts";
 import type { FolderStore } from "../models/folder-store.ts";
 import { IgnoreRecord } from "../models/ignore-record.ts";
 import { IndexEntry } from "../models/index-entry.ts";
+import { LargeFile } from "../models/large-file.ts";
 import type { NewestCheckpoint } from "../models/newest-checkpoint.ts";
 import type { PathEntry } from "../models/path-entry.ts";
 import type { WalkResult } from "../models/walk-result.ts";

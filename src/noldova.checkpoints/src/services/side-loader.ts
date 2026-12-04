@@ -18,6 +18,7 @@ import type { FolderStore } from "../models/folder-store.ts";
 import { IgnoreFile } from "../models/ignore-file.ts";
 import { IgnoreRules } from "../models/ignore-rules.ts";
 import { IndexEntry } from "../models/index-entry.ts";
+import { LargeFile } from "../models/large-file.ts";
 import { LoadedCheckpoint } from "../models/loaded-checkpoint.ts";
 import { SideListing } from "../models/side-listing.ts";
 import type { StoredObject } from "../models/stored-object.ts";
