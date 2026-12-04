@@ -78,16 +78,17 @@ export class CheckpointRecord {
   }
 
   public toJson(): JsonObject {
-    return {
-      [Resources.formatVersionField]: Resources.checkpointFormatVersion,
+    const hasLargeFiles = this.largeFiles.length > 0;
+    const record = {
+      [Resources.formatVersionField]: hasLargeFiles ? Resources.checkpointFormatVersion : Resources.version5CheckpointFormat,
       [Resources.checkpointField]: this.checkpoint.toJson(),
       [Resources.emptyFoldersField]: [...this.emptyFolders],
       [Resources.linksField]: this.links.map(t => t.toJson()),
       [Resources.ignoreRulesField]: Object.isNull(this.ignoreRules) ? null : this.ignoreRules.toJson(),
       [Resources.earlierPathsField]: [...this.earlierPaths],
-      [Resources.pathsField]: Object.isNull(this.paths) ? null : [...this.paths],
-      [Resources.largeFilesField]: this.largeFiles.map(t => t.toJson())
+      [Resources.pathsField]: Object.isNull(this.paths) ? null : [...this.paths]
     };
+    return hasLargeFiles ? { ...record, [Resources.largeFilesField]: this.largeFiles.map(t => t.toJson()) } : record;
   }
 
   private static fieldsOf(version: number): readonly string[] {

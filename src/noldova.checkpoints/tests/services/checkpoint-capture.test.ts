@@ -63,7 +63,7 @@ describe("CheckpointCapture", { concurrency: true }, () => {
     assert.equal((await harness.contentAsync(checkpoint, "files/.git~")).toString(), "kept");
     assert.equal(tree.get("files/a.txt")?.mode, "100644");
     assert.deepEqual(JSON.parse((await harness.contentAsync(checkpoint, "checkpoint.json")).toString()), {
-      formatVersion: 6, checkpoint: checkpoint.toJson(), emptyFolders: ["logs"], links: [], ignoreRules: null, earlierPaths: [], paths: null, largeFiles: []
+      formatVersion: 5, checkpoint: checkpoint.toJson(), emptyFolders: ["logs"], links: [], ignoreRules: null, earlierPaths: [], paths: null
     });
     assert.equal(checkpoint.label, "Turn 3");
     assert.equal(checkpoint.mode, CaptureMode.EveryFile);
@@ -499,6 +499,58 @@ describe("CheckpointCapture", { concurrency: true }, () => {
     assert.deepEqual(between.changes.map(u => `${u.path}|${u.status.value}`), [`a.txt|${ChangeStatus.Added.value}`]);
     assert.deepEqual(untilNow.changes, []);
     assert.deepEqual(touched.changes.map(u => `${u.path}|${u.status.value}|${u.unreadReason?.value}`),
+      [`big.jsonl|${ChangeStatus.Unknown.value}|${UnreadReason.TooLarge.value}`]);
+  });
+
+  it("compares a file too large to read as unknown once another file of the same size and modification time replaced it", async t => {
+    const harness = await CheckpointsHarness.startAsync(t);
+    const time = new Date("2026-01-02T00:00:00Z");
+    const big = await harness.writeAsync("big.jsonl", "");
+    truncateSync(big, 10 * 1024 * 1024 + 1);
+    utimesSync(big, time, time);
+    const checkpoint = await harness.checkpointAsync(null);
+    const other = await harness.writeAsync("other.jsonl", "");
+    truncateSync(other, 10 * 1024 * 1024 + 1);
+    utimesSync(other, time, time);
+    renameSync(other, big);
+    const replaced = await harness.compareAsync(checkpoint, null);
+
+    assert.deepEqual(replaced.changes.map(u => `${u.path}|${u.status.value}|${u.unreadReason?.value}`),
+      [`big.jsonl|${ChangeStatus.Unknown.value}|${UnreadReason.TooLarge.value}`]);
+  });
+
+  it("keeps no size and times of a file too large to read changed in the two seconds before the capture's start, and compares it as unknown", async t => {
+    const harness = await CheckpointsHarness.startAsync(t);
+    const near = new Date(harness.clock.now() - 1_000);
+    const big = await harness.writeAsync("big.jsonl", "");
+    truncateSync(big, 10 * 1024 * 1024 + 1);
+    utimesSync(big, near, near);
+    const checkpoint = await harness.checkpointAsync(null);
+    const record = JsonFixture.parse((await harness.contentAsync(checkpoint, "checkpoint.json")).toString());
+    const compared = await harness.compareAsync(checkpoint, null);
+
+    assert.deepEqual([record["formatVersion"], record["largeFiles"]], [5, undefined]);
+    assert.deepEqual(compared.changes.map(u => `${u.path}|${u.status.value}|${u.unreadReason?.value}`),
+      [`big.jsonl|${ChangeStatus.Unknown.value}|${UnreadReason.TooLarge.value}`]);
+  });
+
+  it("keeps no size and times of a file too large to read that the turn changed, so the turn's checkpoint and the next compare it as unknown", async t => {
+    const harness = await CheckpointsHarness.startAsync(t);
+    const big = await harness.writeAsync("big.jsonl", "");
+    truncateSync(big, 10 * 1024 * 1024 + 1);
+    await harness.checkpointAsync(null);
+    const asOf = new Date(Date.now() + 60_000);
+    truncateSync(big, 10 * 1024 * 1024 + 2);
+    utimesSync(big, asOf, asOf);
+
+    const result = await harness.captureAsync(null, asOf);
+    assert.ok(!Object.isNull(result.checkpoint));
+    const record = JsonFixture.parse((await harness.contentAsync(result.checkpoint, "checkpoint.json")).toString());
+    const next = await harness.checkpointAsync(null);
+    const compared = await harness.compareAsync(result.checkpoint, next);
+
+    assert.deepEqual([record["formatVersion"], record["largeFiles"]], [5, undefined]);
+    assert.deepEqual(compared.changes.map(u => `${u.path}|${u.status.value}|${u.unreadReason?.value}`),
       [`big.jsonl|${ChangeStatus.Unknown.value}|${UnreadReason.TooLarge.value}`]);
   });
 
