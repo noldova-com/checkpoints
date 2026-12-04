@@ -21,8 +21,8 @@
     "@noldova/context.exceptions": "0.0.19",
     "@noldova/context.json": "0.0.19",
     "@noldova/context.text": "0.0.19",
-    "@noldova/desktop.protocol": "0.0.32",
-    "@noldova/desktop.runtime": "0.0.32",
+    "@noldova/desktop.protocol": "0.0.35",
+    "@noldova/desktop.runtime": "0.0.35",
     "@types/node": "26.6.6",
     "typescript": "7.0.2"
   }
