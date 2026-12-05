@@ -51,4 +51,19 @@ describe("CheckpointsHost's cancelled capture", () => {
     const next = await harness.checkpointAsync(null);
     assert.equal((await harness.contentAsync(next, "files/d.txt")).toString(), "d.txt 2");
   });
+
+  it("stops a capture whose reported work the person stops while its content streams, ending the report and leaving no checkpoint", async t => {
+    const harness = await CheckpointsHarness.startAsync(t);
+    const first = await changedAsync(harness);
+    let writes = 0;
+    harness.context.watchInput = command => {
+      if (command === "fast-import" && ++writes === 2)
+        harness.context.work.cancelAll();
+    };
+
+    await assert.rejects(harness.service.captureAsync(new CaptureRequest(harness.reference, null)), { name: "AbortError" });
+
+    assert.deepEqual([harness.context.work.descriptions, harness.context.running], [[], []]);
+    assert.deepEqual((await harness.listAsync()).map(u => u.id), [first.id]);
+  });
 });

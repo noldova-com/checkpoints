@@ -12,7 +12,7 @@ import type { Writable } from "node:stream";
 import "@noldova/context.core";
 import type { JsonValue } from "@noldova/context.json";
 import type { NotificationPost, UpdateProcess } from "@noldova/desktop.protocol";
-import { EventChannel, NotificationHandle, type OwnedProcess, RequestContext, type IMethodHandler, type ProcessRequest } from "@noldova/desktop.runtime";
+import { EventChannel, NotificationHandle, type OwnedProcess, RequestContext, WorkTracker, type IMethodHandler, type ProcessRequest } from "@noldova/desktop.runtime";
 import { FakeRuntimePartContext, type FakeModuleLog } from "@noldova/desktop.runtime/testing";
 
 import { DesktopProcesses } from "./desktop-processes.fixture.ts";
@@ -34,6 +34,8 @@ export class CheckpointsContext extends FakeRuntimePartContext {
   public readonly started: StartedProcess[] = [];
   public watchInput: (command: string, chunk: string) => void = () => undefined;
   public watchStart: (command: string, recorded: readonly UpdateProcess[]) => void = () => undefined;
+  public readonly workReports: (readonly string[])[] = [];
+  public readonly work: WorkTracker = new WorkTracker(() => this.workReports.push(this.work.descriptions));
 
   public constructor(t: ICleanups | null, moduleFolder: string) {
     super();
@@ -50,6 +52,7 @@ export class CheckpointsContext extends FakeRuntimePartContext {
       this.services.set(name, service);
     });
     this.answer("startProcessAsync", async request => await this.startAsync(request));
+    this.answer("beginWork", description => this.work.begin(description));
     this.settings.answer("read", name => this.settingOf(name));
     this.settings.answer("write", (name, value) => {
       this.values.set(this.nameOf(name), value);

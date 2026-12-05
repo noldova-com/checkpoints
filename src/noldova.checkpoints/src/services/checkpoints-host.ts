@@ -91,6 +91,7 @@ export class CheckpointsHost extends CheckpointsService {
   private readonly stopping: AbortController = new AbortController();
   private readonly watches: FolderWatches;
   private readonly storage: StorageReader;
+  private readonly work: Pick<IRuntimePartContext, "beginWork">;
   private starting: Promise<void> = Promise.resolve();
   private sweeping: Promise<void> = Promise.resolve();
 
@@ -113,6 +114,7 @@ export class CheckpointsHost extends CheckpointsService {
     clock: Clock) {
     super();
     this.clock = clock;
+    this.work = context;
     const git = new GitRunner(context, build,
       new GitLimits(Resources.methodTimeoutMilliseconds, Resources.batchIdleMilliseconds, Resources.processIdleDelay, Resources.processStopMilliseconds), clock);
     this.git = git;
@@ -136,13 +138,13 @@ export class CheckpointsHost extends CheckpointsService {
     this.storage = new StorageReader(t => readdir(t, { withFileTypes: true }), statFileAsync, reads);
     this.fileReader = new CheckpointFileReader(git, loader, objects, platform);
     this.moduleFolder = context.moduleFolder;
-    this.schedule = new HousekeepingSchedule(this.queue, new StoreHousekeeping(git, readFreeAsync, context.log, clock), context.log, clock);
+    this.schedule = new HousekeepingSchedule(this.queue, new StoreHousekeeping(git, readFreeAsync, context.log, clock), context.log, context, clock);
     this.settings = context.settings;
   }
 
   public override async captureAsync(request: CaptureRequest, signal: AbortSignal = Resources.neverCancelled): Promise<CaptureResult> {
     const store = new FolderStore(this.moduleFolder, request.folder.identity);
-    return await this.capture.logTimesAsync(store, new PhaseTimes(this.clock), this.stoppedSignalOf(signal), times => this.runAsync(store, request.folder.identity, true, async stopped => {
+    return await this.capture.logTimesAsync(store, new PhaseTimes(this.clock), this.stoppedSignalOf(signal), times => this.runAsync(store, request.folder.identity, true, Resources.formatCaptureWork(request.folder.path), async stopped => {
       times.end(Resources.waitPhase);
       const recovered = await this.runner.recoverAsync(store, request.folder.identity, request.folder.path);
       times.end(Resources.recoveryPhase);
@@ -157,7 +159,7 @@ export class CheckpointsHost extends CheckpointsService {
 
   public override async compareAsync(request: CompareRequest, signal: AbortSignal = Resources.neverCancelled): Promise<CompareResult> {
     const store = new FolderStore(this.moduleFolder, request.folder.identity);
-    return await this.runAsync(store, request.folder.identity, false, async stopped => {
+    return await this.runAsync(store, request.folder.identity, false, null, async stopped => {
       await this.runner.recoverAsync(store, request.folder.identity, request.folder.path);
       return await this.comparer.compareAsync(store, request, stopped);
     }, signal);
@@ -165,7 +167,7 @@ export class CheckpointsHost extends CheckpointsService {
 
   public override async deleteFolderAsync(request: DeleteFolderRequest, signal: AbortSignal = Resources.neverCancelled): Promise<DeleteFolderResult> {
     const store = new FolderStore(this.moduleFolder, request.folder.identity);
-    return await this.runAsync(store, request.folder.identity, false, async stopped => {
+    return await this.runAsync(store, request.folder.identity, false, Resources.formatDeleteWork(request.folder.path), async stopped => {
       if (!await this.runner.recoverAsync(store, request.folder.identity, request.folder.path))
         return new DeleteFolderResult(DeleteFolderOutcome.HeldUp);
       await this.git.stopStoreAsync(store);
@@ -178,7 +180,7 @@ export class CheckpointsHost extends CheckpointsService {
 
   public override async listAsync(request: ListRequest, signal: AbortSignal = Resources.neverCancelled): Promise<CheckpointList> {
     const store = new FolderStore(this.moduleFolder, request.folder.identity);
-    return new CheckpointList(await this.runAsync(store, request.folder.identity, false, async stopped => {
+    return new CheckpointList(await this.runAsync(store, request.folder.identity, false, null, async stopped => {
       await this.runner.recoverAsync(store, request.folder.identity, request.folder.path);
       return await this.lister.listAsync(store, stopped);
     }, signal));
@@ -186,7 +188,7 @@ export class CheckpointsHost extends CheckpointsService {
 
   public override async previewRestoreAsync(request: PreviewRequest, signal: AbortSignal = Resources.neverCancelled): Promise<PreviewResult> {
     const store = new FolderStore(this.moduleFolder, request.folder.identity);
-    const planned = await this.runAsync(store, request.folder.identity, false, async stopped => {
+    const planned = await this.runAsync(store, request.folder.identity, false, null, async stopped => {
       await this.runner.recoverAsync(store, request.folder.identity, request.folder.path);
       return await this.planner.planAsync(store, request.folder, request.checkpoint, request.paths, stopped);
     }, signal);
@@ -195,7 +197,7 @@ export class CheckpointsHost extends CheckpointsService {
 
   public override async readAsync(request: ReadRequest, signal: AbortSignal = Resources.neverCancelled): Promise<ReadResult> {
     const store = new FolderStore(this.moduleFolder, request.folder.identity);
-    return await this.runAsync(store, request.folder.identity, false, async stopped => {
+    return await this.runAsync(store, request.folder.identity, false, null, async stopped => {
       await this.runner.recoverAsync(store, request.folder.identity, request.folder.path);
       return await this.fileReader.readAsync(store, request, stopped);
     }, signal);
@@ -203,7 +205,8 @@ export class CheckpointsHost extends CheckpointsService {
 
   public override async restoreAsync(request: RestoreRequest, signal: AbortSignal = Resources.neverCancelled): Promise<RestoreResult> {
     const store = new FolderStore(this.moduleFolder, request.folder.identity);
-    return await this.runAsync(store, request.folder.identity, true, stopped => this.runner.restoreAsync(store, request, stopped), signal);
+    return await this.runAsync(store, request.folder.identity, true, Resources.formatRestoreWork(request.folder.path), stopped => this.runner.restoreAsync(store, request, stopped),
+      signal);
   }
 
   public override async storageAsync(signal: AbortSignal = Resources.neverCancelled): Promise<StorageList> {
@@ -233,14 +236,18 @@ export class CheckpointsHost extends CheckpointsService {
     await this.git.stopAllAsync();
   }
 
-  private async runAsync<T>(store: FolderStore, identity: string, writes: boolean, operation: (signal: AbortSignal) => Promise<T>, signal: AbortSignal): Promise<T> {
+  private async runAsync<T>(store: FolderStore, identity: string, writes: boolean, work: string | null, operation: (signal: AbortSignal) => Promise<T>,
+    signal: AbortSignal): Promise<T> {
     const stopped = this.stoppedSignalOf(signal);
     return await this.trackAsync(this.schedule.runAsync(store, identity, writes, () => this.queue.runAsync(identity, async () => {
+      const item = Object.isNull(work) ? null : this.work.beginWork(work);
+      const ending = Object.isNull(item) ? stopped : AbortSignal.any([stopped, item.signal]);
       try {
-        return await operation(stopped);
+        return await operation(ending);
       }
       finally {
-        if (stopped.aborted)
+        item?.[Symbol.dispose]();
+        if (ending.aborted)
           await this.git.stopStoreAsync(store);
       }
     }, stopped)));

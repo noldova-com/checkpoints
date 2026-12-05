@@ -20,6 +20,7 @@ import {
   CaptureRequest,
   CompareOutcome,
   CompareRequest,
+  DeleteFolderRequest,
   FolderReference,
   ListRequest,
   ReadOutcome,
@@ -31,6 +32,25 @@ import { CheckpointsHarness } from "../fixtures/checkpoints-harness.fixture.ts";
 import { ServiceSeams } from "../fixtures/service-seams.fixture.ts";
 
 describe("CheckpointsHost", { concurrency: true }, () => {
+  it("reports each capture, restore and delete as work while it runs, ending the report with it, and reports no list or compare", async t => {
+    const harness = await CheckpointsHarness.startAsync(t);
+    const reports = harness.context.workReports;
+    await harness.writeAsync("a.txt", "alpha");
+    const first = await harness.checkpointAsync(null);
+    const capturing = reports.splice(0);
+    await harness.writeAsync("a.txt", "beta");
+    await harness.listAsync();
+    await harness.compareAsync(first, null);
+    const plan = await harness.planAsync(first);
+    const reading = reports.splice(0);
+
+    await harness.restoreAsync(plan);
+    await harness.service.deleteFolderAsync(new DeleteFolderRequest(harness.reference));
+
+    assert.deepEqual([capturing, reading, reports], [[[`Saving a checkpoint of ${harness.folder}.`], []], [],
+      [[`Restoring ${harness.folder} to a checkpoint.`], [], [`Deleting the checkpoints of ${harness.folder}.`], []]]);
+  });
+
   it("posts the low-disk-space notification for a capture without the space, replaces it at the next, and dismisses it at one taken after", async t => {
     const harness = await CheckpointsHarness.startAsync(t);
     const margin = 2 * 1024 * 1024 * 1024;

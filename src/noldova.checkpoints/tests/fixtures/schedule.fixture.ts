@@ -7,6 +7,7 @@
  */
 
 import { setImmediate } from "node:timers/promises";
+import { WorkTracker } from "@noldova/desktop.runtime";
 import { FakeModuleLog } from "@noldova/desktop.runtime/testing";
 
 import { FolderStore } from "../../src/models/folder-store.ts";
@@ -24,10 +25,12 @@ export class ScheduleFixture {
   public readonly queue: FolderQueue = new FolderQueue();
   public readonly store: FolderStore = new FolderStore("/module", "a");
   public readonly schedule: HousekeepingSchedule;
+  public readonly workReports: (readonly string[])[] = [];
+  public readonly work: WorkTracker = new WorkTracker(() => this.workReports.push(this.work.descriptions));
   private readonly uncancelled: AbortSignal = new AbortController().signal;
 
   public constructor() {
-    this.schedule = new HousekeepingSchedule(this.queue, this.passes, this.log, this.clock);
+    this.schedule = new HousekeepingSchedule(this.queue, this.passes, this.log, { beginWork: t => this.work.begin(t) }, this.clock);
   }
 
   public async requestAsync(writes: boolean, operation: () => Promise<void> = async () => undefined): Promise<void> {
