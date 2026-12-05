@@ -14,6 +14,7 @@ export class Resources {
     "src/noldova.checkpoints/tests/services/change-describer.test.ts",
     "src/noldova.checkpoints/tests/services/checkpoint-capture.paths-walk.test.ts",
     "src/noldova.checkpoints/tests/services/checkpoint-capture.test.ts",
+    "src/noldova.checkpoints/tests/services/checkpoint-capture.watched.test.ts",
     "src/noldova.checkpoints/tests/services/checkpoint-comparer.deleted.test.ts",
     "src/noldova.checkpoints/tests/services/checkpoint-comparer.test.ts",
     "src/noldova.checkpoints/tests/services/checkpoint-file.reader.grown.test.ts",

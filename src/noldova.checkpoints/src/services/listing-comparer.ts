@@ -7,7 +7,7 @@
  */
 
 import "@noldova/context.core";
-import { ChangeStatus, PathKind } from "@noldova/checkpoints.protocol";
+import { ChangeStatus, PathKind, UnreadReason } from "@noldova/checkpoints.protocol";
 
 import { PendingChange } from "../models/pending-change.ts";
 import type { SideEntry } from "../models/side-entry.ts";
@@ -34,6 +34,8 @@ export class ListingComparer {
     if (before.excludes(path, isFolder) || after.excludes(path, isFolder))
       return null;
 
+    if (ListingComparer.isSameLargeFile(path, before, after))
+      return null;
     const unreadReason = after.unreadReasonOf(path) ?? before.unreadReasonOf(path);
     if (!Object.isNull(unreadReason))
       return new PendingChange(path, ChangeStatus.Unknown, old, current, unreadReason);
@@ -42,6 +44,16 @@ export class ListingComparer {
     if (old.isOtherKindThan(current))
       return new PendingChange(path, ChangeStatus.KindChanged, old, current, null);
     return old.isSameAs(current) ? null : new PendingChange(path, ChangeStatus.Modified, old, current, null);
+  }
+
+  private static isSameLargeFile(path: string, before: SideListing, after: SideListing): boolean {
+    const old = before.largeFileOf(path);
+    const current = after.largeFileOf(path);
+    return !Object.isNull(old)
+      && !Object.isNull(current)
+      && before.unreadReasonOf(path) === UnreadReason.TooLarge
+      && after.unreadReasonOf(path) === UnreadReason.TooLarge
+      && old.isSameAs(current);
   }
 
   private static compareOneSide<B extends SideEntry, A extends SideEntry>(path: string, old: B | null, current: A | null): PendingChange<B, A> {

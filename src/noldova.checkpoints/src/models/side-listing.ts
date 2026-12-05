@@ -11,6 +11,7 @@ import type { UnreadPath, UnreadReason } from "@noldova/checkpoints.protocol";
 
 import { Resources } from "../resources.ts";
 import type { IgnoreRules } from "./ignore-rules.ts";
+import type { LargeFile } from "./large-file.ts";
 import type { SideFile } from "./side-file.ts";
 import { SideFolder } from "./side-folder.ts";
 
@@ -18,11 +19,12 @@ export class SideListing<F extends SideFile = SideFile> {
   private readonly fileMap: ReadonlyMap<string, F>;
   private readonly folderSet: ReadonlySet<string>;
   private readonly unreadMap: ReadonlyMap<string, UnreadReason>;
+  private readonly largeFileMap: ReadonlyMap<string, LargeFile>;
   public readonly emptyFolders: readonly string[];
   public readonly rules: IgnoreRules | null;
 
   public constructor(files: ReadonlyMap<string, F>, emptyFolders: readonly string[], unreadPaths: readonly UnreadPath[], rules: IgnoreRules | null,
-    knownFolders: readonly string[] = []) {
+    knownFolders: readonly string[] = [], largeFiles: readonly LargeFile[] = []) {
     const folders = new Set([...emptyFolders, ...knownFolders]);
     for (const filePath of [...files.keys(), ...emptyFolders, ...knownFolders])
       for (let end = filePath.indexOf(Resources.relativePathSeparator); end >= 0; end = filePath.indexOf(Resources.relativePathSeparator, end + 1))
@@ -33,6 +35,7 @@ export class SideListing<F extends SideFile = SideFile> {
     this.folderSet = folders;
     this.rules = rules;
     this.unreadMap = new Map(unreadPaths.map(t => [t.path, t.reason]));
+    this.largeFileMap = new Map(largeFiles.map(t => [t.path, t]));
   }
 
   public get paths(): readonly string[] {
@@ -45,6 +48,10 @@ export class SideListing<F extends SideFile = SideFile> {
 
   public excludes(relativePath: string, isFolder: boolean): boolean {
     return !Object.isNull(this.rules) && this.rules.excludes(relativePath, isFolder);
+  }
+
+  public largeFileOf(relativePath: string): LargeFile | null {
+    return this.largeFileMap.get(relativePath) ?? null;
   }
 
   public unreadReasonOf(relativePath: string): UnreadReason | null {

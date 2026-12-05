@@ -15,6 +15,7 @@ import { JsonException } from "@noldova/context.json";
 import { IgnoreRulesMismatchException, UnsupportedStoreFormatException } from "../../src/api/index.ts";
 import { CheckpointRecord } from "../../src/models/checkpoint-record.ts";
 import { IgnoreRecord } from "../../src/models/ignore-record.ts";
+import { LargeFile } from "../../src/models/large-file.ts";
 import { LinkKind } from "../../src/models/link-kind.ts";
 import { LinkRecord } from "../../src/models/link-record.ts";
 
@@ -33,7 +34,7 @@ describe("CheckpointRecord", { concurrency: true }, () => {
   const version3Json = Object.fromEntries(Object.entries({ ...json, formatVersion: 3 }).filter(([t]) => t !== "paths"));
   const olderJson = Object.fromEntries(Object.entries(version3Json).filter(([t]) => t !== "earlierPaths"));
 
-  it("writes the checkpoint with its empty folders and its links' kinds, and reads them back", () => {
+  it("writes the checkpoint with its empty folders and its links' kinds as format version 5 while it keeps no large file, and reads them back", () => {
     const record = new CheckpointRecord(checkpoint, ["logs"], [new LinkRecord("out", LinkKind.Folder)], null);
     const read = CheckpointRecord.fromJson(record.toJson());
 
@@ -42,6 +43,25 @@ describe("CheckpointRecord", { concurrency: true }, () => {
     assert.deepEqual(read.emptyFolders, ["logs"]);
     assert.equal(read.links[0]?.linkKind, LinkKind.Folder);
     assert.equal(read.ignoreRules, null);
+  });
+
+  it("writes each file too large to read as format version 6, with its size, times and file id, and reads them back", () => {
+    const tooLarge = new Checkpoint(checkpoint.id, checkpoint.time, CaptureMode.EveryFile, null, [new UnreadPath("big.jsonl", UnreadReason.TooLarge, null)]);
+    const large = new LargeFile("big.jsonl", 21_000_000, 1_796_400_000_123_456_789n, 1_796_400_000_223_456_789n, "2049:77");
+    const record = new CheckpointRecord(tooLarge, [], [], null, [], null, [large]);
+    const read = CheckpointRecord.fromJson(JSON.parse(JSON.stringify(record.toJson())));
+
+    assert.deepEqual([record.toJson()["formatVersion"], record.toJson()["largeFiles"]],
+      [6, [{ path: "big.jsonl", size: "21000000", modified: "1796400000123456789", changed: "1796400000223456789", fileId: "2049:77" }]]);
+    assert.deepEqual(read.largeFiles, record.largeFiles);
+  });
+
+  it("reads a record of format version 5, written before it kept large files, with none, and refuses one of version 5 that names them", () => {
+    const read = CheckpointRecord.fromJson(json);
+
+    assert.deepEqual([read.largeFiles, read.toJson()], [[], json]);
+    assert.throws(() => CheckpointRecord.fromJson({ ...json, largeFiles: [] }),
+      new JsonException("The field is not part of this record, which accepts no unknown fields.", "CheckpointRecord.largeFiles"));
   });
 
   it("gives the kind of the link it keeps at a path, and none for a path it keeps no link at", () => {
@@ -63,7 +83,9 @@ describe("CheckpointRecord", { concurrency: true }, () => {
 
   it("reads a record of format version 4, whose ignore rules named no paths, as rules for the whole folder, and refuses one whose rules name them", () => {
     const ignoring = new Checkpoint(checkpoint.id, checkpoint.time, CaptureMode.IgnoreFiles, null, []);
-    const version4 = { ...json, formatVersion: 4, checkpoint: ignoring.toJson(), ignoreRules: { ignoresCase: false, repositoryFolders: [] }, paths: ["a.txt"] };
+    const version4 = {
+      ...json, formatVersion: 4, checkpoint: ignoring.toJson(), ignoreRules: { ignoresCase: false, repositoryFolders: [] }, paths: ["a.txt"]
+    };
     const read = CheckpointRecord.fromJson(version4);
 
     assert.deepEqual([read.paths, read.ignoreRules?.paths], [["a.txt"], null]);
@@ -162,6 +184,6 @@ describe("CheckpointRecord", { concurrency: true }, () => {
   });
 
   it("refuses a record of a format version newer than the one it writes, naming it", () => {
-    assert.throws(() => CheckpointRecord.fromJson({ ...json, formatVersion: 6 }), new UnsupportedStoreFormatException("6"));
+    assert.throws(() => CheckpointRecord.fromJson({ ...json, formatVersion: 7 }), new UnsupportedStoreFormatException("7"));
   });
 });
