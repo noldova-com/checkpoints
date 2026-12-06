@@ -122,7 +122,7 @@ describe("FolderWatch", { concurrency: true }, () => {
     }
   });
 
-  it("ends with why at a failure, closing its handle once, and keeps the first reason", () => {
+  it("ends with why at a failure, closing its handle once, keeps the first reason, and notes nothing after", () => {
     const watch = new FolderWatch("/folder");
     const handle = new CountedHandle();
     watch.attach(handle);
@@ -131,6 +131,9 @@ describe("FolderWatch", { concurrency: true }, () => {
 
     watch.fail("first");
     watch.fail("second");
+    watch.note("a.txt");
+    watch.begin();
+    watch.keep("c2", true);
 
     assert.deepEqual([watch.isLive, watch.endReason, watch.changes(), handle.closed], [false, "first", null, 1]);
   });
