@@ -4,6 +4,12 @@
 
 Each version's section is written by the pull request that changes the version, from the pull requests merged since the previous version; other pull requests don't edit this file.
 
+## 0.0.15
+
+- Checkpoints reports its running work to Noldova Desktop with `beginWork`, so the question before an update restart or a quit lists it, such as "Saving a checkpoint of <folder>." A capture, a restore and a folder's delete are reported while they run in their folder's queue, and each housekeeping pass while it runs; a list, a compare, a read, a restore preview and a storage read report nothing. Stopping that work cancels the operation as a cancel request would, leaving no checkpoint from a stopped capture, and a stopped housekeeping pass logs nothing (#170).
+- The module takes Noldova Desktop 0.0.36 or later: `module.json`'s `noldovaDesktop` range and the `@noldova/desktop.*` peers start at 0.0.36 (#150).
+- The packages take `@noldova/context.*` 0.0.20 or later: their context peers are `>=0.0.20 <0.1.0`, so an app that installs Checkpoints moves its context packages to 0.0.20 with it (#168).
+
 ## 0.0.14
 
 - The module takes `@noldova/context.*` 0.0.18 or later again, as before 0.0.13, so an app still on context 0.0.18 can install it.
