@@ -42,7 +42,7 @@ export class FolderWatch {
   public attach(handle: WatchHandle): void {
     this.handle = handle;
     if (this.isLost)
-      this.closing = handle.close();
+      this.closing = FolderWatch.closeAsync(handle);
   }
 
   // Starts collecting what changes from now on, as a capture's walk starts.
@@ -117,13 +117,19 @@ export class FolderWatch {
     this.isLost = true;
     this.base = null;
     this.changed.clear();
-    this.closing = this.handle?.close() ?? this.closing;
+    this.closing = Object.isNull(this.handle) ? this.closing : FolderWatch.closeAsync(this.handle);
     this.handle = null;
   }
 
   // Once its handle has closed, so a watch started after it on the same store finds its daemon gone.
   public async closedAsync(): Promise<void> {
     await this.closing;
+  }
+
+  // A handle that fails to close leaves nothing for the module to do, as its daemon is ended either way, so a watch
+  // started after it still starts.
+  private static async closeAsync(handle: WatchHandle): Promise<void> {
+    await handle.close().catch(() => undefined);
   }
 
   private forget(): void {

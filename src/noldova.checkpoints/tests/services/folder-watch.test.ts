@@ -135,6 +135,21 @@ describe("FolderWatch", { concurrency: true }, () => {
     assert.deepEqual([watch.isLive, watch.endReason, watch.changes(), handle.closed], [false, "first", null, 1]);
   });
 
+  it("is closed once its handle has closed, even when closing it fails", async () => {
+    const failing = new FolderWatch("/folder");
+    const handle = new CountedHandle();
+    handle.close = async () => {
+      handle.closed++;
+      await Promise.reject(new Error("the daemon is gone"));
+    };
+    failing.attach(handle);
+
+    failing.fail("Git's fsmonitor daemon exited.");
+    await failing.closedAsync();
+
+    assert.equal(handle.closed, 1);
+  });
+
   it("takes what its handle holds when flushed, and nothing once it has ended", async () => {
     const watch = new FolderWatch("/folder");
     const handle = new CountedHandle(u => watch.note(u));
