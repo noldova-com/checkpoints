@@ -23,7 +23,7 @@ export type FsmonitorQuery = (endpoint: string, token: string) => Promise<Fsmoni
 // token, so the next query asks from it; an unexpected answer, or none, and the daemon's exit end the watch.
 export class FsmonitorWatch implements WatchHandle {
   private readonly endpoint: FsmonitorEndpoint;
-  private readonly lose: () => void;
+  private readonly lose: (reason: string) => void;
   private readonly note: (path: string | null) => void;
   private readonly program: OwnedProcess;
   private readonly query: FsmonitorQuery;
@@ -31,7 +31,7 @@ export class FsmonitorWatch implements WatchHandle {
   private isEnded: boolean = false;
   private token: string;
 
-  private constructor(program: OwnedProcess, endpoint: FsmonitorEndpoint, token: string, note: (path: string | null) => void, lose: () => void, query: FsmonitorQuery) {
+  private constructor(program: OwnedProcess, endpoint: FsmonitorEndpoint, token: string, note: (path: string | null) => void, lose: (reason: string) => void, query: FsmonitorQuery) {
     this.endpoint = endpoint;
     this.lose = lose;
     this.note = note;
@@ -47,7 +47,7 @@ export class FsmonitorWatch implements WatchHandle {
   // fails with the start's error. `startTries` is a timing seam, for a test
   // that runs the shipped daemon to wait for it as long as the suite's hang limit.
   public static async openAsync(start: () => Promise<OwnedProcess>, endpoint: FsmonitorEndpoint, query: FsmonitorQuery, note: (path: string | null) => void,
-    lose: () => void, clock: Clock, fileSystemType: number, startTries: number = Resources.fsmonitorStartTries): Promise<FsmonitorWatch | null> {
+    lose: (reason: string) => void, clock: Clock, fileSystemType: number, startTries: number = Resources.fsmonitorStartTries): Promise<FsmonitorWatch | null> {
     if (Resources.remoteFileSystemTypes.includes(fileSystemType >>> 0)) {
       await endpoint.closeAsync();
       return null;
@@ -78,9 +78,10 @@ export class FsmonitorWatch implements WatchHandle {
     return null;
   }
 
-  public close(): void {
+  public async close(): Promise<void> {
     this.isEnded = true;
-    void this.program.stopAsync().catch(() => undefined).then(async () => await this.endpoint.closeAsync());
+    await this.program.stopAsync().catch(() => undefined);
+    await this.endpoint.closeAsync();
   }
 
   public async flushAsync(): Promise<void> {
@@ -94,7 +95,7 @@ export class FsmonitorWatch implements WatchHandle {
       return;
     const answer = await this.query(this.endpoint.path, this.token);
     if (Object.isNull(answer)) {
-      this.lose();
+      this.lose(Resources.watchUnansweredReason);
       return;
     }
     this.token = answer.token;
@@ -106,11 +107,12 @@ export class FsmonitorWatch implements WatchHandle {
       this.note(path.endsWith(Resources.relativePathSeparator) ? path.slice(0, -1) : path);
   }
 
+  // Tells of the loss and leaves the endpoint to the close the loss brings, which waits for it, so a failure to remove its
+  // link's folder reaches the one that logs it rather than going unhandled.
   private end(): void {
     if (this.isEnded)
       return;
     this.isEnded = true;
-    void this.endpoint.closeAsync();
-    this.lose();
+    this.lose(Resources.watchExitedReason);
   }
 }

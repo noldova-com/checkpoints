@@ -402,7 +402,7 @@ describe("CheckpointComparer with the folder's watch", { concurrency: true }, ()
     ]);
   });
 
-  it("walks the whole folder before a capture names the watch's base, after the watch ends at an ignore file's change, and when the base was captured in another mode", async t => {
+  it("walks the whole folder before a capture names the watch's base, after the watch forgets its base at an ignore file's change, and when the base was captured in another mode", async t => {
     const watched = await Watched.startAsync(t);
     const { harness } = watched;
     await harness.writeAsync("a.txt", "alpha");

@@ -14,11 +14,15 @@ import type { PendingChange } from "../models/pending-change.ts";
 import type { WalkResult } from "../models/walk-result.ts";
 import { Resources } from "../resources.ts";
 
+// Answers each question by looking up the path and the folders above it, never by going through every listed path, as a
+// watched walk's scope can list tens of thousands of paths and the walk and its capture ask it about every path they meet.
 export class RestoreScope {
-  private readonly paths: readonly string[] | null;
+  private readonly above: ReadonlySet<string>;
+  private readonly listed: ReadonlySet<string> | null;
 
   public constructor(paths: readonly string[] | null) {
-    this.paths = paths;
+    this.listed = Object.isNull(paths) ? null : new Set(paths);
+    this.above = new Set(paths?.flatMap(t => RestoreScope.foldersAbove(t)) ?? []);
   }
 
   public static narrow(requested: readonly string[] | null, captured: readonly string[] | null): readonly string[] | null {
@@ -31,7 +35,8 @@ export class RestoreScope {
   }
 
   public includes(relativePath: string): boolean {
-    return Object.isNull(this.paths) || this.paths.some(t => relativePath === t || RestoreScope.isUnder(relativePath, t));
+    const listed = this.listed;
+    return Object.isNull(listed) || listed.has(relativePath) || RestoreScope.foldersAbove(relativePath).some(t => listed.has(t));
   }
 
   public needs(change: PendingChange): boolean {
@@ -58,7 +63,15 @@ export class RestoreScope {
   }
 
   private isAbove(relativePath: string): boolean {
-    return !Object.isNull(this.paths) && this.paths.some(t => RestoreScope.isUnder(t, relativePath));
+    return this.above.has(relativePath);
+  }
+
+  // The folders a path is under, nearest first, as `isUnder` takes them: each part of it before a separator.
+  private static foldersAbove(relativePath: string): readonly string[] {
+    const folders: string[] = [];
+    for (let at = relativePath.lastIndexOf(Resources.relativePathSeparator); at > 0; at = relativePath.lastIndexOf(Resources.relativePathSeparator, at - 1))
+      folders.push(relativePath.slice(0, at));
+    return folders;
   }
 
   private static pathOf(found: PathEntry): string {

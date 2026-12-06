@@ -46,6 +46,14 @@ export class FolderIndex {
       version === Resources.formatVersion ? null : reader.readNullableString(Resources.checkpointField));
   }
 
+  // The entries an index written after this one keeps: an entry carried unread from this index that was within two seconds
+  // of its start is smudged, as Git smudges a racily clean entry, so its file is still read again, and the later index takes
+  // its own start, so no file it read is read again once it settles.
+  public carry(entries: readonly IndexEntry[]): readonly IndexEntry[] {
+    const racyFrom = this.start - Resources.racyWindowNanoseconds;
+    return entries.map(t => this.byPath.get(t.path) === t && t.isRacy(racyFrom) ? t.smudged() : t);
+  }
+
   public find(path: string): IndexEntry | null {
     return this.byPath.get(path) ?? null;
   }

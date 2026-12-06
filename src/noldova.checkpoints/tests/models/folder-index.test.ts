@@ -30,6 +30,23 @@ describe("FolderIndex", { concurrency: true }, () => {
     assert.equal(index.findUnchanged(walked("a.txt", 7n * second))?.objectId, objectId);
   });
 
+  it("smudges each entry it gives a later index unread that was racy at its own start, so the file is read again, and keeps every other", () => {
+    const settled = IndexEntry.of(walked("settled.txt", 5n * second), objectId);
+    const racy = IndexEntry.of(walked("racy.txt", 9n * second), objectId);
+    const touched = new IndexEntry("touched.txt", EntryKind.File, 0, 5n * second, 9n * second, "1", objectId);
+    const index = new FolderIndex(10n * second, [settled, racy, touched], null);
+    const reread = IndexEntry.of(walked("racy.txt", 9n * second), objectId);
+
+    const carried = index.carry([settled, racy, touched]);
+    const later = FolderIndex.fromJson(new FolderIndex(20n * second, carried, null).toJson());
+
+    assert.deepEqual([carried[0], index.carry([reread])[0]], [settled, reread]);
+    assert.deepEqual(carried.slice(1).map(t => [t.path, t.kind, t.size, t.modified, t.changed, t.fileId, t.objectId]),
+      [["racy.txt", EntryKind.File, 0, 9n * second, -1n, racy.fileId, objectId], ["touched.txt", EntryKind.File, 0, 5n * second, -1n, "1", objectId]]);
+    assert.deepEqual([later.findUnchanged(walked("settled.txt", 5n * second))?.path, later.findUnchanged(walked("racy.txt", 9n * second))], ["settled.txt", null]);
+    assert.deepEqual(later.carry(later.entries).map(t => t.changed), [5n * second, -1n, -1n]);
+  });
+
   it("finds the entry it holds for a path, changed or not, and none for a path it doesn't know", () => {
     const index = new FolderIndex(10n * second, [IndexEntry.of(walked("a.txt", 9n * second), objectId)], null);
 

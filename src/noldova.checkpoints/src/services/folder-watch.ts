@@ -11,6 +11,7 @@ import "@noldova/context.core";
 import type { WatchHandle } from "../models/watch-opener.ts";
 import { WatchedChanges } from "../models/watched-changes.ts";
 import { Resources } from "../resources.ts";
+import { Failures } from "./failures.ts";
 import { RepositoryName } from "./repository-name.ts";
 
 // What changed in a folder since the checkpoint whose capture last walked it, while the watch has run unbroken since
@@ -18,6 +19,8 @@ import { RepositoryName } from "./repository-name.ts";
 export class FolderWatch {
   private base: string | null = null;
   private readonly changed: Set<string> = new Set();
+  private closing: Promise<string | null> = Promise.resolve(null);
+  private failure: string | null = null;
   private handle: WatchHandle | null = null;
   private isLost: boolean = false;
   private isWalkMissed: boolean = false;
@@ -32,10 +35,15 @@ export class FolderWatch {
     return !this.isLost;
   }
 
+  // Why the watch ended on its own, or null while it runs or when the module ended it.
+  public get endReason(): string | null {
+    return this.failure;
+  }
+
   public attach(handle: WatchHandle): void {
     this.handle = handle;
     if (this.isLost)
-      handle.close();
+      this.closing = FolderWatch.closeAsync(handle);
   }
 
   // Starts collecting what changes from now on, as a capture's walk starts.
@@ -75,10 +83,10 @@ export class FolderWatch {
     return this.isLost || Object.isNull(this.base) ? null : new WatchedChanges(this.base, [...this.changed]);
   }
 
-  // A change with no path says changes may have been missed: nothing is known since the base until a whole capture walks
-  // the folder again, and the watch goes on. A change to an ignore file, or to a repository's .git itself, which comes or
-  // goes, changes what other paths the rules leave out and can't be followed, so the watch ends; a change inside a
-  // repository's .git is never part of a checkpoint.
+  // A change with no path says changes may have been missed, and a change to an ignore file, or to a repository's .git
+  // itself, which comes or goes, changes what other paths the rules leave out, which the changed paths can't follow:
+  // either way nothing is known since the base until a whole capture walks the folder again, and the watch goes on, so
+  // that capture names its base again. A change inside a repository's .git is never part of a checkpoint.
   public note(path: string | null): void {
     if (this.isLost)
       return;
@@ -89,7 +97,7 @@ export class FolderWatch {
     const names = path.split(Resources.relativePathSeparator);
     const name = path.slice(path.lastIndexOf(Resources.relativePathSeparator) + 1);
     if (name === Resources.ignoreFileName || RepositoryName.matches(name)) {
-      this.lose();
+      this.forget();
       return;
     }
     if (names.some(t => RepositoryName.matches(t)))
@@ -98,12 +106,38 @@ export class FolderWatch {
     this.sinceWalk?.add(path);
   }
 
+  // Ends the watch, as its daemon does when it exits or can't be read, with why.
+  public fail(reason: string): void {
+    if (this.isLost)
+      return;
+    this.failure = reason;
+    this.lose();
+  }
+
   public lose(): void {
     this.isLost = true;
     this.base = null;
     this.changed.clear();
-    this.handle?.close();
+    this.closing = Object.isNull(this.handle) ? this.closing : FolderWatch.closeAsync(this.handle);
     this.handle = null;
+  }
+
+  // Once its handle has closed, so a watch started after it on the same store finds its daemon gone: why closing it
+  // failed, such as a link's folder that couldn't be removed, or null.
+  public async closedAsync(): Promise<string | null> {
+    return await this.closing;
+  }
+
+  // A handle that fails to close has still stopped its daemon, so a watch started after it still starts; the failure goes
+  // to the one that waits for the close, which logs it.
+  private static async closeAsync(handle: WatchHandle): Promise<string | null> {
+    try {
+      await handle.close();
+      return null;
+    }
+    catch (error) {
+      return Failures.messageOf(error);
+    }
   }
 
   private forget(): void {

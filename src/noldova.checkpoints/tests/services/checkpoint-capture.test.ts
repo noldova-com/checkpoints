@@ -16,6 +16,7 @@ import "@noldova/context.core";
 import { CaptureMode, CaptureOutcome, CaptureRequest, ChangeStatus, KeepReason, KeptPath, UnreadPath, UnreadReason, type CaptureResult, type Checkpoint } from "@noldova/checkpoints.protocol";
 
 import { GitExitedException } from "../../src/api/index.ts";
+import { FolderIndex } from "../../src/models/folder-index.ts";
 import { AccessFixture } from "../fixtures/access.fixture.ts";
 import { CaseFixture } from "../fixtures/case.fixture.ts";
 import { CheckpointsHarness } from "../fixtures/checkpoints-harness.fixture.ts";
@@ -896,21 +897,32 @@ describe("CheckpointCapture", { concurrency: true }, () => {
     assert.deepEqual(untilNow.changes.map(u => `${u.path}|${u.status.value}`), []);
   });
 
-  it("keeps the last whole capture's start in the index, so a file outside the paths is still read again, and its own start when there was no index", async t => {
+  it("writes its own start to the index, smudging an entry outside the paths that was racy so its file is still read again, and when there was no index", async t => {
     const harness = await CheckpointsHarness.startAsync(t);
+    const settled = await CheckpointsHarness.startAsync(t);
     const first = await CheckpointsHarness.startAsync(t);
-    await harness.writeAsync("a.txt", "alpha");
-    await harness.writeAsync("src/b.txt", "beta");
+    for (const each of [harness, settled]) {
+      await each.writeAsync("a.txt", "alpha");
+      await each.writeAsync("src/b.txt", "beta");
+      each.clock.tick(Date.now() + 3_000 - each.clock.now());
+    }
     await first.writeAsync("src/b.txt", "beta");
+    const atCapture = new Date(harness.clock.now());
+    await utimes(path.join(harness.folder, "a.txt"), atCapture, atCapture);
     await harness.checkpointAsync(null);
-    const start = String(harness.clock.fileTime());
+    await settled.checkpointAsync(null);
     harness.clock.tick(5_000);
+    settled.clock.tick(5_000);
 
-    await harness.checkpointAsync("Before discard", ["src"]);
-    await first.checkpointAsync("Before discard", ["src"]);
+    for (const each of [harness, settled, first])
+      await each.checkpointAsync("Before discard", ["src"]);
+    const index = FolderIndex.fromJson(await harness.readStoreFileAsync("index"));
+    const settledIndex = FolderIndex.fromJson(await settled.readStoreFileAsync("index"));
 
-    assert.equal((await harness.readStoreFileAsync("index"))["start"], start);
-    assert.equal((await first.readStoreFileAsync("index"))["start"], String(first.clock.fileTime()));
+    for (const each of [harness, settled, first])
+      assert.equal((await each.readStoreFileAsync("index"))["start"], String(each.clock.fileTime()));
+    assert.deepEqual([index.entries.map(u => u.path), index.entries.filter(u => u.changed === -1n).map(u => u.path),
+      settledIndex.entries.filter(u => u.changed === -1n).map(u => u.path)], [["a.txt", "src/b.txt"], ["a.txt"], []]);
   });
 
   it("keeps the earlier copy only of a path inside the given ones that is gone since the turn's start", async t => {

@@ -11,6 +11,7 @@ import { describe, it } from "node:test";
 
 import { WatchedChanges } from "../../src/models/watched-changes.ts";
 import { FolderWatch } from "../../src/services/folder-watch.ts";
+import { ClosedWatch } from "../fixtures/fsmonitor-watch.fixture.ts";
 import { CountedHandle } from "../fixtures/watch.fixture.ts";
 
 describe("FolderWatch", { concurrency: true }, () => {
@@ -104,7 +105,7 @@ describe("FolderWatch", { concurrency: true }, () => {
     assert.deepEqual(watch.changes(), new WatchedChanges("c3", []));
   });
 
-  it("ends, closing its handle, at a change to an ignore file or to a repository's .git itself, and takes no base after", () => {
+  it("forgets its base and what changed at a change to an ignore file or to a repository's .git itself, staying live, until a whole capture names a base again", () => {
     for (const change of [".gitignore", "src/.gitignore", ".git", "vendor/lib/.git"]) {
       const watch = new FolderWatch("/folder");
       const handle = new CountedHandle();
@@ -113,14 +114,37 @@ describe("FolderWatch", { concurrency: true }, () => {
       watch.keep("c1", true);
 
       watch.note(change);
+      const forgotten = watch.changes();
       watch.note("a.txt");
       watch.begin();
       watch.keep("c2", true);
 
-      assert.equal(watch.isLive, false);
-      assert.equal(watch.changes(), null);
-      assert.equal(handle.closed, 1);
+      assert.deepEqual([forgotten, watch.isLive, handle.closed, watch.changes()], [null, true, 0, new WatchedChanges("c2", [])]);
     }
+  });
+
+  it("ends with why at a failure, closing its handle once, keeps the first reason, and notes nothing after", () => {
+    const watch = new FolderWatch("/folder");
+    const handle = new CountedHandle();
+    watch.attach(handle);
+    watch.begin();
+    watch.keep("c1", true);
+
+    watch.fail("first");
+    watch.fail("second");
+    watch.note("a.txt");
+    watch.begin();
+    watch.keep("c2", true);
+
+    assert.deepEqual([watch.isLive, watch.endReason, watch.changes(), handle.closed], [false, "first", null, 1]);
+  });
+
+  it("gives why closing its handle failed once it has closed, and nothing when it closed", async () => {
+    const failed = await ClosedWatch.closeAsync("link\0folder");
+    const closed = await ClosedWatch.closeAsync(null);
+
+    assert.match(failed.failure ?? "", /null bytes/);
+    assert.deepEqual([failed.stops, closed.failure, closed.stops], [1, null, 1]);
   });
 
   it("takes what its handle holds when flushed, and nothing once it has ended", async () => {

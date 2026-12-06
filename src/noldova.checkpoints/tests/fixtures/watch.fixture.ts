@@ -41,8 +41,9 @@ export class CountedHandle implements WatchHandle {
     this.note = note;
   }
 
-  public close(): void {
+  public async close(): Promise<void> {
     this.closed++;
+    await Promise.resolve();
   }
 
   public async flushAsync(): Promise<void> {
