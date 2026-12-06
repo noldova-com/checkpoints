@@ -244,6 +244,44 @@ export declare class GitManifestInvalidException extends CheckpointsException {
 }
 
 /**
+ * Thrown when a walk of a folder stops because no file or folder in it answered within the walk's idle limit, as when a
+ * file system call on a hung network drive never returns; each entry the walk reaches starts the limit again.
+ *
+ * @example
+ * ```ts
+ * import { FolderWalkStalledException } from "@noldova/checkpoints/runtime";
+ *
+ * const exception = new FolderWalkStalledException("/work/project", 60000);
+ * console.log(exception.message);
+ * ```
+ */
+export declare class FolderWalkStalledException extends CheckpointsException {
+  /**
+   * The folder whose walk stopped.
+   */
+  public readonly folder: string;
+
+  /**
+   * The idle limit the walk ran out of, in milliseconds.
+   */
+  public readonly milliseconds: number;
+
+  /**
+   * Formats the exception's message from its facts.
+   *
+   * @param folder The folder whose walk stopped.
+   * @param milliseconds The idle limit, in milliseconds.
+   * @example
+   * ```ts
+   * import { FolderWalkStalledException } from "@noldova/checkpoints/runtime";
+   *
+   * export const failure: FolderWalkStalledException = new FolderWalkStalledException("/work/project", 60000);
+   * ```
+   */
+  public constructor(folder: string, milliseconds: number);
+}
+
+/**
  * Thrown when a folder's store holds a file the module can't read, or one of a format version it doesn't know. Its subclasses:
  * {@link CheckpointFileMissingException}, {@link IgnoreRulesMismatchException}, {@link JournalFieldMissingException}, {@link ScriptStepMissingException}, {@link StoreAnswersMismatchException}, {@link StoreFileUnreadableException}, {@link StoreObjectMissingException}, {@link StoreObjectNotABlobException}, {@link TreeLineMalformedException}, {@link UnexpectedStoreObjectException}, {@link UnknownEntryKindException}, {@link UnknownGitModeException}, {@link UnknownJournalRecordException}, {@link UnknownLinkKindException}, {@link UnsupportedStoreFormatException}.
  *
