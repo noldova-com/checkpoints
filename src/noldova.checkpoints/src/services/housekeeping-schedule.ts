@@ -9,6 +9,7 @@
 import type { IModuleLog, IRuntimePartContext } from "@noldova/desktop.runtime";
 
 import type { FolderStore } from "../models/folder-store.ts";
+import { RunningPass } from "../models/running-pass.ts";
 import type { ScheduledCall } from "../models/scheduled-call.ts";
 import { Resources } from "../resources.ts";
 import { Clock } from "./clock.ts";
@@ -23,7 +24,7 @@ export class HousekeepingSchedule {
   private readonly log: IModuleLog;
   private readonly open: Map<string, number> = new Map();
   private readonly queue: FolderQueue;
-  private readonly running: Map<string, { readonly controller: AbortController; readonly ended: Promise<void> }> = new Map();
+  private readonly running: Map<string, RunningPass> = new Map();
   private stopped: boolean = false;
   private readonly timers: Map<string, ScheduledCall> = new Map();
   private readonly work: Pick<IRuntimePartContext, "beginWork">;
@@ -87,7 +88,7 @@ export class HousekeepingSchedule {
       if (this.running.get(identity)?.controller === controller)
         this.running.delete(identity);
     });
-    this.running.set(identity, { controller, ended });
+    this.running.set(identity, new RunningPass(controller, ended));
   }
 
   private async passAsync(store: FolderStore, controller: AbortController): Promise<void> {

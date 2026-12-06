@@ -144,17 +144,25 @@ export class CheckpointsHost extends CheckpointsService {
 
   public override async captureAsync(request: CaptureRequest, signal: AbortSignal = Resources.neverCancelled): Promise<CaptureResult> {
     const store = new FolderStore(this.moduleFolder, request.folder.identity);
-    return await this.capture.logTimesAsync(store, new PhaseTimes(this.clock), this.stoppedSignalOf(signal), times => this.runAsync(store, request.folder.identity, true, Resources.formatCaptureWork(request.folder.path), async stopped => {
-      times.end(Resources.waitPhase);
-      const recovered = await this.runner.recoverAsync(store, request.folder.identity, request.folder.path);
-      times.end(Resources.recoveryPhase);
-      if (!recovered)
-        return new CaptureResult(CaptureOutcome.HeldUp, null, null, null);
-      const result = await this.capture.captureAsync(store, request.folder.path, request.label,
-        this.settings.read(Resources.followIgnoreFilesSetting) === true ? CaptureMode.IgnoreFiles : CaptureMode.EveryFile, request.asOf, stopped, request.paths, times);
-      this.pause.report(request.folder.identity, result);
-      return result;
-    }, signal));
+    const workStopped = new AbortController();
+    return await this.capture.logTimesAsync(store, new PhaseTimes(this.clock), AbortSignal.any([this.stoppedSignalOf(signal), workStopped.signal]), times => this.runAsync(store,
+      request.folder.identity, true, Resources.formatCaptureWork(request.folder.path), async stopped => {
+        try {
+          times.end(Resources.waitPhase);
+          const recovered = await this.runner.recoverAsync(store, request.folder.identity, request.folder.path);
+          times.end(Resources.recoveryPhase);
+          if (!recovered)
+            return new CaptureResult(CaptureOutcome.HeldUp, null, null, null);
+          const result = await this.capture.captureAsync(store, request.folder.path, request.label,
+            this.settings.read(Resources.followIgnoreFilesSetting) === true ? CaptureMode.IgnoreFiles : CaptureMode.EveryFile, request.asOf, stopped, request.paths, times);
+          this.pause.report(request.folder.identity, result);
+          return result;
+        }
+        finally {
+          if (stopped.aborted)
+            workStopped.abort(stopped.reason);
+        }
+      }, signal));
   }
 
   public override async compareAsync(request: CompareRequest, signal: AbortSignal = Resources.neverCancelled): Promise<CompareResult> {

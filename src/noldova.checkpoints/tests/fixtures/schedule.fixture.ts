@@ -8,7 +8,7 @@
 
 import { setImmediate } from "node:timers/promises";
 import { WorkTracker } from "@noldova/desktop.runtime";
-import { FakeModuleLog } from "@noldova/desktop.runtime/testing";
+import { FakeModuleLog, FakeRuntimePartContext } from "@noldova/desktop.runtime/testing";
 
 import { FolderStore } from "../../src/models/folder-store.ts";
 import { FolderQueue } from "../../src/services/folder-queue.ts";
@@ -30,7 +30,9 @@ export class ScheduleFixture {
   private readonly uncancelled: AbortSignal = new AbortController().signal;
 
   public constructor() {
-    this.schedule = new HousekeepingSchedule(this.queue, this.passes, this.log, { beginWork: t => this.work.begin(t) }, this.clock);
+    const context = new FakeRuntimePartContext();
+    context.answer("beginWork", t => this.work.begin(t));
+    this.schedule = new HousekeepingSchedule(this.queue, this.passes, this.log, context, this.clock);
   }
 
   public async requestAsync(writes: boolean, operation: () => Promise<void> = async () => undefined): Promise<void> {
