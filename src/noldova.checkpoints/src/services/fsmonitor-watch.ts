@@ -107,11 +107,12 @@ export class FsmonitorWatch implements WatchHandle {
       this.note(path.endsWith(Resources.relativePathSeparator) ? path.slice(0, -1) : path);
   }
 
+  // Tells of the loss and leaves the endpoint to the close the loss brings, which waits for it, so a failure to remove its
+  // link's folder reaches the one that logs it rather than going unhandled.
   private end(): void {
     if (this.isEnded)
       return;
     this.isEnded = true;
-    void this.endpoint.closeAsync();
     this.lose(Resources.watchExitedReason);
   }
 }

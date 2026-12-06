@@ -184,7 +184,7 @@ describe("FsmonitorWatch", { concurrency: true }, () => {
     assert.ok(watch instanceof FsmonitorWatch);
   });
 
-  it("releases its endpoint when it starts no daemon, gives no watch, ends or is closed", async () => {
+  it("releases its endpoint when it starts no daemon, gives no watch or is closed, and leaves it to that close when it ends", async () => {
     const [remote, failed, ended, closed] = [new CountedEndpoint(), new CountedEndpoint(), new CountedEndpoint(), new CountedEndpoint()];
     const silent = new Daemon();
     const exiting = new Daemon(new FsmonitorAnswer("t1", []));
@@ -198,13 +198,16 @@ describe("FsmonitorWatch", { concurrency: true }, () => {
     await setImmediate();
     clock.tick(50);
     watches.push(await opening);
-    await FsmonitorWatch.openAsync(exiting.start, ended, exiting.query, () => undefined, () => undefined, clock, 0);
+    const endedWatch = await FsmonitorWatch.openAsync(exiting.start, ended, exiting.query, () => undefined, () => undefined, clock, 0);
     exiting.exit(new ProcessExit(1, null));
+    await setImmediate();
+    const releasedAtEnd = ended.released;
+    await endedWatch?.close();
     await (await FsmonitorWatch.openAsync(closing.start, closed, closing.query, () => undefined, () => undefined, clock, 0))?.close();
     await closing.program.exited;
     await setImmediate();
 
-    assert.deepEqual([watches, [remote, failed, ended, closed].map(u => u.released)], [[null, null], [1, 1, 1, 1]]);
+    assert.deepEqual([watches, releasedAtEnd, [remote, failed, ended, closed].map(u => u.released)], [[null, null], 0, [1, 1, 1, 1]]);
   });
 
   it("closes its endpoint, removing the link's folder, and fails with the start's error when the daemon can't start", { skip: withoutLinks }, async t => {

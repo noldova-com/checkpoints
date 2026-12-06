@@ -11,6 +11,7 @@ import { describe, it } from "node:test";
 import { setImmediate } from "node:timers/promises";
 
 import "@noldova/context.core";
+import { ProcessExit } from "@noldova/desktop.runtime";
 import { FakeModuleLog } from "@noldova/desktop.runtime/testing";
 
 import { FolderStore } from "../../src/models/folder-store.ts";
@@ -157,6 +158,30 @@ describe("FolderWatches", { concurrency: true }, () => {
       "or answered in a shape the watch can't read.");
     assert.match(notClosed ?? "", /^The watch of the folder a didn't close cleanly, and a new watch starts: .*null bytes/);
     assert.deepEqual([daemons.length, daemons[0]?.stops, second?.isLive], [2, 1, true]);
+    assert.deepEqual(await watches.changesOfAsync(store, "/folder"), new WatchedChanges("c2", []));
+  });
+
+  it("logs why the watch whose daemon exited didn't close, at the next whole capture, and starts the new one", async () => {
+    const log = new FakeModuleLog();
+    const daemons: Daemon[] = [];
+    const linkFolders: (string | null)[] = ["link\0folder", null];
+    const watches = new FolderWatches(async (_store, _folder, note, lose) => {
+      const daemon = new Daemon(new FsmonitorAnswer("t1", []), new FsmonitorAnswer("t2", []), new FsmonitorAnswer("t3", []));
+      daemons.push(daemon);
+      return await FsmonitorWatch.openAsync(daemon.start, new FsmonitorEndpoint("endpoint", linkFolders.shift() ?? null), daemon.query, note, lose,
+        new ManualClock(), 0);
+    }, log);
+    (await watches.beginAsync(store, "/folder", true))?.keep("c1", true);
+
+    daemons[0]?.exit(new ProcessExit(1, null));
+    await setImmediate();
+    const second = await watches.beginAsync(store, "/folder", true);
+    second?.keep("c2", true);
+    const [ended, notClosed] = CheckpointsContext.messagesOf(log);
+
+    assert.equal(ended, "The watch of the folder a ended, so this capture walks it and starts the watch again: Git's fsmonitor daemon exited.");
+    assert.match(notClosed ?? "", /^The watch of the folder a didn't close cleanly, and a new watch starts: .*null bytes/);
+    assert.deepEqual([daemons.length, second?.isLive], [2, true]);
     assert.deepEqual(await watches.changesOfAsync(store, "/folder"), new WatchedChanges("c2", []));
   });
 
