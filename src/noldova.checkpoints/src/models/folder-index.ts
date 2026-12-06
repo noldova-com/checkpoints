@@ -55,6 +55,14 @@ export class FolderIndex {
     return !Object.isUndefined(known) && known.matches(entry, this.start - Resources.racyWindowNanoseconds) ? known : null;
   }
 
+  // Whether an index written with a later start may keep the entry: one a capture read itself, or one of this index's whose
+  // file had settled before this index's start, as an entry of this index that was racy here would match by its stat
+  // against a later start though its file may have changed since it was read.
+  public isSettled(entry: IndexEntry): boolean {
+    const racyFrom = this.start - Resources.racyWindowNanoseconds;
+    return this.byPath.get(entry.path) !== entry || (entry.modified < racyFrom && entry.changed < racyFrom);
+  }
+
   public toJson(): JsonObject {
     return {
       [Resources.formatVersionField]: Resources.folderIndexFormatVersion,

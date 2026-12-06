@@ -10,7 +10,8 @@ import type { GitRunner } from "../services/git-runner.ts";
 import type { FolderStore } from "./folder-store.ts";
 
 export interface WatchHandle {
-  close(): void;
+  // Ends the watch, once its daemon has stopped.
+  close(): Promise<void>;
 
   // Notes every change the system has for the watch up to now, so a capture's walk or a compare's read misses none made
   // before it.
@@ -18,9 +19,10 @@ export interface WatchHandle {
 }
 
 // Starts watching a store's folder, giving each changed path relative to it with `/` between names, or null when changes
-// may have been missed, and calling lose when the watch ends on its own; null when the folder can't be watched.
-export type WatchOpener = (git: GitRunner, store: FolderStore, folder: string, note: (path: string | null) => void, lose: () => void) =>
+// may have been missed, and calling lose with why when the watch ends on its own; null when the folder can't be watched.
+export type WatchOpener = (git: GitRunner, store: FolderStore, folder: string, note: (path: string | null) => void, lose: (reason: string) => void) =>
   Promise<WatchHandle | null>;
 
 // A watch opener with the module's Git given.
-export type StoreWatchOpener = (store: FolderStore, folder: string, note: (path: string | null) => void, lose: () => void) => Promise<WatchHandle | null>;
+export type StoreWatchOpener = (store: FolderStore, folder: string, note: (path: string | null) => void, lose: (reason: string) => void) =>
+  Promise<WatchHandle | null>;

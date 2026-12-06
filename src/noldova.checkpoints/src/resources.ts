@@ -396,6 +396,8 @@ export class Resources {
   public static readonly waitPhase: string = "wait";
   public static readonly walkPhase: string = "walk";
   public static readonly watchedWalkPhase: string = "watched walk";
+  public static readonly watchExitedReason: string = "Git's fsmonitor daemon exited.";
+  public static readonly watchUnansweredReason: string = "Git's fsmonitor daemon didn't answer within 5 s, or answered in a shape the watch can't read.";
   public static readonly wildcardBackslash: number = 0x5c;
   public static readonly wildcardBang: number = 0x21;
   public static readonly wildcardCaret: number = 0x5e;
@@ -744,6 +746,10 @@ export class Resources {
 
   public static formatUnsupportedFormat(version: string): string {
     return `its format version is ${version}, which this version of the module doesn't read.`;
+  }
+
+  public static formatWatchEnded(identity: string, reason: string): string {
+    return `The watch of the folder ${identity} ended, so this capture walks it and starts the watch again: ${reason}`;
   }
 
   public static formatWatchNotStarted(identity: string, reason: string): string {

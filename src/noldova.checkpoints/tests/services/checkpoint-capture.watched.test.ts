@@ -7,7 +7,7 @@
  */
 
 import assert from "node:assert/strict";
-import { mkdir, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, rename, rm, utimes, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, it, type TestContext } from "node:test";
 
@@ -73,6 +73,11 @@ class WatchedCapture {
       const method = t.includes(" watched walk ") ? "watched walk" : "walk";
       return `${method}, ${/paths walked (\d+)/.exec(t)?.[1] ?? "no count"}`;
     });
+  }
+
+  // How many files each capture so far read.
+  public reads(): readonly number[] {
+    return CheckpointsContext.messagesOf(this.harness.context.log).filter(t => t.startsWith("Capture of")).map(t => Number(/files read (\d+)/.exec(t)?.[1] ?? Number.NaN));
   }
 
   // What a checkpoint holds, but its id and time: each tree entry and its record's lists.
@@ -174,6 +179,24 @@ describe("CheckpointCapture with the folder's watch", { concurrency: true }, () 
 
     assert.deepEqual([result.outcome, result.checkpoint], [CaptureOutcome.FolderMissing, null]);
     assert.equal((await harness.listAsync()).length, 1);
+  });
+
+  it("reads again no file a watched capture read once the file has settled, as the index takes that capture's start", async t => {
+    const watched = await WatchedCapture.startAsync(t);
+    const { harness } = watched;
+    await harness.writeAsync("a.txt", "alpha");
+    harness.clock.tick(Date.now() + 3_000 - harness.clock.now());
+    await watched.captureAsync();
+    await harness.writeAsync("new.txt", "new");
+    const atFirstCapture = new Date(harness.clock.now());
+    await utimes(path.join(harness.folder, "new.txt"), atFirstCapture, atFirstCapture);
+    watched.watch.change("new.txt");
+    harness.clock.tick(3_000);
+    await watched.captureAsync();
+    await watched.walkAsync();
+
+    assert.deepEqual(watched.methods().map(u => u.split(",")[0]), ["walk", "watched walk", "walk"]);
+    assert.deepEqual(watched.reads(), [1, 1, 0]);
   });
 
   it("walks the whole folder before the watch names a base, with a base in another mode, after an ignore file changes, and once the watch may have missed a change", async t => {

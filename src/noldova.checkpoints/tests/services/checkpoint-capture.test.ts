@@ -896,20 +896,24 @@ describe("CheckpointCapture", { concurrency: true }, () => {
     assert.deepEqual(untilNow.changes.map(u => `${u.path}|${u.status.value}`), []);
   });
 
-  it("keeps the last whole capture's start in the index, so a file outside the paths is still read again, and its own start when there was no index", async t => {
+  it("writes its own start to the index, leaving out an entry outside the paths that was racy at the index before so its file is still read again, and keeping a settled one", async t => {
     const harness = await CheckpointsHarness.startAsync(t);
     const first = await CheckpointsHarness.startAsync(t);
+    await harness.writeAsync("settled.txt", "settled");
     await harness.writeAsync("a.txt", "alpha");
     await harness.writeAsync("src/b.txt", "beta");
     await first.writeAsync("src/b.txt", "beta");
+    harness.clock.tick(Date.now() + 3_000 - harness.clock.now());
+    const atCapture = new Date(harness.clock.now());
+    await utimes(path.join(harness.folder, "a.txt"), atCapture, atCapture);
     await harness.checkpointAsync(null);
-    const start = String(harness.clock.fileTime());
     harness.clock.tick(5_000);
 
     await harness.checkpointAsync("Before discard", ["src"]);
     await first.checkpointAsync("Before discard", ["src"]);
+    const index = await harness.readStoreFileAsync("index");
 
-    assert.equal((await harness.readStoreFileAsync("index"))["start"], start);
+    assert.deepEqual([index["start"], JsonFixture.objectsOf(index["entries"]).map(u => u["path"])], [String(harness.clock.fileTime()), ["settled.txt", "src/b.txt"]]);
     assert.equal((await first.readStoreFileAsync("index"))["start"], String(first.clock.fileTime()));
   });
 

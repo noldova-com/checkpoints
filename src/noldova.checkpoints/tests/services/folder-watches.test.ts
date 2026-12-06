@@ -8,6 +8,7 @@
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { setImmediate } from "node:timers/promises";
 
 import "@noldova/context.core";
 import { FakeModuleLog } from "@noldova/desktop.runtime/testing";
@@ -22,7 +23,7 @@ import { CountedHandle } from "../fixtures/watch.fixture.ts";
 // An opener that watches each folder with a handle it keeps, and lets a test bring a change or end the latest watch.
 class Opener {
   public readonly handles: CountedHandle[] = [];
-  public lose: () => void = () => undefined;
+  public lose: (reason: string) => void = () => undefined;
   public note: (path: string | null) => void = () => undefined;
 
   public readonly open: StoreWatchOpener = async (_store, _folder, note, lose) => {
@@ -91,13 +92,43 @@ describe("FolderWatches", { concurrency: true }, () => {
     const watches = new FolderWatches(opener.open, new FakeModuleLog());
 
     (await watches.beginAsync(store, "/folder", true))?.keep("c1", true);
-    opener.lose();
+    opener.lose("Git's fsmonitor daemon exited.");
     assert.equal(await watches.beginAsync(store, "/folder", false), null);
     (await watches.beginAsync(store, "/folder", true))?.keep("c2", true);
     (await watches.beginAsync(store, "/moved", true))?.keep("c3", true);
 
     assert.deepEqual(opener.handles.map(u => u.closed), [1, 1, 0]);
     assert.deepEqual([await watches.changesOfAsync(store, "/folder"), await watches.changesOfAsync(store, "/moved")], [null, new WatchedChanges("c3", [])]);
+  });
+
+  it("starts the watch again within the whole capture that finds it ended as it asks what changed, once the old one has closed, and logs why", async () => {
+    const opener = new Opener();
+    const log = new FakeModuleLog();
+    const watches = new FolderWatches(opener.open, log);
+    (await watches.beginAsync(store, "/folder", true))?.keep("c1", true);
+    const first = opener.handles[0];
+    assert.ok(first);
+    const lose = opener.lose;
+    const closed = Promise.withResolvers<void>();
+    first.flushAsync = async () => {
+      lose("Git's fsmonitor daemon exited.");
+      await Promise.resolve();
+    };
+    first.close = async () => {
+      first.closed++;
+      await closed.promise;
+    };
+
+    const beginning = watches.beginAsync(store, "/folder", true);
+    await setImmediate();
+    const openedBeforeClose = opener.handles.length;
+    closed.resolve();
+    const second = await beginning;
+    second?.keep("c2", true);
+
+    assert.deepEqual([openedBeforeClose, opener.handles.length, first.closed, second?.isLive], [1, 2, 1, true]);
+    assert.deepEqual(await watches.changesOfAsync(store, "/folder"), new WatchedChanges("c2", []));
+    assert.deepEqual(CheckpointsContext.messagesOf(log), ["The watch of the folder a ended, so this capture walks it and starts the watch again: Git's fsmonitor daemon exited."]);
   });
 
   it("keeps the watch, opening no other, when changes may have been missed, and knows none until the next whole capture", async () => {

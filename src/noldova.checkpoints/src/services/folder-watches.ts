@@ -16,8 +16,9 @@ import { Resources } from "../resources.ts";
 import { Failures } from "./failures.ts";
 import { FolderWatch } from "./folder-watch.ts";
 
-// One watch for each folder the module captures, started by its first capture and again by the next capture after it
-// ends; a module that starts again has none until a capture.
+// One watch for each folder the module captures, started by its first capture and again by the next whole capture after
+// it ends, that capture's included, as when its daemon stops answering as the capture asks it what changed; a module
+// that starts again has none until a capture.
 export class FolderWatches {
   private readonly log: IModuleLog;
   private readonly open: StoreWatchOpener | null;
@@ -31,9 +32,12 @@ export class FolderWatches {
   // The watch a capture records into from before its walk, or null when the folder isn't watched; only a whole capture starts one.
   public async beginAsync(store: FolderStore, folder: string, isWhole: boolean): Promise<FolderWatch | null> {
     const running = this.watches.get(store.folder);
-    const isRunning = running?.isLive === true && running.folder === folder;
-    const watch = isRunning ? running : isWhole ? await this.startAsync(store, folder) : null;
-    await watch?.flushAsync();
+    if (running?.folder === folder)
+      await running.flushAsync();
+    const isKept = running?.isLive === true && running.folder === folder;
+    const watch = isKept ? running : isWhole ? await this.startAsync(store, folder) : null;
+    if (!isKept)
+      await watch?.flushAsync();
     watch?.begin();
     return watch;
   }
@@ -58,12 +62,19 @@ export class FolderWatches {
     this.watches.clear();
   }
 
+  // Logs why the watch before ended on its own, and waits for its daemon to stop, since the store's git dir takes one
+  // daemon at a time.
   private async startAsync(store: FolderStore, folder: string): Promise<FolderWatch | null> {
+    const ended = this.watches.get(store.folder);
+    const reason = ended?.endReason ?? null;
+    if (!Object.isNull(reason))
+      this.log.write(Resources.formatWatchEnded(store.identity, reason));
     this.close(store);
+    await ended?.closedAsync();
     if (Object.isNull(this.open))
       return null;
     const watch = new FolderWatch(folder);
-    const handle = await this.open(store, folder, t => watch.note(t), () => watch.lose()).catch((error: unknown) => {
+    const handle = await this.open(store, folder, t => watch.note(t), t => watch.fail(t)).catch((error: unknown) => {
       this.log.write(Resources.formatWatchNotStarted(store.identity, Failures.messageOf(error)));
       return null;
     });

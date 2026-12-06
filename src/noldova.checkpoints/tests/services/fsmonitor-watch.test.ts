@@ -76,16 +76,20 @@ class CountedEndpoint extends FsmonitorEndpoint {
 
 const plain = new FsmonitorEndpoint("endpoint", null);
 
-// What a watch noted and how often it was lost.
+// What a watch noted, and why each time it was lost.
 class Notes {
-  public lost: number = 0;
   public readonly noted: (string | null)[] = [];
+  public readonly reasons: string[] = [];
   public readonly note = (path: string | null): void => {
     this.noted.push(path);
   };
-  public readonly lose = (): void => {
-    this.lost++;
+  public readonly lose = (reason: string): void => {
+    this.reasons.push(reason);
   };
+
+  public get lost(): number {
+    return this.reasons.length;
+  }
 }
 
 describe("FsmonitorWatch", { concurrency: true }, () => {
@@ -136,7 +140,7 @@ describe("FsmonitorWatch", { concurrency: true }, () => {
     await watch?.flushAsync();
 
     assert.deepEqual(notes.noted, []);
-    assert.equal(notes.lost, 1);
+    assert.deepEqual(notes.reasons, ["Git's fsmonitor daemon didn't answer within 5 s, or answered in a shape the watch can't read."]);
   });
 
   it("starts no daemon for a folder on a network or FUSE file system, by its statfs type, signed or not", async () => {
@@ -187,7 +191,7 @@ describe("FsmonitorWatch", { concurrency: true }, () => {
     await setImmediate();
     await watch?.flushAsync();
 
-    assert.deepEqual([notes.lost, daemon.asked.length, notes.noted], [1, 1, []]);
+    assert.deepEqual([notes.reasons, daemon.asked.length, notes.noted], [["Git's fsmonitor daemon exited."], 1, []]);
   });
 
   it("stops the daemon when closed, without telling of a loss or asking anything after", async () => {
@@ -195,7 +199,7 @@ describe("FsmonitorWatch", { concurrency: true }, () => {
     const notes = new Notes();
     const watch = await FsmonitorWatch.openAsync(daemon.start, plain, daemon.query, notes.note, notes.lose, new ManualClock(), 0);
 
-    watch?.close();
+    await watch?.close();
     await daemon.program.exited;
     await setImmediate();
     await watch?.flushAsync();
@@ -209,8 +213,7 @@ describe("FsmonitorWatch", { concurrency: true }, () => {
     const watch = await FsmonitorWatch.openAsync(async () => await Promise.resolve(program), plain, async () => await Promise.resolve(new FsmonitorAnswer("t1", [])),
       () => undefined, () => undefined, new ManualClock(), 0);
 
-    watch?.close();
-    await setImmediate();
+    await watch?.close();
     resolve(new ProcessExit(0, null));
 
     assert.ok(watch instanceof FsmonitorWatch);
@@ -232,7 +235,7 @@ describe("FsmonitorWatch", { concurrency: true }, () => {
     watches.push(await opening);
     await FsmonitorWatch.openAsync(exiting.start, ended, exiting.query, () => undefined, () => undefined, clock, 0);
     exiting.exit(new ProcessExit(1, null));
-    (await FsmonitorWatch.openAsync(closing.start, closed, closing.query, () => undefined, () => undefined, clock, 0))?.close();
+    await (await FsmonitorWatch.openAsync(closing.start, closed, closing.query, () => undefined, () => undefined, clock, 0))?.close();
     await closing.program.exited;
     await setImmediate();
 

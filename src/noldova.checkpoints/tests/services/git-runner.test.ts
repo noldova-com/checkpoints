@@ -966,7 +966,7 @@ describe("GitRunner's fsmonitor daemon", () => {
       return program;
     }, await FsmonitorEndpoint.openAsync(store.gitFolder, process.platform), async (endpoint, token) => await FsmonitorClient.queryAsync(endpoint, token, hangMilliseconds),
     u => noted.push(u), () => lost++, Clock.system, 0, hangMilliseconds / Resources.fsmonitorStartMilliseconds);
-    t.after(() => watch?.close());
+    t.after(async () => await watch?.close());
     assert.ok(!Object.isNull(watch), `The shipped Git's fsmonitor daemon gave no first token that the module reads: ${written.join("")}`);
     await mkdir(path.join(folder, "sub"));
     await writeFile(path.join(folder, "a.txt"), "a");
@@ -976,7 +976,7 @@ describe("GitRunner's fsmonitor daemon", () => {
     await watch.flushAsync();
     FileEventsFixture.requireCookieSeen(written.join(""));
     const changed = [...noted];
-    watch.close();
+    await watch.close();
     const exit = await started[0]?.exited;
 
     assert.ok(!changed.includes(null), `The shipped Git's fsmonitor daemon's reply has changed its framing, or the daemon gave up waiting for its cookie file's event: ${JSON.stringify(changed)}; it wrote: ${written.join("")}`);
