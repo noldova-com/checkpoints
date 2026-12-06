@@ -55,12 +55,18 @@ export class FolderIndex {
     return !Object.isUndefined(known) && known.matches(entry, this.start - Resources.racyWindowNanoseconds) ? known : null;
   }
 
-  // Whether an index written with a later start may keep the entry: one a capture read itself, or one of this index's whose
-  // file had settled before this index's start, as an entry of this index that was racy here would match by its stat
-  // against a later start though its file may have changed since it was read.
-  public isSettled(entry: IndexEntry): boolean {
+  // The start an index written at `start` with these entries takes: that start, or an earlier one where an entry carried
+  // unread from this index was racy here, so it stays racy and its file is read again; an index written after a watched
+  // walk or a capture of given paths otherwise takes its own start, so a file it read isn't read again once it settles.
+  public startFor(entries: readonly IndexEntry[], start: bigint): bigint {
     const racyFrom = this.start - Resources.racyWindowNanoseconds;
-    return this.byPath.get(entry.path) !== entry || (entry.modified < racyFrom && entry.changed < racyFrom);
+    let taken = start;
+    for (const entry of entries) {
+      const latest = entry.modified > entry.changed ? entry.modified : entry.changed;
+      if (this.byPath.get(entry.path) === entry && latest >= racyFrom && latest + Resources.racyWindowNanoseconds < taken)
+        taken = latest + Resources.racyWindowNanoseconds;
+    }
+    return taken;
   }
 
   public toJson(): JsonObject {

@@ -254,7 +254,7 @@ export class CheckpointCapture {
 
     times.end(Resources.commitPhase);
     const checkpoint = imported;
-    await StoreFile.writeAsync(store.indexFile, new FolderIndex(start, files.filter(t => index.isSettled(t)), checkpoint.id).toJson());
+    await StoreFile.writeAsync(store.indexFile, new FolderIndex(index.startFor(files, start), files, checkpoint.id).toJson());
     await StoreFile.writeAsync(store.folderFile, new FolderRecord(folder).toJson());
     times.end(Resources.indexWritePhase);
     return new CaptureResult(CaptureOutcome.Captured, checkpoint, null, null);

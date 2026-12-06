@@ -896,24 +896,29 @@ describe("CheckpointCapture", { concurrency: true }, () => {
     assert.deepEqual(untilNow.changes.map(u => `${u.path}|${u.status.value}`), []);
   });
 
-  it("writes its own start to the index, leaving out an entry outside the paths that was racy at the index before so its file is still read again, and keeping a settled one", async t => {
+  it("writes its own start to the index, or an earlier one that keeps an entry outside the paths racy so its file is still read again, and its own start when there was no index", async t => {
     const harness = await CheckpointsHarness.startAsync(t);
+    const settled = await CheckpointsHarness.startAsync(t);
     const first = await CheckpointsHarness.startAsync(t);
-    await harness.writeAsync("settled.txt", "settled");
-    await harness.writeAsync("a.txt", "alpha");
-    await harness.writeAsync("src/b.txt", "beta");
+    for (const each of [harness, settled]) {
+      await each.writeAsync("a.txt", "alpha");
+      await each.writeAsync("src/b.txt", "beta");
+      each.clock.tick(Date.now() + 3_000 - each.clock.now());
+    }
     await first.writeAsync("src/b.txt", "beta");
-    harness.clock.tick(Date.now() + 3_000 - harness.clock.now());
     const atCapture = new Date(harness.clock.now());
     await utimes(path.join(harness.folder, "a.txt"), atCapture, atCapture);
     await harness.checkpointAsync(null);
+    await settled.checkpointAsync(null);
     harness.clock.tick(5_000);
+    settled.clock.tick(5_000);
 
-    await harness.checkpointAsync("Before discard", ["src"]);
-    await first.checkpointAsync("Before discard", ["src"]);
-    const index = await harness.readStoreFileAsync("index");
+    for (const each of [harness, settled, first])
+      await each.checkpointAsync("Before discard", ["src"]);
+    const entries = JsonFixture.objectsOf((await harness.readStoreFileAsync("index"))["entries"]).map(u => u["path"]);
 
-    assert.deepEqual([index["start"], JsonFixture.objectsOf(index["entries"]).map(u => u["path"])], [String(harness.clock.fileTime()), ["settled.txt", "src/b.txt"]]);
+    assert.deepEqual([(await harness.readStoreFileAsync("index"))["start"], entries], [String(BigInt(atCapture.getTime() + 2_000) * 1_000_000n), ["a.txt", "src/b.txt"]]);
+    assert.equal((await settled.readStoreFileAsync("index"))["start"], String(settled.clock.fileTime()));
     assert.equal((await first.readStoreFileAsync("index"))["start"], String(first.clock.fileTime()));
   });
 
