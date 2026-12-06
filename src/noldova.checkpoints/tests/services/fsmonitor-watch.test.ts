@@ -7,11 +7,9 @@
  */
 
 import assert from "node:assert/strict";
-import { ChildProcess, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { access, mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { PassThrough } from "node:stream";
 import { describe, it } from "node:test";
 import { setImmediate } from "node:timers/promises";
 
@@ -21,44 +19,11 @@ import { OwnedProcess, ProcessExit } from "@noldova/desktop.runtime";
 import { FsmonitorAnswer } from "../../src/models/fsmonitor-answer.ts";
 import { FsmonitorEndpoint } from "../../src/services/fsmonitor-endpoint.ts";
 import { FsmonitorWatch } from "../../src/services/fsmonitor-watch.ts";
+import { Daemon, StreamChild } from "../fixtures/daemon.fixture.ts";
 import { LinkFixture } from "../fixtures/link.fixture.ts";
 import { ManualClock } from "../fixtures/manual-clock.fixture.ts";
 
 const withoutLinks = await LinkFixture.withoutLinksAsync();
-
-class StreamChild extends ChildProcess implements ChildProcessWithoutNullStreams {
-  public override stdin: PassThrough = new PassThrough();
-  public override stdout: PassThrough = new PassThrough();
-  public override stderr: PassThrough = new PassThrough();
-  public override readonly stdio: ChildProcessWithoutNullStreams["stdio"] = [this.stdin, this.stdout, this.stderr, undefined, undefined];
-}
-
-// A daemon a test ends when it likes, answering each query with the next answer it was given, and counting its stops.
-class Daemon {
-  public readonly asked: string[] = [];
-  public readonly answers: (FsmonitorAnswer | null)[];
-  public readonly program: OwnedProcess;
-  public stops: number = 0;
-  public readonly exit: (exit: ProcessExit) => void;
-
-  public constructor(...answers: readonly (FsmonitorAnswer | null)[]) {
-    this.answers = [...answers];
-    const { promise, resolve } = Promise.withResolvers<ProcessExit>();
-    this.exit = resolve;
-    this.program = new OwnedProcess(new StreamChild(), "git", new Date(), promise, async () => {
-      this.stops++;
-      resolve(new ProcessExit(null, "SIGTERM"));
-      await Promise.resolve();
-    });
-  }
-
-  public readonly start = async (): Promise<OwnedProcess> => await Promise.resolve(this.program);
-
-  public readonly query = async (endpoint: string, token: string): Promise<FsmonitorAnswer | null> => {
-    this.asked.push(`${endpoint} ${token}`);
-    return await Promise.resolve(this.answers.shift() ?? null);
-  };
-}
 
 // An endpoint that counts how often a watch released it.
 class CountedEndpoint extends FsmonitorEndpoint {

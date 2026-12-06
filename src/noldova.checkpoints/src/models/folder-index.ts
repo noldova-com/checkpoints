@@ -46,6 +46,14 @@ export class FolderIndex {
       version === Resources.formatVersion ? null : reader.readNullableString(Resources.checkpointField));
   }
 
+  // The entries an index written after this one keeps: an entry carried unread from this index that was within two seconds
+  // of its start is smudged, as Git smudges a racily clean entry, so its file is still read again, and the later index takes
+  // its own start, so no file it read is read again once it settles.
+  public carry(entries: readonly IndexEntry[]): readonly IndexEntry[] {
+    const racyFrom = this.start - Resources.racyWindowNanoseconds;
+    return entries.map(t => this.byPath.get(t.path) === t && t.isRacy(racyFrom) ? t.smudged() : t);
+  }
+
   public find(path: string): IndexEntry | null {
     return this.byPath.get(path) ?? null;
   }
@@ -53,20 +61,6 @@ export class FolderIndex {
   public findUnchanged(entry: WalkedEntry): IndexEntry | null {
     const known = this.byPath.get(entry.path);
     return !Object.isUndefined(known) && known.matches(entry, this.start - Resources.racyWindowNanoseconds) ? known : null;
-  }
-
-  // The start an index written at `start` with these entries takes: that start, or an earlier one where an entry carried
-  // unread from this index was racy here, so it stays racy and its file is read again; an index written after a watched
-  // walk or a capture of given paths otherwise takes its own start, so a file it read isn't read again once it settles.
-  public startFor(entries: readonly IndexEntry[], start: bigint): bigint {
-    const racyFrom = this.start - Resources.racyWindowNanoseconds;
-    let taken = start;
-    for (const entry of entries) {
-      const latest = entry.modified > entry.changed ? entry.modified : entry.changed;
-      if (this.byPath.get(entry.path) === entry && latest >= racyFrom && latest + Resources.racyWindowNanoseconds < taken)
-        taken = latest + Resources.racyWindowNanoseconds;
-    }
-    return taken;
   }
 
   public toJson(): JsonObject {

@@ -896,7 +896,7 @@ describe("CheckpointCapture", { concurrency: true }, () => {
     assert.deepEqual(untilNow.changes.map(u => `${u.path}|${u.status.value}`), []);
   });
 
-  it("writes its own start to the index, or an earlier one that keeps an entry outside the paths racy so its file is still read again, and its own start when there was no index", async t => {
+  it("writes its own start to the index, smudging an entry outside the paths that was racy so its file is still read again, and when there was no index", async t => {
     const harness = await CheckpointsHarness.startAsync(t);
     const settled = await CheckpointsHarness.startAsync(t);
     const first = await CheckpointsHarness.startAsync(t);
@@ -915,12 +915,12 @@ describe("CheckpointCapture", { concurrency: true }, () => {
 
     for (const each of [harness, settled, first])
       await each.checkpointAsync("Before discard", ["src"]);
-    const entries = JsonFixture.objectsOf((await harness.readStoreFileAsync("index"))["entries"]).map(u => u["path"]);
-    const racy = (await lstat(path.join(harness.folder, "a.txt"), { bigint: true })).mtimeNs;
+    const changedOf = async (each: CheckpointsHarness): Promise<readonly unknown[]> =>
+      JsonFixture.objectsOf((await each.readStoreFileAsync("index"))["entries"]).map(u => [u["path"], u["changed"] === "-1"]);
 
-    assert.deepEqual([(await harness.readStoreFileAsync("index"))["start"], entries], [String(racy + 2_000_000_000n), ["a.txt", "src/b.txt"]]);
-    assert.equal((await settled.readStoreFileAsync("index"))["start"], String(settled.clock.fileTime()));
-    assert.equal((await first.readStoreFileAsync("index"))["start"], String(first.clock.fileTime()));
+    for (const each of [harness, settled, first])
+      assert.equal((await each.readStoreFileAsync("index"))["start"], String(each.clock.fileTime()));
+    assert.deepEqual([await changedOf(harness), await changedOf(settled)], [[["a.txt", true], ["src/b.txt", false]], [["a.txt", false], ["src/b.txt", false]]]);
   });
 
   it("keeps the earlier copy only of a path inside the given ones that is gone since the turn's start", async t => {

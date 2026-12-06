@@ -199,6 +199,25 @@ describe("CheckpointCapture with the folder's watch", { concurrency: true }, () 
     assert.deepEqual(watched.reads(), [1, 1, 0]);
   });
 
+  it("reads again at the next whole walk only a file written just before a whole capture that a watched one carried unread, not those it read", async t => {
+    const watched = await WatchedCapture.startAsync(t);
+    const { harness } = watched;
+    await harness.writeAsync("a.txt", "alpha");
+    const atFirstCapture = new Date(harness.clock.now());
+    await utimes(path.join(harness.folder, "a.txt"), atFirstCapture, atFirstCapture);
+    await watched.captureAsync();
+    await harness.writeAsync("new.txt", "new");
+    await utimes(path.join(harness.folder, "new.txt"), atFirstCapture, atFirstCapture);
+    watched.watch.change("new.txt");
+    harness.clock.tick(Math.max(3_000, Date.now() + 3_000 - harness.clock.now()));
+    await watched.captureAsync();
+    harness.clock.tick(3_000);
+    await watched.walkAsync();
+
+    assert.deepEqual(watched.methods().map(u => u.split(",")[0]), ["walk", "watched walk", "walk"]);
+    assert.deepEqual(watched.reads(), [1, 1, 1]);
+  });
+
   it("walks the whole folder before the watch names a base, with a base in another mode, after an ignore file changes, and once the watch may have missed a change", async t => {
     const watched = await WatchedCapture.startAsync(t);
     const { harness } = watched;

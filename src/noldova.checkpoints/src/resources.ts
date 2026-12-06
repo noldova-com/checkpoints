@@ -352,6 +352,7 @@ export class Resources {
   public static readonly scriptField: string = "script";
   public static readonly scriptStepModel: string = "ScriptStep";
   public static readonly sizeField: string = "size";
+  public static readonly smudgedChangeTime: bigint = -1n;
   public static readonly socketLinkPrefix: string = "noldova-fsmonitor-";
   public static readonly socketPathLimit: number = 103;
   public static readonly temporarySuffixPattern: string = "XXXXXX";
@@ -750,6 +751,10 @@ export class Resources {
 
   public static formatWatchEnded(identity: string, reason: string): string {
     return `The watch of the folder ${identity} ended, so this capture walks it and starts the watch again: ${reason}`;
+  }
+
+  public static formatWatchNotClosed(identity: string, reason: string): string {
+    return `The watch of the folder ${identity} didn't close cleanly, and a new watch starts: ${reason}`;
   }
 
   public static formatWatchNotStarted(identity: string, reason: string): string {

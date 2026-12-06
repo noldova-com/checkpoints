@@ -73,9 +73,18 @@ export class IndexEntry {
     return new IndexEntry(entry.path, entry.kind, entry.size, entry.modified, entry.changed, entry.fileId, objectId);
   }
 
+  public isRacy(racyFrom: bigint): boolean {
+    return this.modified >= racyFrom || this.changed >= racyFrom;
+  }
+
   public matches(entry: WalkedEntry, racyFrom: bigint): boolean {
     return entry.kind === this.kind && entry.size === this.size && entry.modified === this.modified && entry.changed === this.changed &&
-      entry.fileId === this.fileId && this.modified < racyFrom && this.changed < racyFrom;
+      entry.fileId === this.fileId && !this.isRacy(racyFrom);
+  }
+
+  // The entry with a change time no file has, so it never matches its file again and the next walk that meets the file reads it.
+  public smudged(): IndexEntry {
+    return new IndexEntry(this.path, this.kind, this.size, this.modified, Resources.smudgedChangeTime, this.fileId, this.objectId);
   }
 
   public toJson(): JsonObject {

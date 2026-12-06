@@ -11,6 +11,7 @@ import "@noldova/context.core";
 import type { WatchHandle } from "../models/watch-opener.ts";
 import { WatchedChanges } from "../models/watched-changes.ts";
 import { Resources } from "../resources.ts";
+import { Failures } from "./failures.ts";
 import { RepositoryName } from "./repository-name.ts";
 
 // What changed in a folder since the checkpoint whose capture last walked it, while the watch has run unbroken since
@@ -18,7 +19,7 @@ import { RepositoryName } from "./repository-name.ts";
 export class FolderWatch {
   private base: string | null = null;
   private readonly changed: Set<string> = new Set();
-  private closing: Promise<void> = Promise.resolve();
+  private closing: Promise<string | null> = Promise.resolve(null);
   private failure: string | null = null;
   private handle: WatchHandle | null = null;
   private isLost: boolean = false;
@@ -121,15 +122,22 @@ export class FolderWatch {
     this.handle = null;
   }
 
-  // Once its handle has closed, so a watch started after it on the same store finds its daemon gone.
-  public async closedAsync(): Promise<void> {
-    await this.closing;
+  // Once its handle has closed, so a watch started after it on the same store finds its daemon gone: why closing it
+  // failed, such as a link's folder that couldn't be removed, or null.
+  public async closedAsync(): Promise<string | null> {
+    return await this.closing;
   }
 
-  // A handle that fails to close leaves nothing for the module to do, as its daemon is ended either way, so a watch
-  // started after it still starts.
-  private static async closeAsync(handle: WatchHandle): Promise<void> {
-    await handle.close().catch(() => undefined);
+  // A handle that fails to close has still stopped its daemon, so a watch started after it still starts; the failure goes
+  // to the one that waits for the close, which logs it.
+  private static async closeAsync(handle: WatchHandle): Promise<string | null> {
+    try {
+      await handle.close();
+      return null;
+    }
+    catch (error) {
+      return Failures.messageOf(error);
+    }
   }
 
   private forget(): void {

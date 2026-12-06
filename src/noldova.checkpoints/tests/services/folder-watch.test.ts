@@ -9,8 +9,13 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
+import { FsmonitorAnswer } from "../../src/models/fsmonitor-answer.ts";
 import { WatchedChanges } from "../../src/models/watched-changes.ts";
 import { FolderWatch } from "../../src/services/folder-watch.ts";
+import { FsmonitorEndpoint } from "../../src/services/fsmonitor-endpoint.ts";
+import { FsmonitorWatch } from "../../src/services/fsmonitor-watch.ts";
+import { Daemon } from "../fixtures/daemon.fixture.ts";
+import { ManualClock } from "../fixtures/manual-clock.fixture.ts";
 import { CountedHandle } from "../fixtures/watch.fixture.ts";
 
 describe("FolderWatch", { concurrency: true }, () => {
@@ -138,19 +143,23 @@ describe("FolderWatch", { concurrency: true }, () => {
     assert.deepEqual([watch.isLive, watch.endReason, watch.changes(), handle.closed], [false, "first", null, 1]);
   });
 
-  it("is closed once its handle has closed, even when closing it fails", async () => {
-    const failing = new FolderWatch("/folder");
-    const handle = new CountedHandle();
-    handle.close = async () => {
-      handle.closed++;
-      await Promise.reject(new Error("the daemon is gone"));
+  it("gives why closing its handle failed once it has closed, and nothing when it closed", async () => {
+    const closeAsync = async (linkFolder: string | null): Promise<[string | null, number]> => {
+      const watch = new FolderWatch("/folder");
+      const daemon = new Daemon(new FsmonitorAnswer("t1", []));
+      const handle = await FsmonitorWatch.openAsync(daemon.start, new FsmonitorEndpoint("endpoint", linkFolder), daemon.query, t => watch.note(t), t => watch.fail(t),
+        new ManualClock(), 0);
+      assert.ok(handle);
+      watch.attach(handle);
+      watch.fail("Git's fsmonitor daemon exited.");
+      return [await watch.closedAsync(), daemon.stops];
     };
-    failing.attach(handle);
 
-    failing.fail("Git's fsmonitor daemon exited.");
-    await failing.closedAsync();
+    const [failure, failedStops] = await closeAsync("link\0folder");
 
-    assert.equal(handle.closed, 1);
+    assert.match(failure ?? "", /null bytes/);
+    assert.equal(failedStops, 1);
+    assert.deepEqual(await closeAsync(null), [null, 1]);
   });
 
   it("takes what its handle holds when flushed, and nothing once it has ended", async () => {

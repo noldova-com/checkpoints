@@ -63,14 +63,16 @@ export class FolderWatches {
   }
 
   // Logs why the watch before ended on its own, and waits for its daemon to stop, since the store's git dir takes one
-  // daemon at a time.
+  // daemon at a time, logging why closing it failed.
   private async startAsync(store: FolderStore, folder: string): Promise<FolderWatch | null> {
     const ended = this.watches.get(store.folder);
     const reason = ended?.endReason ?? null;
     if (!Object.isNull(reason))
       this.log.write(Resources.formatWatchEnded(store.identity, reason));
     this.close(store);
-    await ended?.closedAsync();
+    const failure = await ended?.closedAsync() ?? null;
+    if (!Object.isNull(failure))
+      this.log.write(Resources.formatWatchNotClosed(store.identity, failure));
     if (Object.isNull(this.open))
       return null;
     const watch = new FolderWatch(folder);
