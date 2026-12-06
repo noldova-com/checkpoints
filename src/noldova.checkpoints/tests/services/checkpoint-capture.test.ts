@@ -16,6 +16,7 @@ import "@noldova/context.core";
 import { CaptureMode, CaptureOutcome, CaptureRequest, ChangeStatus, KeepReason, KeptPath, UnreadPath, UnreadReason, type CaptureResult, type Checkpoint } from "@noldova/checkpoints.protocol";
 
 import { GitExitedException } from "../../src/api/index.ts";
+import { FolderIndex } from "../../src/models/folder-index.ts";
 import { AccessFixture } from "../fixtures/access.fixture.ts";
 import { CaseFixture } from "../fixtures/case.fixture.ts";
 import { CheckpointsHarness } from "../fixtures/checkpoints-harness.fixture.ts";
@@ -915,12 +916,13 @@ describe("CheckpointCapture", { concurrency: true }, () => {
 
     for (const each of [harness, settled, first])
       await each.checkpointAsync("Before discard", ["src"]);
-    const changedOf = async (each: CheckpointsHarness): Promise<readonly unknown[]> =>
-      JsonFixture.objectsOf((await each.readStoreFileAsync("index"))["entries"]).map(u => [u["path"], u["changed"] === "-1"]);
+    const index = FolderIndex.fromJson(await harness.readStoreFileAsync("index"));
+    const settledIndex = FolderIndex.fromJson(await settled.readStoreFileAsync("index"));
 
     for (const each of [harness, settled, first])
       assert.equal((await each.readStoreFileAsync("index"))["start"], String(each.clock.fileTime()));
-    assert.deepEqual([await changedOf(harness), await changedOf(settled)], [[["a.txt", true], ["src/b.txt", false]], [["a.txt", false], ["src/b.txt", false]]]);
+    assert.deepEqual([index.entries.map(u => u.path), index.entries.filter(u => u.changed === -1n).map(u => u.path),
+      settledIndex.entries.filter(u => u.changed === -1n).map(u => u.path)], [["a.txt", "src/b.txt"], ["a.txt"], []]);
   });
 
   it("keeps the earlier copy only of a path inside the given ones that is gone since the turn's start", async t => {

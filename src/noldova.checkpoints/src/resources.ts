@@ -754,7 +754,7 @@ export class Resources {
   }
 
   public static formatWatchNotClosed(identity: string, reason: string): string {
-    return `The watch of the folder ${identity} didn't close cleanly, and a new watch starts: ${reason}`;
+    return `The watch of the folder ${identity} didn't close cleanly: ${reason}`;
   }
 
   public static formatWatchNotStarted(identity: string, reason: string): string {

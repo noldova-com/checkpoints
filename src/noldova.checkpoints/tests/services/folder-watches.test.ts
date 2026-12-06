@@ -15,15 +15,11 @@ import { ProcessExit } from "@noldova/desktop.runtime";
 import { FakeModuleLog } from "@noldova/desktop.runtime/testing";
 
 import { FolderStore } from "../../src/models/folder-store.ts";
-import { FsmonitorAnswer } from "../../src/models/fsmonitor-answer.ts";
 import type { StoreWatchOpener } from "../../src/models/watch-opener.ts";
 import { WatchedChanges } from "../../src/models/watched-changes.ts";
 import { FolderWatches } from "../../src/services/folder-watches.ts";
-import { FsmonitorEndpoint } from "../../src/services/fsmonitor-endpoint.ts";
-import { FsmonitorWatch } from "../../src/services/fsmonitor-watch.ts";
 import { CheckpointsContext } from "../fixtures/checkpoints-context.fixture.ts";
-import { Daemon } from "../fixtures/daemon.fixture.ts";
-import { ManualClock } from "../fixtures/manual-clock.fixture.ts";
+import { DaemonOpener } from "../fixtures/fsmonitor-watch.fixture.ts";
 import { CountedHandle } from "../fixtures/watch.fixture.ts";
 
 // An opener that watches each folder with a handle it keeps, and lets a test bring a change or end the latest watch.
@@ -139,15 +135,9 @@ describe("FolderWatches", { concurrency: true }, () => {
 
   it("logs why the watch before didn't close as it ended, with the store, and starts the new one", async () => {
     const log = new FakeModuleLog();
-    const daemons: Daemon[] = [];
-    const linkFolders: (string | null)[] = ["link\0folder", null];
-    const watches = new FolderWatches(async (_store, _folder, note, lose) => {
-      // The first daemon answers its start and the first capture, then not; the second answers each time it's asked.
-      const daemon = new Daemon(new FsmonitorAnswer("t1", []), new FsmonitorAnswer("t2", []), ...daemons.length === 0 ? [] : [new FsmonitorAnswer("t3", [])]);
-      daemons.push(daemon);
-      return await FsmonitorWatch.openAsync(daemon.start, new FsmonitorEndpoint("endpoint", linkFolders.shift() ?? null), daemon.query, note, lose,
-        new ManualClock(), 0);
-    }, log);
+    // The first daemon answers its start and the first capture, then not.
+    const opener = new DaemonOpener(["link\0folder", null], [2]);
+    const watches = new FolderWatches(opener.open, log);
     (await watches.beginAsync(store, "/folder", true))?.keep("c1", true);
 
     const second = await watches.beginAsync(store, "/folder", true);
@@ -156,32 +146,26 @@ describe("FolderWatches", { concurrency: true }, () => {
 
     assert.equal(ended, "The watch of the folder a ended, so this capture walks it and starts the watch again: Git's fsmonitor daemon didn't answer within 5 s, " +
       "or answered in a shape the watch can't read.");
-    assert.match(notClosed ?? "", /^The watch of the folder a didn't close cleanly, and a new watch starts: .*null bytes/);
-    assert.deepEqual([daemons.length, daemons[0]?.stops, second?.isLive], [2, 1, true]);
+    assert.match(notClosed ?? "", /^The watch of the folder a didn't close cleanly: .*null bytes/);
+    assert.deepEqual([opener.daemons.length, opener.daemons[0]?.stops, second?.isLive], [2, 1, true]);
     assert.deepEqual(await watches.changesOfAsync(store, "/folder"), new WatchedChanges("c2", []));
   });
 
   it("logs why the watch whose daemon exited didn't close, at the next whole capture, and starts the new one", async () => {
     const log = new FakeModuleLog();
-    const daemons: Daemon[] = [];
-    const linkFolders: (string | null)[] = ["link\0folder", null];
-    const watches = new FolderWatches(async (_store, _folder, note, lose) => {
-      const daemon = new Daemon(new FsmonitorAnswer("t1", []), new FsmonitorAnswer("t2", []), new FsmonitorAnswer("t3", []));
-      daemons.push(daemon);
-      return await FsmonitorWatch.openAsync(daemon.start, new FsmonitorEndpoint("endpoint", linkFolders.shift() ?? null), daemon.query, note, lose,
-        new ManualClock(), 0);
-    }, log);
+    const opener = new DaemonOpener(["link\0folder", null]);
+    const watches = new FolderWatches(opener.open, log);
     (await watches.beginAsync(store, "/folder", true))?.keep("c1", true);
 
-    daemons[0]?.exit(new ProcessExit(1, null));
+    opener.daemons[0]?.exit(new ProcessExit(1, null));
     await setImmediate();
     const second = await watches.beginAsync(store, "/folder", true);
     second?.keep("c2", true);
     const [ended, notClosed] = CheckpointsContext.messagesOf(log);
 
     assert.equal(ended, "The watch of the folder a ended, so this capture walks it and starts the watch again: Git's fsmonitor daemon exited.");
-    assert.match(notClosed ?? "", /^The watch of the folder a didn't close cleanly, and a new watch starts: .*null bytes/);
-    assert.deepEqual([daemons.length, second?.isLive], [2, true]);
+    assert.match(notClosed ?? "", /^The watch of the folder a didn't close cleanly: .*null bytes/);
+    assert.deepEqual([opener.daemons.length, second?.isLive], [2, true]);
     assert.deepEqual(await watches.changesOfAsync(store, "/folder"), new WatchedChanges("c2", []));
   });
 
@@ -208,13 +192,31 @@ describe("FolderWatches", { concurrency: true }, () => {
     await watches.beginAsync(other, "/other", true);
     await watches.beginAsync(new FolderStore("/module", "c"), "/third", true);
 
-    watches.close(store);
-    watches.close(store);
+    await watches.closeAsync(store);
+    await watches.closeAsync(store);
     const afterClose = opener.handles.map(u => u.closed);
-    watches.closeAll();
+    await watches.closeAllAsync();
 
     assert.deepEqual(afterClose, [1, 0, 0]);
     assert.deepEqual(opener.handles.map(u => u.closed), [1, 1, 1]);
     assert.deepEqual([await watches.changesOfAsync(store, "/folder"), await watches.changesOfAsync(other, "/other")], [null, null]);
+  });
+
+  it("logs why each watch didn't close, with its store, when the store goes and when the module stops", async () => {
+    const log = new FakeModuleLog();
+    const opener = new DaemonOpener(["link\0a", "link\0b", null]);
+    const watches = new FolderWatches(opener.open, log);
+    await watches.beginAsync(store, "/folder", true);
+    await watches.beginAsync(new FolderStore("/module", "b"), "/other", true);
+    await watches.beginAsync(new FolderStore("/module", "c"), "/third", true);
+
+    await watches.closeAsync(store);
+    const afterClose = CheckpointsContext.messagesOf(log).length;
+    await watches.closeAllAsync();
+    const messages = CheckpointsContext.messagesOf(log);
+
+    assert.deepEqual([afterClose, messages.length, opener.daemons.map(u => u.stops)], [1, 2, [1, 1, 1]]);
+    assert.match(messages[0] ?? "", /^The watch of the folder a didn't close cleanly: .*null bytes/);
+    assert.match(messages[1] ?? "", /^The watch of the folder b didn't close cleanly: .*null bytes/);
   });
 });

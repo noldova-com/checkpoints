@@ -180,7 +180,7 @@ export class CheckpointsHost extends CheckpointsService {
         return new DeleteFolderResult(DeleteFolderOutcome.HeldUp);
       await this.git.stopStoreAsync(store);
       this.lister.forget(store);
-      this.watches.close(store);
+      await this.watches.closeAsync(store);
       await this.deleter.deleteAsync(store, stopped);
       return new DeleteFolderResult(DeleteFolderOutcome.Deleted);
     }, signal);
@@ -240,7 +240,7 @@ export class CheckpointsHost extends CheckpointsService {
     await Promise.allSettled(this.operations);
     await this.sweeping;
     await this.starting;
-    this.watches.closeAll();
+    await this.watches.closeAllAsync();
     await this.git.stopAllAsync();
   }
 
