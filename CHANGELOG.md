@@ -4,6 +4,14 @@
 
 Each version's section is written by the pull request that changes the version, from the pull requests merged since the previous version; other pull requests don't edit this file.
 
+## 0.0.16
+
+- After a burst of changes, a capture keeps using the folder's watch. When the watch ended as the capture asked it what changed, as when its daemon exited or stopped answering, the capture logs why, waits for the old daemon to stop and starts the watch again before its own walk, so the capture after it walks only what changed. A change to a `.gitignore` or to a repository's `.git` makes the watch forget its base, as a "may have missed changes" answer does, and keeps the daemon, rather than ending the watch (#176).
+- A file a capture read is not read again once it settles: the index takes each capture's own start, including one that walked only what the watch saw or only given paths. An entry carried unread that was within two seconds of the earlier start is smudged, as Git smudges a racily clean entry, so only that file is read again (#176).
+- A watched walk and a capture's read phase look each path up in sets rather than going through every path the watch saw, so neither costs more than a whole walk of the folder. On the Windows test machine, with 82,000 paths, reading 14,000 new files went from 19.9 s to 6.0 s, and the capture after them read no file again rather than 14,000 (#176).
+- A watch that fails to close, as when its link's folder can't be removed, is logged with the folder's identity, at the next whole capture, when the folder's store is deleted and when the module stops, rather than going unhandled (#176).
+- The module takes Noldova Desktop 0.0.38 or later: `module.json`'s `noldovaDesktop` range and the `@noldova/desktop.*` peers start at 0.0.38 (#174).
+
 ## 0.0.15
 
 - Checkpoints reports its running work to Noldova Desktop with `beginWork`, so the question before an update restart or a quit lists it, such as "Saving a checkpoint of <folder>." A capture, a restore and a folder's delete are reported while they run in their folder's queue, and each housekeeping pass while it runs; a list, a compare, a read, a restore preview and a storage read report nothing. Stopping that work cancels the operation as a cancel request would, leaving no checkpoint from a stopped capture, and a stopped housekeeping pass logs nothing (#170).
