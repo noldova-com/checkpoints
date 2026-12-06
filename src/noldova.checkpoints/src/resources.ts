@@ -186,6 +186,7 @@ export class Resources {
   public static readonly housekeepingDelay: number = 30_000;
   public static readonly housekeepingDone: string = "done";
   public static readonly housekeepingFile: string = "housekeeping.json";
+  public static readonly housekeepingWork: string = "Packing a folder's stored checkpoints.";
   public static readonly housekeepingLowSpace: string = "not enough free space";
   public static readonly housekeepingRecordModel: string = "HousekeepingRecord";
   public static readonly hunkStart: string = "\n@@";
@@ -599,6 +600,18 @@ export class Resources {
 
   public static formatHexEscape(byte: number): string {
     return `\\x${byte.toString(16).padStart(2, "0")}`;
+  }
+
+  public static formatCaptureWork(folder: string): string {
+    return `Saving a checkpoint of ${folder}.`;
+  }
+
+  public static formatDeleteWork(folder: string): string {
+    return `Deleting the checkpoints of ${folder}.`;
+  }
+
+  public static formatRestoreWork(folder: string): string {
+    return `Restoring ${folder} to a checkpoint.`;
   }
 
   public static formatHousekeepingFailed(identity: string, reason: string): string {

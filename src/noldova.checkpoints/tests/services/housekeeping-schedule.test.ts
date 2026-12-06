@@ -134,6 +134,26 @@ describe("HousekeepingSchedule", { concurrency: true }, () => {
     assert.equal(fixture.passes.signals.length, 1);
   });
 
+  it("reports a running pass as work until it ends, and stops a pass whose work the person stops, logging nothing", async () => {
+    const fixture = new ScheduleFixture();
+    const work = "Packing a folder's stored checkpoints.";
+    await fixture.requestAsync(true);
+    await fixture.elapseAsync(delay);
+    fixture.passes.passAsync = signal => new Promise((_resolve, reject) => {
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+    });
+    await fixture.requestAsync(true);
+    await fixture.elapseAsync(delay);
+    const running = fixture.work.descriptions;
+
+    fixture.work.cancelAll();
+    await setImmediate();
+
+    assert.deepEqual([running, fixture.passes.signals.map(t => t.aborted), fixture.workReports, CheckpointsContext.messagesOf(fixture.log)],
+      [[work], [false, true], [[work], [], [work], []], []]);
+    await fixture.schedule.stopAsync();
+  });
+
   it("runs no pass once stopped while a folder's delay is pending", async () => {
     const fixture = new ScheduleFixture();
 
