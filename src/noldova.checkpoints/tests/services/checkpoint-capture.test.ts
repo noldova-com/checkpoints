@@ -916,8 +916,9 @@ describe("CheckpointCapture", { concurrency: true }, () => {
     for (const each of [harness, settled, first])
       await each.checkpointAsync("Before discard", ["src"]);
     const entries = JsonFixture.objectsOf((await harness.readStoreFileAsync("index"))["entries"]).map(u => u["path"]);
+    const racy = (await lstat(path.join(harness.folder, "a.txt"), { bigint: true })).mtimeNs;
 
-    assert.deepEqual([(await harness.readStoreFileAsync("index"))["start"], entries], [String(BigInt(atCapture.getTime() + 2_000) * 1_000_000n), ["a.txt", "src/b.txt"]]);
+    assert.deepEqual([(await harness.readStoreFileAsync("index"))["start"], entries], [String(racy + 2_000_000_000n), ["a.txt", "src/b.txt"]]);
     assert.equal((await settled.readStoreFileAsync("index"))["start"], String(settled.clock.fileTime()));
     assert.equal((await first.readStoreFileAsync("index"))["start"], String(first.clock.fileTime()));
   });
