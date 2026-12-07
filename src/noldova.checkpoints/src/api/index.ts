@@ -8,6 +8,7 @@
 
 export { CheckpointFileMissingException } from "../exceptions/checkpoint-file-missing.exception.ts";
 export { CheckpointsException } from "../exceptions/checkpoints.exception.ts";
+export { FolderWalkStalledException } from "../exceptions/folder-walk-stalled.exception.ts";
 export { GitException } from "../exceptions/git.exception.ts";
 export { GitExitedException } from "../exceptions/git-exited.exception.ts";
 export { GitManifestInvalidException } from "../exceptions/git-manifest-invalid.exception.ts";

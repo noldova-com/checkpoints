@@ -119,7 +119,7 @@ export class CheckpointsHost extends CheckpointsService {
       new GitLimits(Resources.methodTimeoutMilliseconds, Resources.batchIdleMilliseconds, Resources.processIdleDelay, Resources.processStopMilliseconds), clock);
     this.git = git;
     this.log = context.log;
-    const walker = new FolderWalker(platform);
+    const walker = new FolderWalker(platform, clock);
     this.watches = new FolderWatches(Object.isNull(openWatch) ? null : async (store, folder, note, lose) => await openWatch(git, store, folder, note, lose),
       context.log);
     const objects = new ObjectReader(git);
