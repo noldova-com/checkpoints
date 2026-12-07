@@ -7,6 +7,8 @@
  */
 
 import assert from "node:assert/strict";
+import { writeFile } from "node:fs/promises";
+import path from "node:path";
 import { describe, it } from "node:test";
 
 import "@noldova/context.core";
@@ -14,6 +16,7 @@ import { RestoreOutcome, RestoreRequest } from "@noldova/checkpoints.protocol";
 
 import { JournalRecordType } from "../../src/models/journal-record-type.ts";
 import { Resources } from "../../src/resources.ts";
+import { AccessFixture } from "../fixtures/access.fixture.ts";
 import { CheckpointsContext } from "../fixtures/checkpoints-context.fixture.ts";
 import { CheckpointsHarness } from "../fixtures/checkpoints-harness.fixture.ts";
 import { PreparedRestore } from "../fixtures/prepared-restore.fixture.ts";
@@ -73,6 +76,32 @@ describe("RestoreRunner's undo", { concurrency: true }, () => {
     assert.deepEqual(await harness.snapshotAsync(), saved);
     const logged = CheckpointsContext.messagesOf(harness.context.log).filter(u => u.startsWith("The restore of the folder"));
     assert.equal(logged.length, 1);
-    assert.ok(logged[0]?.startsWith(Resources.formatUndoNotPlanned(CheckpointsHarness.identity, "")), logged[0]);
+    assert.ok(logged[0]?.startsWith(Resources.formatUndoNotPlanned(CheckpointsHarness.identity, "")) === true, String(logged[0]));
+  });
+
+  it("returns no undo, with nothing logged, for a restore that finished but holds the folder up while it can't clean up", { skip: AccessFixture.isRoot ? "root reads past any file mode" : false }, async t => {
+    const harness = await CheckpointsHarness.startAsync(t);
+    const { checkpoint } = await PreparedRestore.prepareAsync(harness);
+    const plan = await harness.planAsync(checkpoint);
+    let held = "";
+    const service = await harness.createServiceAsync(ServiceSeams.system.withJournals(file => new ScriptedJournal(file, async record => {
+      if (record.type !== JournalRecordType.Cleaning)
+        return;
+      held = await RestoreFolder.of(harness).asideOfAsync("g");
+      await writeFile(path.join(held, "x.txt"), "written after it was moved aside");
+      await AccessFixture.denyRemovingAsync(held);
+    })));
+
+    try {
+      const result = await service.restoreAsync(new RestoreRequest(harness.reference, plan, true));
+
+      assert.equal(result.outcome, RestoreOutcome.Restored);
+      assert.equal(result.undo, null);
+      assert.deepEqual(CheckpointsContext.messagesOf(harness.context.log).filter(u => u.startsWith("The restore of the folder")), []);
+    }
+    finally {
+      if (held !== "" && await RestoreFolder.existsAsync(held))
+        await AccessFixture.allowRemovingAsync(held);
+    }
   });
 });
