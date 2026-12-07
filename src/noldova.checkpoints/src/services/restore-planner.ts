@@ -211,15 +211,13 @@ export class RestorePlanner {
     });
   }
 
-  // The paths the checkpoints couldn't read or left out as too large, which a walk of the whole folder tries again.
+  // The paths the checkpoints couldn't read or left out as too large, which a walk of the whole folder tries again; a
+  // checkpoint's large files are among its unread paths.
   private static leftOutPaths(records: readonly CheckpointRecord[]): readonly string[] {
     const paths: string[] = [];
-    for (const record of records) {
+    for (const record of records)
       for (const unread of record.checkpoint.unreadPaths)
         paths.push(unread.path);
-      for (const large of record.largeFiles)
-        paths.push(large.path);
-    }
     return paths;
   }
 
