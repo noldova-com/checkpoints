@@ -135,11 +135,10 @@ export class RestorePlanner {
     const base = await this.loader.readRecordAsync(store, changes.checkpoint, signal);
     if (base?.checkpoint.mode !== record.checkpoint.mode)
       return null;
-    const differing = (t: readonly string[], u: readonly string[]): readonly string[] => [...t.filter(v => !u.includes(v)), ...u.filter(v => !t.includes(v))];
     const paths = [...new Set([
       ...await this.loader.listChangedAsync(store, record.checkpoint.id, changes.checkpoint, signal), ...changes.paths,
-      ...[base, record].flatMap(t => [...t.checkpoint.unreadPaths.map(u => u.path), ...t.largeFiles.map(u => u.path)]),
-      ...differing(base.emptyFolders, record.emptyFolders)
+      ...RestorePlanner.leftOutPaths([base, record]),
+      ...RestorePlanner.differing(base.emptyFolders, record.emptyFolders)
     ])];
     const baseListing = new LoadedCheckpoint(base, await this.loader.listCheckpointAsync(store, base, signal, paths));
     const now = await this.loader.loadFolderSinceAsync(store, folder, record.checkpoint.mode, signal, paths, baseListing);
@@ -150,6 +149,15 @@ export class RestorePlanner {
 
   private static bytesToWrite(steps: readonly RestoreStep[]): number {
     return steps.reduce((t, u) => t + (u.after?.size ?? 0), 0);
+  }
+
+  private static differing(first: readonly string[], second: readonly string[]): readonly string[] {
+    const paths: string[] = [];
+    for (const [side, other] of [[first, new Set(second)], [second, new Set(first)]] as const)
+      for (const path of side)
+        if (!other.has(path))
+          paths.push(path);
+    return paths;
   }
 
   private static findStays(now: SideListing, saved: SideListing, walk: WalkKeeps): Map<string, KeepReason> {
@@ -201,6 +209,18 @@ export class RestorePlanner {
         stays.set(t.path, reason);
       return Object.isUndefined(reason);
     });
+  }
+
+  // The paths the checkpoints couldn't read or left out as too large, which a walk of the whole folder tries again.
+  private static leftOutPaths(records: readonly CheckpointRecord[]): readonly string[] {
+    const paths: string[] = [];
+    for (const record of records) {
+      for (const unread of record.checkpoint.unreadPaths)
+        paths.push(unread.path);
+      for (const large of record.largeFiles)
+        paths.push(large.path);
+    }
+    return paths;
   }
 
   private static spaceNeeded(steps: readonly RestoreStep[]): number {

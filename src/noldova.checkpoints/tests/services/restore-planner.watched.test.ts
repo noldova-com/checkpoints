@@ -37,7 +37,9 @@ describe("RestorePlanner's preview with the folder's watch", () => {
     const first = await watched.prepareAsync();
     const { harness } = watched;
     await harness.writeAsync("a.txt", "alpha 2");
-    watched.watch.change("a.txt");
+    await mkdir(path.join(harness.folder, "made-empty"));
+    await harness.writeAsync("large.bin", Buffer.alloc(10 * 1024 * 1024 + 1));
+    watched.watch.change("a.txt", "made-empty", "large.bin");
     await watched.captureAsync();
     await harness.writeAsync("logs/l.txt", "log");
     await rm(path.join(harness.folder, "build"), { recursive: true });
@@ -51,11 +53,11 @@ describe("RestorePlanner's preview with the folder's watch", () => {
     const [repositories, repositoriesWalked] = await watched.previewBothAsync(first);
 
     assert.deepEqual(ignored, ignoredWalked);
-    assert.deepEqual(WatchedPreview.staysOf(ignored), [{ path: "logs", reason: "Ignored" }, { path: "vendor", reason: "RepositoryFolder" },
+    assert.deepEqual(WatchedPreview.staysOf(ignored), [{ path: "large.bin", reason: "TooLarge" }, { path: "logs", reason: "Ignored" }, { path: "vendor", reason: "RepositoryFolder" },
       { path: "vendor/lib", reason: "RepositoryFolder" }, { path: "vendor/lib/.git", reason: "Repository" }]);
     assert.ok(!ignoredListed.includes("deep"));
     assert.deepEqual(repositories, repositoriesWalked);
-    assert.deepEqual(WatchedPreview.staysOf(repositories), [{ path: "logs", reason: "Ignored" }, { path: "tool", reason: "RepositoryFolder" },
+    assert.deepEqual(WatchedPreview.staysOf(repositories), [{ path: "large.bin", reason: "TooLarge" }, { path: "logs", reason: "Ignored" }, { path: "tool", reason: "RepositoryFolder" },
       { path: "tool/.git", reason: "Repository" }]);
   });
 
