@@ -30,7 +30,7 @@ describe("RestoreRunner on a moved-aside folder gone before its walk", () => {
     await harness.writeAsync("d/x.txt", "x");
     const plan = await harness.planAsync(checkpoint);
     let aside: string | null = null;
-    ListingFixture.beforeListing(t, [() => aside, async folder => await rm(folder, { recursive: true })]);
+    ListingFixture.beforeListing(t, { folder: () => aside, changeAsync: async folder => await rm(folder, { recursive: true }) });
     const service = await harness.createServiceAsync(ServiceSeams.system.withJournals(file => new ScriptedJournal(file, async record => {
       if (record.type === JournalRecordType.Aside)
         aside = await RestoreFolder.of(harness).asideOfAsync("d");

@@ -21,7 +21,7 @@ describe("CheckpointCapture on a folder deleted while it walks", () => {
     const harness = await CheckpointsHarness.startAsync(t);
     await harness.writeAsync("sub/a.txt", "a");
     await harness.writeAsync("z.txt", "z");
-    ListingFixture.beforeListing(t, [() => path.join(harness.folder, "sub"), async () => await rm(harness.folder, { recursive: true })]);
+    ListingFixture.beforeListing(t, { folder: () => path.join(harness.folder, "sub"), changeAsync: async () => await rm(harness.folder, { recursive: true }) });
 
     const result = await harness.captureAsync(null);
 

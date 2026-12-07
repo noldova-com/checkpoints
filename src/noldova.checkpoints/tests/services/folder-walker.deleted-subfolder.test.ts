@@ -34,7 +34,7 @@ describe("FolderWalker on a subfolder deleted while it walks", () => {
   it("keeps no time for a folder deleted while it walks what the folder holds, so the folder above it decides", async t => {
     const folder = await folderAsync(t);
     await writeAsync(folder, "sub/inner/x.ts", "x");
-    ListingFixture.beforeListing(t, [() => path.join(folder, "sub", "inner"), async () => await rm(path.join(folder, "sub"), { recursive: true })]);
+    ListingFixture.beforeListing(t, { folder: () => path.join(folder, "sub", "inner"), changeAsync: async () => await rm(path.join(folder, "sub"), { recursive: true }) });
 
     const result = await new FolderWalker(process.platform).walkAsync(folder, CaptureMode.EveryFile, new AbortController().signal);
 
