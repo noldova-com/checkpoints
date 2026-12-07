@@ -22,6 +22,7 @@ export class ListingFixture {
     const readdir = promises.readdir;
     const listing = t.mock.method(promises, "readdir", async (...args: Parameters<typeof readdir>) => {
       listed.push(path.relative(folder, path.resolve(String(args[0]))).split(path.sep).join("/"));
+
       return await readdir(...args);
     });
     syncBuiltinESMExports();
@@ -29,6 +30,7 @@ export class ListingFixture {
       listing.mock.restore();
       syncBuiltinESMExports();
     });
+
     return listed;
   }
 
@@ -41,6 +43,7 @@ export class ListingFixture {
         pending.splice(pending.indexOf(moment), 1);
         await moment.changeAsync(folder);
       }
+
       return await readdir(...args);
     });
     syncBuiltinESMExports();

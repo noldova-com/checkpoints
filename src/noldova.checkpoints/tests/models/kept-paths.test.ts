@@ -16,23 +16,11 @@ import { JsonException } from "@noldova/context.json";
 
 import { UnsupportedStoreFormatException } from "../../src/api/index.ts";
 import { KeptPaths } from "../../src/models/kept-paths.ts";
-import { WalkResult } from "../../src/models/walk-result.ts";
+import { WalkResultFixture } from "../fixtures/walk-result.fixture.ts";
 
 describe("KeptPaths", { concurrency: true }, () => {
-  const walkOf = (ignored: readonly string[], repositories: readonly string[]): WalkResult => {
-    const walk = new WalkResult(null);
-    for (const path of ignored)
-      walk.addIgnoredPath(path);
-    for (const path of repositories) {
-      walk.addRepositoryPath(path);
-      if (path.toLowerCase().endsWith(".git"))
-        walk.addRepositoryFolder(path.slice(0, Math.max(0, path.lastIndexOf("/"))));
-    }
-    return walk;
-  };
-
   it("marks the folder that holds a repository's own name and each folder above it, as a walk does, and none for a path kept under another name", () => {
-    const walk = walkOf([], [".git", "tool/.git", "vendor/lib/.git", "vendor/lib/x/.GIT", "alias"]);
+    const walk = WalkResultFixture.of([], [".git", "tool/.git", "vendor/lib/.git", "vendor/lib/x/.GIT", "alias"]);
 
     const kept = KeptPaths.of(walk, "c1");
 
@@ -44,7 +32,7 @@ describe("KeptPaths", { concurrency: true }, () => {
   it("keeps, after a walk of some paths, what that walk kept and, only outside those paths, what was kept before", () => {
     const before = new KeptPaths("c1", ["build", "src/out", "logs"], ["a/.git", "src/lib/.git"]);
 
-    const after = before.since(walkOf(["src/gen", "logs"], ["b/.git"]), ["src", "b"], "c2");
+    const after = before.since(WalkResultFixture.of(["src/gen", "logs"], ["b/.git"]), ["src", "b"], "c2");
 
     assert.equal(after.checkpoint, "c2");
     assert.deepEqual(after.ignoredPaths, ["build", "logs", "src/gen"]);

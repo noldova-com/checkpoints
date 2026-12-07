@@ -198,6 +198,7 @@ export class CheckpointsHost extends CheckpointsService {
     const store = new FolderStore(this.moduleFolder, request.folder.identity);
     const planned = await this.runAsync(store, request.folder.identity, false, null, async stopped => {
       await this.runner.recoverAsync(store, request.folder.identity, request.folder.path);
+
       return await this.planner.previewAsync(store, request.folder, request.checkpoint, request.paths, stopped);
     }, signal);
     return planned instanceof NoPlan ? new PreviewResult(planned.preview, null) : new PreviewResult(PreviewOutcome.Planned, planned.plan);

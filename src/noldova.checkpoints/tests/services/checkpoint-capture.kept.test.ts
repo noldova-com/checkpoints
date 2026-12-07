@@ -23,25 +23,23 @@ describe("CheckpointCapture's kept paths", () => {
     await harness.writeAsync("a.txt", "alpha");
     await harness.writeAsync("build/o.bin", "o");
     await harness.writeAsync("tool/.git/HEAD", "ref: refs/heads/main\n");
-    const keptAsync = async (): Promise<unknown> => await harness.readStoreFileAsync("kept.json");
-    const kept = (id: string, ignoredPaths: readonly string[]): unknown => ({ formatVersion: 1, checkpoint: id, ignoredPaths, repositoryPaths: ["tool/.git"] });
 
     const whole = await watched.captureAsync();
-    const wholeKept = await keptAsync();
+    const wholeKept = await watched.readKeptAsync();
     await harness.writeAsync("sub/build/x.bin", "x");
     watched.watch.change("sub", "sub/build", "sub/build/x.bin");
     const watchedOne = await watched.captureAsync();
-    const watchedKept = await keptAsync();
+    const watchedKept = await watched.readKeptAsync();
     await rm(path.join(harness.folder, "build"), { recursive: true });
     const given = await watched.captureAsync(["build"]);
-    const givenKept = await keptAsync();
+    const givenKept = await watched.readKeptAsync();
     await writeFile(path.join(harness.store, "kept.json"), JSON.stringify(wholeKept));
     await harness.writeAsync("a.txt", "alpha 2");
     watched.watch.change("a.txt");
     const again = await watched.captureAsync();
 
-    assert.deepEqual([wholeKept, watchedKept, givenKept, await keptAsync()],
-      [kept(whole.id, ["build"]), kept(watchedOne.id, ["build", "sub/build"]), kept(given.id, ["sub/build"]), kept(again.id, ["sub/build"])]);
+    assert.deepEqual([wholeKept, watchedKept, givenKept, await watched.readKeptAsync()], [WatchedPreview.keptOf(whole.id, ["build"]),
+      WatchedPreview.keptOf(watchedOne.id, ["build", "sub/build"]), WatchedPreview.keptOf(given.id, ["sub/build"]), WatchedPreview.keptOf(again.id, ["sub/build"])]);
     assert.deepEqual(watched.methods(), ["walk", "watched walk", "walk", "walk"]);
   });
 });

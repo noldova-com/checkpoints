@@ -116,6 +116,7 @@ export class RestorePlanner {
   ): Promise<PlanSides | null> {
     const saved = await this.loader.listCheckpointAsync(store, record, signal, paths);
     const walked = await this.loader.loadFolderWalkAsync(store, folder, record.checkpoint.mode, signal, narrowed);
+
     return Object.isNull(walked) ? null : new PlanSides(saved, walked.listing, walked.walk, walked.walk);
   }
 
@@ -144,7 +145,15 @@ export class RestorePlanner {
     const now = await this.loader.loadFolderSinceAsync(store, folder, record.checkpoint.mode, signal, paths, baseListing);
     if (Object.isNull(now) || !IgnoreRules.holdSameUnder(baseListing.listing.rules, now.walk.rules, paths))
       return null;
+
     return new PlanSides(await this.loader.listCheckpointAsync(store, record, signal, paths), now.listing, now.walk, kept.since(now.walk, paths, kept.checkpoint));
+  }
+
+  // Each path of one side that the other side's rules leave out stays as it is, as ignored.
+  private static addExcluded(stays: Map<string, KeepReason>, side: SideListing, other: SideListing): void {
+    for (const path of side.paths)
+      if (!stays.has(path) && other.excludes(path, side.entryOf(path)?.kind === PathKind.Folder))
+        stays.set(path, KeepReason.Ignored);
   }
 
   private static bytesToWrite(steps: readonly RestoreStep[]): number {
@@ -152,12 +161,10 @@ export class RestorePlanner {
   }
 
   private static differing(first: readonly string[], second: readonly string[]): readonly string[] {
-    const paths: string[] = [];
-    for (const [side, other] of [[first, new Set(second)], [second, new Set(first)]] as const)
-      for (const path of side)
-        if (!other.has(path))
-          paths.push(path);
-    return paths;
+    const inFirst = new Set(first);
+    const inSecond = new Set(second);
+
+    return [...first.filter(t => !inSecond.has(t)), ...second.filter(t => !inFirst.has(t))];
   }
 
   private static findStays(now: SideListing, saved: SideListing, walk: WalkKeeps): Map<string, KeepReason> {
@@ -168,10 +175,9 @@ export class RestorePlanner {
       stays.set(path, KeepReason.RepositoryFolder);
     for (const path of walk.ignoredPaths)
       stays.set(path, KeepReason.Ignored);
-    for (const [side, other] of [[now, saved], [saved, now]] as const)
-      for (const path of side.paths)
-        if (!stays.has(path) && other.excludes(path, side.entryOf(path)?.kind === PathKind.Folder))
-          stays.set(path, KeepReason.Ignored);
+    RestorePlanner.addExcluded(stays, now, saved);
+    RestorePlanner.addExcluded(stays, saved, now);
+
     return stays;
   }
 
@@ -218,6 +224,7 @@ export class RestorePlanner {
     for (const record of records)
       for (const unread of record.checkpoint.unreadPaths)
         paths.push(unread.path);
+
     return paths;
   }
 

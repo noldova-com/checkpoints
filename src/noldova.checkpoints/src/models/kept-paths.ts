@@ -44,6 +44,7 @@ export class KeptPaths implements WalkKeeps {
   public static fromJson(value: unknown): KeptPaths {
     const reader = StoreFormat.read(value, Resources.keptPathsModel, KeptPaths.FIELDS);
     StoreFormat.check(reader);
+
     return new KeptPaths(reader.readString(Resources.checkpointField), reader.readStringArray(Resources.ignoredPathsField), reader.readStringArray(Resources.repositoryPathsField));
   }
 
@@ -56,8 +57,9 @@ export class KeptPaths implements WalkKeeps {
   // before still is, as nothing changed there.
   public since(walk: WalkKeeps, paths: readonly string[], checkpoint: string): KeptPaths {
     const scope = new RestoreScope(paths);
-    const outside = (path: string): boolean => !scope.includes(path);
-    return new KeptPaths(checkpoint, [...this.ignoredPaths.filter(outside), ...walk.ignoredPaths], [...this.repositoryPaths.filter(outside), ...walk.repositoryPaths]);
+
+    return new KeptPaths(checkpoint, [...this.ignoredPaths.filter(t => !scope.includes(t)), ...walk.ignoredPaths],
+      [...this.repositoryPaths.filter(t => !scope.includes(t)), ...walk.repositoryPaths]);
   }
 
   public toJson(): JsonObject {
@@ -76,6 +78,7 @@ export class KeptPaths implements WalkKeeps {
     for (const path of repositoryPaths.filter(t => RepositoryName.matches(t.slice(t.lastIndexOf(Resources.relativePathSeparator) + 1))))
       for (let folder = RelativePath.parentOf(path); folder !== "" && !folders.has(folder); folder = RelativePath.parentOf(folder))
         folders.add(folder);
+
     return folders;
   }
 }

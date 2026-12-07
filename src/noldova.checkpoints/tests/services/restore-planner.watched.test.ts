@@ -12,8 +12,14 @@ import path from "node:path";
 import { describe, it } from "node:test";
 
 import "@noldova/context.core";
+import { CaptureRequest, PreviewRequest } from "@noldova/checkpoints.protocol";
 
+import { Clock } from "../../src/services/clock.ts";
+import { WatchOpeners } from "../../src/services/watch-openers.ts";
+import { CheckpointsHarness } from "../fixtures/checkpoints-harness.fixture.ts";
+import { FileEventsFixture } from "../fixtures/file-events.fixture.ts";
 import { ListingFixture } from "../fixtures/listing.fixture.ts";
+import { ServiceSeams } from "../fixtures/service-seams.fixture.ts";
 import { WatchedPreview } from "../fixtures/watched-preview.fixture.ts";
 
 describe("RestorePlanner's preview with the folder's watch", () => {
@@ -24,12 +30,12 @@ describe("RestorePlanner's preview with the folder's watch", () => {
     await watched.harness.writeAsync("c.txt", "new");
     watched.watch.change("a.txt", "c.txt");
 
-    const [preview, walked, listedByPreview] = await watched.previewBothAsync(first);
+    const both = await watched.previewBothAsync(first);
 
-    assert.deepEqual(preview, walked);
-    assert.deepEqual(WatchedPreview.staysOf(preview), [{ path: "build", reason: "Ignored" }, { path: "vendor", reason: "RepositoryFolder" },
+    assert.deepEqual(both.watched, both.walked);
+    assert.deepEqual(WatchedPreview.staysOf(both.watched), [{ path: "build", reason: "Ignored" }, { path: "vendor", reason: "RepositoryFolder" },
       { path: "vendor/lib", reason: "RepositoryFolder" }, { path: "vendor/lib/.git", reason: "Repository" }]);
-    assert.ok(!listedByPreview.includes("deep") && !listedByPreview.includes("deep/x") && !listedByPreview.includes("vendor/lib"));
+    assert.ok(!both.listed.includes("deep") && !both.listed.includes("deep/x") && !both.listed.includes("vendor/lib"));
   });
 
   it("keeps an ignored folder or a repository made or removed away from the earlier changes as a walk of the whole folder does", async t => {
@@ -45,20 +51,49 @@ describe("RestorePlanner's preview with the folder's watch", () => {
     await rm(path.join(harness.folder, "build"), { recursive: true });
     watched.watch.change("logs", "logs/l.txt", "build", "build/out.bin");
 
-    const [ignored, ignoredWalked, ignoredListed] = await watched.previewBothAsync(first);
+    const ignored = await watched.previewBothAsync(first);
     await harness.writeAsync("tool/.git/HEAD", "ref: refs/heads/main\n");
     await harness.writeAsync("tool/t.ts", "t");
     await rm(path.join(harness.folder, "vendor"), { recursive: true });
     watched.watch.change("tool", "tool/t.ts", "vendor", "vendor/lib", "vendor/lib/z.ts");
-    const [repositories, repositoriesWalked] = await watched.previewBothAsync(first);
+    const repositories = await watched.previewBothAsync(first);
 
-    assert.deepEqual(ignored, ignoredWalked);
-    assert.deepEqual(WatchedPreview.staysOf(ignored), [{ path: "large.bin", reason: "TooLarge" }, { path: "logs", reason: "Ignored" }, { path: "vendor", reason: "RepositoryFolder" },
+    assert.deepEqual(ignored.watched, ignored.walked);
+    assert.deepEqual(WatchedPreview.staysOf(ignored.watched), [{ path: "large.bin", reason: "TooLarge" }, { path: "logs", reason: "Ignored" }, { path: "vendor", reason: "RepositoryFolder" },
       { path: "vendor/lib", reason: "RepositoryFolder" }, { path: "vendor/lib/.git", reason: "Repository" }]);
-    assert.ok(!ignoredListed.includes("deep"));
-    assert.deepEqual(repositories, repositoriesWalked);
-    assert.deepEqual(WatchedPreview.staysOf(repositories), [{ path: "large.bin", reason: "TooLarge" }, { path: "logs", reason: "Ignored" }, { path: "tool", reason: "RepositoryFolder" },
+    assert.ok(!ignored.listed.includes("deep"));
+    assert.deepEqual(repositories.watched, repositories.walked);
+    assert.deepEqual(WatchedPreview.staysOf(repositories.watched), [{ path: "large.bin", reason: "TooLarge" }, { path: "logs", reason: "Ignored" }, { path: "tool", reason: "RepositoryFolder" },
       { path: "tool/.git", reason: "Repository" }]);
+  });
+
+  // On Windows the daemon names the files a capture read, so a second capture takes those in and becomes the watch's base.
+  it("keeps no ignored folder removed after the watch's base, as Git's fsmonitor daemon tells of it, as a walk of the whole folder does", async t => {
+    const harness = await CheckpointsHarness.startAsync(t);
+    await FileEventsFixture.requireTimelyAsync(path.join(harness.root, "file-events"));
+    harness.context.settings.write("checkpoints.followIgnoreFiles", true);
+    const service = await harness.createServiceAsync(ServiceSeams.system.withWatch(WatchOpeners.forPlatform(process.platform, Clock.system)));
+    const listed = ListingFixture.recordListings(t, harness.folder);
+    await harness.writeAsync(".gitignore", "build/\n");
+    await harness.writeAsync("deep/x/y.txt", "y");
+    await harness.writeAsync("build/sub/out.bin", "out");
+    const first = (await service.captureAsync(new CaptureRequest(harness.reference, null, null, null))).checkpoint;
+    assert.ok(!Object.isNull(first));
+    await service.captureAsync(new CaptureRequest(harness.reference, null, null, null));
+    const daemon = harness.context.started.find(u => u.command === "fsmonitor--daemon");
+    await rm(path.join(harness.folder, "build"), { recursive: true });
+    const start = listed.length;
+
+    const preview = (await service.previewRestoreAsync(new PreviewRequest(harness.reference, first.id, null))).toJson();
+    const listedByPreview = listed.slice(start);
+    const walked = (await (await harness.createServiceAsync(ServiceSeams.system)).previewRestoreAsync(new PreviewRequest(harness.reference, first.id, null))).toJson();
+    await service.stopAsync();
+    await daemon?.owned.exited;
+
+    FileEventsFixture.requireCookieSeen(daemon?.written.join("") ?? "");
+    assert.deepEqual(preview, walked);
+    assert.deepEqual(WatchedPreview.staysOf(preview), []);
+    assert.ok(!listedByPreview.includes("deep/x"));
   });
 
   it("walks the whole folder, as a preview with no watch does, before the service has a watch", async t => {
@@ -66,10 +101,10 @@ describe("RestorePlanner's preview with the folder's watch", () => {
     await watched.harness.writeAsync("deep/x/y.txt", "y");
     const notYet = await watched.harness.checkpointAsync(null);
 
-    const [preview, walked, listed] = await watched.previewBothAsync(notYet);
+    const both = await watched.previewBothAsync(notYet);
 
-    assert.deepEqual(preview, walked);
-    assert.ok(listed.includes("deep/x"));
+    assert.deepEqual(both.watched, both.walked);
+    assert.ok(both.listed.includes("deep/x"));
   });
 
   it("walks the whole folder, as a preview with no watch does, whenever the watch can't vouch for what it kept", async t => {
@@ -79,23 +114,23 @@ describe("RestorePlanner's preview with the folder's watch", () => {
     await harness.writeAsync("a.txt", "alpha 2");
     watched.watch.change("a.txt");
     watched.watch.missChanges();
-    const [missed, missedWalked, missedListed] = await watched.previewBothAsync(first);
+    const missed = await watched.previewBothAsync(first);
     await watched.captureAsync();
     const older = await readFile(path.join(harness.store, "kept.json"));
     await harness.writeAsync("c.txt", "new");
     watched.watch.change("c.txt");
     await watched.captureAsync();
     await writeFile(path.join(harness.store, "kept.json"), older);
-    const [stale, staleWalked, staleListed] = await watched.previewBothAsync(first);
+    const stale = await watched.previewBothAsync(first);
     harness.context.settings.write("checkpoints.followIgnoreFiles", false);
     await watched.captureAsync();
     harness.context.settings.write("checkpoints.followIgnoreFiles", true);
     await mkdir(path.join(harness.folder, "empty"));
     watched.watch.change("empty");
-    const [mode, modeWalked, modeListed] = await watched.previewBothAsync(first);
+    const mode = await watched.previewBothAsync(first);
 
-    assert.deepEqual([missed, stale, mode], [missedWalked, staleWalked, modeWalked]);
-    assert.deepEqual([missedListed, staleListed, modeListed].map(u => u.includes("deep/x")), [true, true, true]);
+    assert.deepEqual([missed.watched, stale.watched, mode.watched], [missed.walked, stale.walked, mode.walked]);
+    assert.deepEqual([missed, stale, mode].map(u => u.listed.includes("deep/x")), [true, true, true]);
   });
 
   it("answers FolderMissing, as a walk of the whole folder does, when the folder goes while the watch's paths are walked", async t => {
@@ -104,7 +139,7 @@ describe("RestorePlanner's preview with the folder's watch", () => {
     const { harness } = watched;
     await harness.writeAsync("a.txt", "alpha 2");
     watched.watch.change("a.txt");
-    ListingFixture.beforeListing(t, [() => harness.folder, async () => await rename(harness.folder, `${harness.folder}-moved`)]);
+    ListingFixture.beforeListing(t, { folder: () => harness.folder, changeAsync: async () => await rename(harness.folder, `${harness.folder}-moved`) });
 
     const preview = await watched.previewAsync(first);
 

@@ -320,6 +320,7 @@ export class CheckpointCapture {
   private static async keepAsync(store: FolderStore, walk: WalkResult, paths: readonly string[] | null, previous: string | null, checkpoint: string): Promise<void> {
     if (Object.isNull(paths)) {
       await StoreFile.writeAsync(store.keptFile, KeptPaths.of(walk, checkpoint).toJson());
+
       return;
     }
     const before = await KeptPaths.readAsync(store.keptFile);

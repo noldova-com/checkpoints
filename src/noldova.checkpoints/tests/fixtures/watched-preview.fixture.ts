@@ -14,8 +14,10 @@ import { CaptureRequest, type Checkpoint, PreviewRequest } from "@noldova/checkp
 import type { JsonObject } from "@noldova/context.json";
 
 import type { CheckpointsHost } from "../../src/services/checkpoints-host.ts";
+import { BothPreviews } from "./both-previews.fixture.ts";
 import { CheckpointsContext } from "./checkpoints-context.fixture.ts";
 import { CheckpointsHarness } from "./checkpoints-harness.fixture.ts";
+import { JsonFixture, type JsonFields } from "./json.fixture.ts";
 import { ListingFixture } from "./listing.fixture.ts";
 import { ServiceSeams } from "./service-seams.fixture.ts";
 import { WatchFixture } from "./watch.fixture.ts";
@@ -23,11 +25,12 @@ import { WatchFixture } from "./watch.fixture.ts";
 // A folder whose service has a watch the test tells of each change, and a service with none, whose preview walks the whole
 // folder, to hold the watched preview to.
 export class WatchedPreview {
+  private readonly walking: CheckpointsHost;
+
   public readonly harness: CheckpointsHarness;
   public readonly listed: readonly string[];
   public readonly service: CheckpointsHost;
   public readonly watch: WatchFixture;
-  private readonly walking: CheckpointsHost;
 
   private constructor(harness: CheckpointsHarness, service: CheckpointsHost, walking: CheckpointsHost, watch: WatchFixture, listed: readonly string[]) {
     this.harness = harness;
@@ -41,13 +44,19 @@ export class WatchedPreview {
     const harness = await CheckpointsHarness.startAsync(t);
     harness.context.settings.write("checkpoints.followIgnoreFiles", true);
     const watch = new WatchFixture();
+
     return new WatchedPreview(harness, await harness.createServiceAsync(ServiceSeams.system.withWatch(watch.open)), await harness.createServiceAsync(ServiceSeams.system), watch,
       ListingFixture.recordListings(t, harness.folder));
   }
 
+  // The kept paths a capture writes for the checkpoint, with the folder's one repository, tool/.git.
+  public static keptOf(checkpoint: string, ignoredPaths: readonly string[]): JsonObject {
+    return { formatVersion: 1, checkpoint, ignoredPaths: [...ignoredPaths], repositoryPaths: ["tool/.git"] };
+  }
+
   // What a preview keeps as it is, from its result.
   public static staysOf(preview: JsonObject): unknown {
-    return JSON.parse(JSON.stringify(preview))["plan"]["stays"];
+    return JsonFixture.fieldOf(JsonFixture.fieldOf(preview, "plan"), "stays");
   }
 
   // A folder with files deep down that no change reaches, an ignored folder and a nested repository, captured whole.
@@ -58,21 +67,24 @@ export class WatchedPreview {
     await this.harness.writeAsync("build/out.bin", "out");
     await this.harness.writeAsync("vendor/lib/.git/HEAD", "ref: refs/heads/main\n");
     await this.harness.writeAsync("vendor/lib/z.ts", "z");
+
     return await this.captureAsync();
   }
 
   // Previews the checkpoint with the watch, then by a walk of the whole folder, and gives both and the folders the watched
   // preview listed.
-  public async previewBothAsync(checkpoint: Checkpoint): Promise<readonly [JsonObject, JsonObject, readonly string[]]> {
+  public async previewBothAsync(checkpoint: Checkpoint): Promise<BothPreviews> {
     const start = this.listed.length;
     const preview = await this.previewAsync(checkpoint);
     const listed = this.listed.slice(start);
-    return [preview, await this.walkAsync(checkpoint), listed];
+
+    return new BothPreviews(preview, await this.walkAsync(checkpoint), listed);
   }
 
   public async captureAsync(paths: readonly string[] | null = null): Promise<Checkpoint> {
     const result = await this.service.captureAsync(new CaptureRequest(this.harness.reference, null, null, paths));
     assert.ok(!Object.isNull(result.checkpoint));
+
     return result.checkpoint;
   }
 
@@ -83,6 +95,10 @@ export class WatchedPreview {
 
   public async previewAsync(checkpoint: Checkpoint): Promise<JsonObject> {
     return (await this.service.previewRestoreAsync(new PreviewRequest(this.harness.reference, checkpoint.id, null))).toJson();
+  }
+
+  public async readKeptAsync(): Promise<JsonFields> {
+    return await this.harness.readStoreFileAsync("kept.json");
   }
 
   public async walkAsync(checkpoint: Checkpoint): Promise<JsonObject> {
