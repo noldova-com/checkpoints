@@ -681,6 +681,10 @@ export class Resources {
     return `Removing the deleted store ${folder} failed, so it is removed again when the module next starts: ${reason}`;
   }
 
+  public static formatUndoNotPlanned(identity: string, reason: string): string {
+    return `The restore of the folder ${identity} finished, but the plan that undoes it couldn't be made: ${reason}`;
+  }
+
   public static formatRestoreFailed(identity: string, reason: string): string {
     return `A restore of the folder ${identity} stopped, and rolls back: ${reason}`;
   }
