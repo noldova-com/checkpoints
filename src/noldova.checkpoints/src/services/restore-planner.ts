@@ -164,7 +164,7 @@ export class RestorePlanner {
     const inFirst = new Set(first);
     const inSecond = new Set(second);
 
-    return [...first.filter(t => !inSecond.has(t)), ...second.filter(t => !inFirst.has(t))];
+    return [...first, ...second].filter(t => !inFirst.has(t) || !inSecond.has(t));
   }
 
   private static findStays(now: SideListing, saved: SideListing, walk: WalkKeeps): Map<string, KeepReason> {
