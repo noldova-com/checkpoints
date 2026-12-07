@@ -12,7 +12,7 @@ import { Exception, type ExceptionOptions } from "@noldova/context.exceptions";
 import type { IRuntimePart, IRuntimePartContext, ModuleActivationException } from "@noldova/desktop.runtime";
 
 /**
- * The base of every exception the checkpoints module defines. Its subclasses: {@link GitException}, {@link GitManifestInvalidException},
+ * The base of every exception the checkpoints module defines. Its subclasses: {@link FolderWalkStalledException}, {@link GitException}, {@link GitManifestInvalidException},
  * {@link GitMissingException} and {@link StoreException}. A failure of the system itself, such as a store the system won't let it move
  * aside, passes as Node's own error where a member says so.
  *

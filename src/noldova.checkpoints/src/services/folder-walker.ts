@@ -54,6 +54,7 @@ export class FolderWalker {
     const halt = (): void => reject(deadline.hasExpired ? new FolderWalkStalledException(folder, this.idleMilliseconds) : signal.reason);
     deadline.signal.addEventListener("abort", halt, { once: true });
     try {
+      deadline.signal.throwIfAborted();
       return await Promise.race([Failures.recoverAsync(this.walkFolderAsync(folder, mode, scope, deadline), t => Failures.isAbsent(t), null), stalled]);
     }
     finally {
