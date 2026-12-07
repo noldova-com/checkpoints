@@ -42,11 +42,10 @@ describe("FolderWalker's idle limit", () => {
   it("starts the limit again at each entry, so a walk slower in all than the limit ends", async t => {
     const folder = await WalkedFolder.createAsync(t, "one/a.txt", "two/b.txt", "three/c.txt");
     const clock = new ManualClock();
-    const slow = async (): Promise<void> => {
+    ListingFixture.beforeListing(t, ...["one", "two", "three"].map(name => [() => path.join(folder, name), async () => {
       clock.tick(Resources.walkIdleMilliseconds * 2 / 3);
       await Promise.resolve();
-    };
-    ListingFixture.beforeListing(t, [() => path.join(folder, "one"), slow], [() => path.join(folder, "two"), slow], [() => path.join(folder, "three"), slow]);
+    }] as const));
 
     const result = await new FolderWalker(process.platform, clock).walkAsync(folder, CaptureMode.EveryFile, new AbortController().signal);
 
