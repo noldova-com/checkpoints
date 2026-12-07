@@ -19,6 +19,8 @@ import {
   RestoreResult,
   RestoredEvent,
   type Checkpoint,
+  type FolderReference,
+  type RestorePlan,
   type RestoreRequest
 } from "@noldova/checkpoints.protocol";
 import type { EventChannel, IModuleLog } from "@noldova/desktop.runtime";
@@ -130,7 +132,8 @@ export class RestoreRunner {
         : new RestoreResult(RestoreOutcome.HeldUp, null, null);
     }
     const finished = await this.finishAsync(run, request.folder.identity, journal.records);
-    return new RestoreResult(finished.outcome, finished.outcome === RestoreOutcome.HeldUp ? null : before, finished.recovered);
+    const undo = request.withUndo && finished.outcome.isRestored ? await this.planUndoAsync(store, request.folder, before, planned, signal) : null;
+    return new RestoreResult(finished.outcome, finished.outcome === RestoreOutcome.HeldUp ? null : before, finished.recovered, null, null, undo);
   }
 
   public async recoverAsync(store: FolderStore, identity: string, folder: string): Promise<boolean> {
@@ -148,6 +151,20 @@ export class RestoreRunner {
     if (!reading.records.some(t => t.type === JournalRecordType.Applying))
       return await this.discardAsync(run, identity);
     return (await this.finishAsync(run, identity, reading.records)).isClosed;
+  }
+
+  // Undoing a restore puts back, from the checkpoint taken before it, only the paths it changed, as the rest is as that
+  // checkpoint has it, so the plan walks and lists only those paths. A plan that fails gives no undo rather than failing
+  // the restore that has finished.
+  private async planUndoAsync(store: FolderStore, folder: FolderReference, before: Checkpoint, planned: PlannedRestore, signal: AbortSignal): Promise<RestorePlan | null> {
+    try {
+      const undo = await this.planner.planAsync(store, folder, before.id, planned.plan.steps.map(t => t.path), signal);
+      return undo instanceof NoPlan ? null : undo.plan;
+    }
+    catch (error) {
+      this.log.write(Resources.formatUndoNotPlanned(folder.identity, Failures.messageOf(error)));
+      return null;
+    }
   }
 
   private async finishAsync(run: RestoreRun, identity: string, records: readonly JournalRecord[]): Promise<FinishedRestore> {

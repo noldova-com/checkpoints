@@ -399,6 +399,7 @@ export class Resources {
   public static readonly version4CheckpointFormat: number = 4;
   public static readonly version5CheckpointFormat: number = 5;
   public static readonly waitPhase: string = "wait";
+  public static readonly walkIdleMilliseconds: number = 60_000;
   public static readonly walkPhase: string = "walk";
   public static readonly watchedWalkPhase: string = "watched walk";
   public static readonly watchExitedReason: string = "Git's fsmonitor daemon exited.";
@@ -428,6 +429,10 @@ export class Resources {
 
   public static formatBatchCommand(command: string, name: string): string {
     return `${command} ${name}\n`;
+  }
+
+  public static formatFolderWalkStalled(folder: string, milliseconds: number): string {
+    return `The walk of ${folder} stopped: no file or folder in it answered within ${milliseconds} ms.`;
   }
 
   public static formatObjectHeader(objectId: string, type: string, size: number): string {
@@ -683,6 +688,10 @@ export class Resources {
 
   public static formatRemoveFailed(folder: string, reason: string): string {
     return `Removing the deleted store ${folder} failed, so it is removed again when the module next starts: ${reason}`;
+  }
+
+  public static formatUndoNotPlanned(identity: string, reason: string): string {
+    return `The restore of the folder ${identity} finished, but the plan that undoes it couldn't be made: ${reason}`;
   }
 
   public static formatRestoreFailed(identity: string, reason: string): string {

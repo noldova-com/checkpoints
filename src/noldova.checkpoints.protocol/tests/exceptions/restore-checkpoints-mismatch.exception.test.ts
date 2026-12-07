@@ -16,7 +16,7 @@ describe("RestoreCheckpointsMismatchException", { concurrency: true }, () => {
     const exception = new RestoreCheckpointsMismatchException(RestoreOutcome.MovedOn);
 
     assert.equal(exception.name, "RestoreCheckpointsMismatchException");
-    assert.equal(exception.message, "A restore result holds the checkpoint before exactly when its outcome is Restored or RolledBack, and a recovered one only when it is Restored; the outcome is MovedOn.");
+    assert.equal(exception.message, "A restore result holds the checkpoint before exactly when its outcome is Restored or RolledBack, and a recovered one or an undo only when it is Restored; the outcome is MovedOn.");
     assert.equal(exception.outcome, RestoreOutcome.MovedOn);
     assert.equal(exception.cause, undefined);
     assert.ok(exception instanceof ProtocolException);
