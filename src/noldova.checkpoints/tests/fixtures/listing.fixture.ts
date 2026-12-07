@@ -12,15 +12,17 @@ import { syncBuiltinESMExports } from "node:module";
 import path from "node:path";
 import type { TestContext } from "node:test";
 
+import type { IListingMoment } from "./i-listing-moment.fixture.ts";
+
 export class ListingFixture {
-  public static beforeListing(t: TestContext, ...moments: readonly (readonly [() => string | null, (folder: string) => Promise<void>])[]): void {
+  public static beforeListing(t: TestContext, ...moments: readonly IListingMoment[]): void {
     const readdir = promises.readdir;
     const pending = [...moments];
     const listing = t.mock.method(promises, "readdir", async (...args: Parameters<typeof readdir>) => {
       const folder = path.resolve(String(args[0]));
-      for (const moment of pending.filter(([u]) => u() === folder)) {
+      for (const moment of pending.filter(u => u.folder() === folder)) {
         pending.splice(pending.indexOf(moment), 1);
-        await moment[1](folder);
+        await moment.changeAsync(folder);
       }
       return await readdir(...args);
     });

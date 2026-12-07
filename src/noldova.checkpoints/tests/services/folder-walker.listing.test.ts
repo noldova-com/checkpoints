@@ -35,10 +35,10 @@ describe("FolderWalker's time of a folder at its listing", () => {
     const folder = await folderAsync(t);
     const deleted = await writeAsync(folder, "src/x.ts", "x");
     const later = new Date(Date.now() + 3_600_000);
-    ListingFixture.beforeListing(t, [() => path.join(folder, "src"), async () => {
+    ListingFixture.beforeListing(t, { folder: () => path.join(folder, "src"), changeAsync: async () => {
       await rm(deleted);
       await utimes(path.join(folder, "src"), later, later);
-    }]);
+    } });
 
     const result = await new FolderWalker(process.platform).walkAsync(folder, CaptureMode.EveryFile, new AbortController().signal);
 

@@ -174,7 +174,7 @@ describe("CheckpointCapture with the folder's watch", { concurrency: true }, () 
     await watched.captureAsync();
     await harness.writeAsync("sub/b.txt", "b");
     watched.watch.change("sub");
-    ListingFixture.beforeListing(t, [() => path.join(harness.folder, "sub"), async () => await rm(harness.folder, { recursive: true })]);
+    ListingFixture.beforeListing(t, { folder: () => path.join(harness.folder, "sub"), changeAsync: async () => await rm(harness.folder, { recursive: true }) });
     const result = await watched.service.captureAsync(new CaptureRequest(harness.reference, null, null, null));
 
     assert.deepEqual([result.outcome, result.checkpoint], [CaptureOutcome.FolderMissing, null]);
