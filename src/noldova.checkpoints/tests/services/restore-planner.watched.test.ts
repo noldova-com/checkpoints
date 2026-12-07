@@ -7,9 +7,12 @@
  */
 
 import assert from "node:assert/strict";
+import { createHook, type AsyncHook } from "node:async_hooks";
+import { execFileSync } from "node:child_process";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, it } from "node:test";
+import { setTimeout } from "node:timers/promises";
 
 import "@noldova/context.core";
 import { CaptureRequest, PreviewRequest } from "@noldova/checkpoints.protocol";
@@ -23,7 +26,53 @@ import { ListingFixture } from "../fixtures/listing.fixture.ts";
 import { ServiceSeams } from "../fixtures/service-seams.fixture.ts";
 import { WatchedPreview } from "../fixtures/watched-preview.fixture.ts";
 
+class Probe182 {
+  public static started: readonly string[] = [];
+  public static readonly pending: Map<number, string> = new Map();
+  public static readonly hook: AsyncHook = createHook({
+    init: (id, type) => {
+      if (type !== "PROMISE" && type !== "TickObject" && type !== "Microtask")
+        Probe182.pending.set(id, `${type} ${performance.now().toFixed(0)} ${String(new Error().stack).split("\n").slice(2, 12).map(u => u.trim()).join(" | ")}`);
+    },
+    before: id => {
+      if (Probe182.pending.get(id)?.startsWith("FSREQ") === true)
+        Probe182.pending.delete(id);
+    },
+    destroy: id => {
+      Probe182.pending.delete(id);
+    }
+  }).enable();
+
+  public static async reportAsync(when: string): Promise<void> {
+    const handles = (Reflect.get(process, "_getActiveHandles") as () => unknown[]).call(process).map(u => Probe182.describe(u));
+    const requests = (Reflect.get(process, "_getActiveRequests") as () => unknown[]).call(process).map(u => Probe182.describe(u));
+    const git = process.platform !== "win32" ? "" : execFileSync("powershell", ["-NoProfile", "-Command",
+      "Get-CimInstance Win32_Process | Where-Object { $_.Name -like 'git*' } | ForEach-Object { '' + $_.ProcessId + ' ' + $_.ParentProcessId + ' ' + $_.CommandLine }"]).toString();
+    const lines = [`resources=${JSON.stringify(process.getActiveResourcesInfo())}`, `handles=${JSON.stringify(handles)}`, `requests=${JSON.stringify(requests)}`,
+      `started=${JSON.stringify(Probe182.started)}`, `git=${JSON.stringify(git)}`, `cpu=${JSON.stringify(process.cpuUsage())}`,
+      `live=${String(Probe182.pending.size)}`, ...[...Probe182.pending.values()].filter(u => !u.includes("Probe182") && (/noldova\.checkpoints[\\/]src/.test(u) || /^(PROCESSWRAP|PIPEWRAP|PIPECONNECTWRAP|FSEVENTWRAP|TCPWRAP|SIGNALWRAP|FSREQCALLBACK) /.test(u))).slice(-40).map(u => `live ${u.slice(0, 700)}`)];
+    for (const line of lines)
+      console.log(`PROBE182 ${when} ${line}`);
+    await setTimeout(0);
+  }
+
+  private static describe(value: unknown): string {
+    const name = String(Reflect.get(Object(value), "constructor")?.name);
+    if (name === "Timeout")
+      return `Timeout ${String(Reflect.get(Object(value), "_idleTimeout"))} ${String(Reflect.get(Object(value), "_onTimeout")).slice(0, 160)}`;
+    if (name === "ChildProcess")
+      return `ChildProcess ${String(Reflect.get(Object(value), "pid"))} ${JSON.stringify(Reflect.get(Object(value), "spawnargs"))}`;
+    if (name === "Socket" || name === "Pipe")
+      return `${name} ${String(Reflect.get(Object(value), "_pipeName") ?? Reflect.get(Object(value), "remoteAddress") ?? "")} fd=${String(Reflect.get(Object(value), "fd") ?? Reflect.get(Object(Reflect.get(Object(value), "_handle")), "fd"))}`;
+    return `${name} ${Object.keys(Object(value)).slice(0, 8).join(",")}`;
+  }
+}
+
 describe("RestorePlanner's preview with the folder's watch", () => {
+  it("PROBE before", async () => {
+    await Probe182.reportAsync("before");
+  });
+
   it("previews the whole folder from what the watch saw change, walking only that, as a walk of the whole folder does", async t => {
     const watched = await WatchedPreview.startAsync(t);
     const first = await watched.prepareAsync();
@@ -91,10 +140,15 @@ describe("RestorePlanner's preview with the folder's watch", () => {
     await service.stopAsync();
     await daemon?.owned.exited;
 
+    Probe182.started = harness.context.started.map(u => `${u.command} running=${u.isRunning} args=${JSON.stringify(u.request).slice(0, 300)}`);
     FileEventsFixture.requireCookieSeen(daemon?.written.join("") ?? "");
     assert.deepEqual(preview, walked);
     assert.deepEqual(WatchedPreview.staysOf(preview), []);
     assert.ok(!listedByPreview.includes("deep/x"));
+  });
+
+  it("PROBE after the daemon spec", async () => {
+    await Probe182.reportAsync("after");
   });
 
   it("walks the whole folder, as a preview with no watch does, before the service has a watch", async t => {
@@ -145,5 +199,9 @@ describe("RestorePlanner's preview with the folder's watch", () => {
     const preview = await watched.previewAsync(first);
 
     assert.equal(preview["outcome"], "FolderMissing");
+  });
+
+  it("PROBE end", async () => {
+    await Probe182.reportAsync("end");
   });
 });
