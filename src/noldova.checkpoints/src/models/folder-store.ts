@@ -22,6 +22,7 @@ export class FolderStore {
   public readonly housekeepingFile: string;
   public readonly identity: string;
   public readonly indexFile: string;
+  public readonly keptFile: string;
   public readonly moduleFolder: string;
   public readonly restoreFile: string;
 
@@ -37,6 +38,7 @@ export class FolderStore {
     this.housekeepingFile = path.join(this.folder, Resources.housekeepingFile);
     this.identity = identity;
     this.indexFile = path.join(this.folder, Resources.indexFile);
+    this.keptFile = path.join(this.folder, Resources.keptPathsFile);
     this.moduleFolder = moduleFolder;
     this.restoreFile = path.join(this.folder, Resources.restoreFile);
   }

@@ -13,6 +13,23 @@ import path from "node:path";
 import type { TestContext } from "node:test";
 
 export class ListingFixture {
+  // Each folder a walk lists while the test runs, as relative paths of the given folder, "" for the folder itself. The
+  // listing is mocked for the whole process, so a test that records it runs with no other test beside it.
+  public static recordListings(t: TestContext, folder: string): readonly string[] {
+    const listed: string[] = [];
+    const readdir = promises.readdir;
+    const listing = t.mock.method(promises, "readdir", async (...args: Parameters<typeof readdir>) => {
+      listed.push(path.relative(folder, path.resolve(String(args[0]))).split(path.sep).join("/"));
+      return await readdir(...args);
+    });
+    syncBuiltinESMExports();
+    t.after(() => {
+      listing.mock.restore();
+      syncBuiltinESMExports();
+    });
+    return listed;
+  }
+
   public static beforeListing(t: TestContext, ...moments: readonly (readonly [() => string | null, (folder: string) => Promise<void>])[]): void {
     const readdir = promises.readdir;
     const pending = [...moments];

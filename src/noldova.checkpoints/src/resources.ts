@@ -203,7 +203,10 @@ export class Resources {
   public static readonly ignoresCaseField: string = "ignoresCase";
   public static readonly indexEntryModel: string = "IndexEntry";
   public static readonly indexField: string = "index";
+  public static readonly ignoredPathsField: string = "ignoredPaths";
   public static readonly indexFile: string = "index";
+  public static readonly keptPathsFile: string = "kept.json";
+  public static readonly keptPathsModel: string = "KeptPaths";
   public static readonly indexReadPhase: string = "index read";
   public static readonly indexWritePhase: string = "index write";
   public static readonly infoFolder: string = "info";
@@ -336,6 +339,7 @@ export class Resources {
   public static readonly renameRetryDelayMilliseconds: number = 250;
   public static readonly repackCommand: string = "repack";
   public static readonly repositoryFoldersField: string = "repositoryFolders";
+  public static readonly repositoryPathsField: string = "repositoryPaths";
   public static readonly repositoryReason: string = "a .git appeared in a folder the restore moved aside";
   public static readonly restoreFile: string = "restore.json";
   public static readonly restoreIdBytes: number = 8;

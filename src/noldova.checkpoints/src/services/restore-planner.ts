@@ -22,17 +22,23 @@ import {
   type FolderReference
 } from "@noldova/checkpoints.protocol";
 
+import type { CheckpointRecord } from "../models/checkpoint-record.ts";
 import type { FolderFile } from "../models/folder-file.ts";
 import type { FolderStore } from "../models/folder-store.ts";
+import { IgnoreRules } from "../models/ignore-rules.ts";
+import { KeptPaths } from "../models/kept-paths.ts";
+import { LoadedCheckpoint } from "../models/loaded-checkpoint.ts";
 import { NoPlan } from "../models/no-plan.ts";
 import type { PendingChange } from "../models/pending-change.ts";
+import { PlanSides } from "../models/plan-sides.ts";
 import { PlannedRestore } from "../models/planned-restore.ts";
 import type { SideFolder } from "../models/side-folder.ts";
 import type { SideListing } from "../models/side-listing.ts";
-import type { WalkResult } from "../models/walk-result.ts";
+import type { WalkKeeps } from "../models/walk-keeps.ts";
 import { Resources } from "../resources.ts";
 import type { ChangeDescriber } from "./change-describer.ts";
 import { Failures } from "./failures.ts";
+import type { FolderWatches } from "./folder-watches.ts";
 import { LinkProbe } from "./link-probe.ts";
 import { ListingComparer } from "./listing-comparer.ts";
 import { PlanState } from "./plan-state.ts";
@@ -45,35 +51,51 @@ import { StoreOpener } from "./store-opener.ts";
 export class RestorePlanner {
   private readonly describer: ChangeDescriber;
   private readonly loader: SideLoader;
+  private readonly watches: FolderWatches;
 
-  public constructor(loader: SideLoader, describer: ChangeDescriber) {
+  public constructor(loader: SideLoader, describer: ChangeDescriber, watches: FolderWatches) {
     this.describer = describer;
     this.loader = loader;
+    this.watches = watches;
   }
 
   public async planAsync(
     store: FolderStore, folder: FolderReference, checkpoint: string, paths: readonly string[] | null, signal: AbortSignal
   ): Promise<PlannedRestore | NoPlan> {
+    return await this.planWithAsync(store, folder, checkpoint, paths, false, signal);
+  }
+
+  // A preview of the whole folder walks only what changed when the folder's watch can vouch for the rest; the restore
+  // itself walks the whole folder, as it checks and removes folders across it.
+  public async previewAsync(
+    store: FolderStore, folder: FolderReference, checkpoint: string, paths: readonly string[] | null, signal: AbortSignal
+  ): Promise<PlannedRestore | NoPlan> {
+    return await this.planWithAsync(store, folder, checkpoint, paths, true, signal);
+  }
+
+  private async planWithAsync(
+    store: FolderStore, folder: FolderReference, checkpoint: string, paths: readonly string[] | null, watched: boolean, signal: AbortSignal
+  ): Promise<PlannedRestore | NoPlan> {
     if (await Failures.recoverAsync(access(store.restoreFile).then(() => true), t => Failures.isAbsent(t), false))
       return NoPlan.HeldUp;
-    const loaded = await StoreOpener.existsAsync(store) ? await this.loader.loadCheckpointAsync(store, checkpoint, signal, paths) : null;
-    if (Object.isNull(loaded))
+    const record = await StoreOpener.existsAsync(store) ? await this.loader.readRecordAsync(store, checkpoint, signal) : null;
+    if (Object.isNull(record))
       return NoPlan.CheckpointMissing;
     if (!await Failures.recoverAsync(stat(folder.path).then(t => t.isDirectory()), t => Failures.isAbsent(t), false))
       return NoPlan.FolderMissing;
 
-    const { record, listing: saved } = loaded;
     const narrowed = RestoreScope.narrow(paths, record.paths);
-    const walked = await this.loader.loadFolderWalkAsync(store, folder.path, record.checkpoint.mode, signal, narrowed);
-    if (Object.isNull(walked))
+    const sides = (watched && Object.isNull(narrowed) ? await this.loadWatchedAsync(store, folder.path, record, signal) : null)
+      ?? await this.loadWalkedAsync(store, folder.path, record, paths, narrowed, signal);
+    if (Object.isNull(sides))
       return NoPlan.FolderMissing;
-    const { listing: now, walk } = walked;
-    const stays = RestorePlanner.findStays(now, saved, walk);
+    const { saved, now, walk, keeps } = sides;
+    const stays = RestorePlanner.findStays(now, saved, keeps);
     const canLink = await LinkProbe.canCreateLinksAsync(store.folder);
     const scope = new RestoreScope(narrowed);
     const changes: PendingChange<FolderFile | SideFolder>[] = [];
     for (const change of ListingComparer.compare(now, saved).filter(t => scope.needs(t))) {
-      const reason = RestorePlanner.keepReasonOf(change, saved, now, walk, canLink);
+      const reason = RestorePlanner.keepReasonOf(change, saved, now, keeps, canLink);
       if (Object.isNull(reason))
         changes.push(change);
       else if (!stays.has(change.path))
@@ -89,11 +111,48 @@ export class RestorePlanner {
     return new PlannedRestore(plan, record, planned, saved, walk);
   }
 
+  private async loadWalkedAsync(
+    store: FolderStore, folder: string, record: CheckpointRecord, paths: readonly string[] | null, narrowed: readonly string[] | null, signal: AbortSignal
+  ): Promise<PlanSides | null> {
+    const saved = await this.loader.listCheckpointAsync(store, record, signal, paths);
+    const walked = await this.loader.loadFolderWalkAsync(store, folder, record.checkpoint.mode, signal, narrowed);
+    return Object.isNull(walked) ? null : new PlanSides(saved, walked.listing, walked.walk, walked.walk);
+  }
+
+  // The folder is its watch's base checkpoint but for the paths changed since, as a compare takes it, so only those, the
+  // paths where the checkpoint differs from that base and the paths either couldn't read or left out as too large are
+  // walked and compared; what the folder keeps as it is comes from the base capture's walk but where this one walked.
+  // Null to walk the whole folder: when there is no watch, it saw too much to name or started again, its base was taken in
+  // another mode or is gone, the base capture's kept paths aren't the base's, or a folder that came or went changes the
+  // ignore files or repositories under those paths.
+  private async loadWatchedAsync(store: FolderStore, folder: string, record: CheckpointRecord, signal: AbortSignal): Promise<PlanSides | null> {
+    const changes = await this.watches.changesOfAsync(store, folder);
+    if (Object.isNull(changes))
+      return null;
+    const kept = await KeptPaths.readAsync(store.keptFile);
+    if (kept?.checkpoint !== changes.checkpoint)
+      return null;
+    const base = await this.loader.readRecordAsync(store, changes.checkpoint, signal);
+    if (base?.checkpoint.mode !== record.checkpoint.mode)
+      return null;
+    const differing = (t: readonly string[], u: readonly string[]): readonly string[] => [...t.filter(v => !u.includes(v)), ...u.filter(v => !t.includes(v))];
+    const paths = [...new Set([
+      ...await this.loader.listChangedAsync(store, record.checkpoint.id, changes.checkpoint, signal), ...changes.paths,
+      ...[base, record].flatMap(t => [...t.checkpoint.unreadPaths.map(u => u.path), ...t.largeFiles.map(u => u.path)]),
+      ...differing(base.emptyFolders, record.emptyFolders)
+    ])];
+    const baseListing = new LoadedCheckpoint(base, await this.loader.listCheckpointAsync(store, base, signal, paths));
+    const now = await this.loader.loadFolderSinceAsync(store, folder, record.checkpoint.mode, signal, paths, baseListing);
+    if (Object.isNull(now) || !IgnoreRules.holdSameUnder(baseListing.listing.rules, now.walk.rules, paths))
+      return null;
+    return new PlanSides(await this.loader.listCheckpointAsync(store, record, signal, paths), now.listing, now.walk, kept.since(now.walk, paths, kept.checkpoint));
+  }
+
   private static bytesToWrite(steps: readonly RestoreStep[]): number {
     return steps.reduce((t, u) => t + (u.after?.size ?? 0), 0);
   }
 
-  private static findStays(now: SideListing, saved: SideListing, walk: WalkResult): Map<string, KeepReason> {
+  private static findStays(now: SideListing, saved: SideListing, walk: WalkKeeps): Map<string, KeepReason> {
     const stays = new Map<string, KeepReason>();
     for (const path of walk.repositoryPaths)
       stays.set(path, KeepReason.Repository);
@@ -117,7 +176,7 @@ export class RestorePlanner {
     return false;
   }
 
-  private static keepReasonOf(change: PendingChange, saved: SideListing, now: SideListing, walk: WalkResult, canLink: boolean): KeepReason | null {
+  private static keepReasonOf(change: PendingChange, saved: SideListing, now: SideListing, walk: WalkKeeps, canLink: boolean): KeepReason | null {
     if (change.status === ChangeStatus.Unknown)
       return [saved, now].some(t => t.unreadReasonOf(change.path) === UnreadReason.TooLarge) ? KeepReason.TooLarge : KeepReason.Unread;
     if (walk.repositoryFolders.has(change.path))
