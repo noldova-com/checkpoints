@@ -3142,8 +3142,16 @@ export declare class RestoreRequest {
   public readonly plan: RestorePlan;
 
   /**
+   * Whether the result carries {@link RestoreResult.undo}, the plan that undoes the restore, so the caller needs no
+   * preview of the checkpoint taken before it. The wire form holds the field only when it's `true`, so a module from
+   * before the field was added still takes every request that doesn't ask for it.
+   */
+  public readonly withUndo: boolean;
+
+  /**
    * @param folder The folder to restore.
    * @param plan The plan the person accepted.
+   * @param withUndo Whether the result carries the plan that undoes the restore; `false`, the default.
    * @example
    * ```ts
    * import { FolderReference, RestorePlan, RestoreRequest } from "@noldova/checkpoints.protocol";
@@ -3155,7 +3163,7 @@ export declare class RestoreRequest {
    * console.log(RestoreRequest.method);
    * ```
    */
-  public constructor(folder: FolderReference, plan: RestorePlan);
+  public constructor(folder: FolderReference, plan: RestorePlan, withUndo?: boolean);
 
   /**
    * Reads a request from its wire form.
@@ -3227,13 +3235,22 @@ export declare class RestoreResult {
   public readonly recovered: Checkpoint | null;
 
   /**
+   * The plan that undoes the restore, when the request asked for it with {@link RestoreRequest.withUndo} and the outcome is
+   * {@link RestoreOutcome.Restored}, or `null`: a plan of {@link before} at the paths the restore changed, as a preview of
+   * them would give it, to pass to `checkpoints.restore` as it is. The wire form holds the field only when it isn't
+   * `null`, so a caller from before it was added still reads every result.
+   */
+  public readonly undo: RestorePlan | null;
+
+  /**
    * @param outcome Whether the restore finished.
    * @param before The checkpoint taken before the restore, or `null`.
    * @param recovered The checkpoint that keeps what another program wrote, or `null`.
    * @param contentSize The bytes of content to write, when the outcome is {@link RestoreOutcome.TooLarge}, or `null`, the default.
    * @param contentLimit The content limit in bytes, when the outcome is {@link RestoreOutcome.TooLarge}, or `null`, the default.
+   * @param undo The plan that undoes the restore, or `null`, the default.
    * @throws {ProtocolException} Thrown synchronously when the result holds a checkpoint before other than exactly when its outcome is
-   * {@link RestoreOutcome.Restored} or {@link RestoreOutcome.RolledBack}, a recovered one when it isn't Restored, or the content size
+   * {@link RestoreOutcome.Restored} or {@link RestoreOutcome.RolledBack}, a recovered one or an undo when it isn't Restored, or the content size
    * and its limit other than exactly when it is TooLarge, or a size isn't a whole number of bytes.
    * @example
    * ```ts
@@ -3243,7 +3260,8 @@ export declare class RestoreResult {
    * console.log(result.outcome.isRestored);
    * ```
    */
-  public constructor(outcome: RestoreOutcome, before: Checkpoint | null, recovered: Checkpoint | null, contentSize?: number | null, contentLimit?: number | null);
+  public constructor(
+    outcome: RestoreOutcome, before: Checkpoint | null, recovered: Checkpoint | null, contentSize?: number | null, contentLimit?: number | null, undo?: RestorePlan | null);
 
   /**
    * Reads a result from its wire form.

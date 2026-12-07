@@ -115,12 +115,14 @@ export class Resources {
   public static readonly timeField: string = "time";
   public static readonly timePattern: RegExp = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
   public static readonly toField: string = "to";
+  public static readonly undoField: string = "undo";
   public static readonly unknownField: string = "The field is not part of this message, which accepts no unknown fields.";
   public static readonly unreadPathModel: string = "UnreadPath";
   public static readonly unreadPathsField: string = "unreadPaths";
   public static readonly unreadReasonField: string = "unreadReason";
   public static readonly versionSevenIdPattern: RegExp = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
   public static readonly windowsPathSeparator: string = "\\";
+  public static readonly withUndoField: string = "withUndo";
 
   public static formatBackslashInPath(value: string): string {
     return `"${value}" is not a path in a restore's scope: its names never hold "\\", which Windows reads as a separator between folders.`;
@@ -195,7 +197,7 @@ export class Resources {
   }
 
   public static formatRestoreCheckpointsMismatch(outcome: string): string {
-    return `A restore result holds the checkpoint before exactly when its outcome is Restored or RolledBack, and a recovered one only when it is Restored; the outcome is ${outcome}.`;
+    return `A restore result holds the checkpoint before exactly when its outcome is Restored or RolledBack, and a recovered one or an undo only when it is Restored; the outcome is ${outcome}.`;
   }
 
   public static formatSideSizeMismatch(kind: string): string {

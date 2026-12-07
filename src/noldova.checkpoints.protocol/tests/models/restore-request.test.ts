@@ -24,6 +24,16 @@ describe("RestoreRequest", { concurrency: true }, () => {
     assert.deepEqual(RestoreRequest.fromJson({ folder: folderJson, plan: planJson }), request);
   });
 
+  it("asks for the restore's undo only when wanted, writing the field only then, and reads a request without it as not asking", () => {
+    const request = new RestoreRequest(folder, RestorePlan.fromJson(planJson), true);
+
+    assert.deepEqual(request.toJson(), { folder: folderJson, plan: planJson, withUndo: true });
+    assert.deepEqual(RestoreRequest.fromJson({ folder: folderJson, plan: planJson, withUndo: true }), request);
+    assert.equal(RestoreRequest.fromJson({ folder: folderJson, plan: planJson, withUndo: false }).withUndo, false);
+    assert.equal(new RestoreRequest(folder, RestorePlan.fromJson(planJson)).withUndo, false);
+    assert.throws(() => RestoreRequest.fromJson({ folder: folderJson, plan: planJson, withUndo: "yes" }), JsonException);
+  });
+
   it("refuses JSON with another field, or a plan that isn't one", () => {
     assert.throws(() => RestoreRequest.fromJson({ folder: folderJson, plan: planJson, checkpoint: planJson.checkpoint }), new JsonException("The field is not part of this message, which accepts no unknown fields.", "RestoreRequest.checkpoint"));
     assert.throws(() => RestoreRequest.fromJson({ folder: folderJson, plan: { ...planJson, state: "x" } }), new InvalidPlanStateException("x"));
