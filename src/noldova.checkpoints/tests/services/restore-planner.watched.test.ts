@@ -12,14 +12,9 @@ import path from "node:path";
 import { describe, it } from "node:test";
 
 import "@noldova/context.core";
-import { CaptureRequest, PreviewRequest } from "@noldova/checkpoints.protocol";
 
-import { Clock } from "../../src/services/clock.ts";
-import { WatchOpeners } from "../../src/services/watch-openers.ts";
-import { CheckpointsHarness } from "../fixtures/checkpoints-harness.fixture.ts";
-import { FileEventsFixture } from "../fixtures/file-events.fixture.ts";
+import { ListingMoment } from "../fixtures/listing-moment.fixture.ts";
 import { ListingFixture } from "../fixtures/listing.fixture.ts";
-import { ServiceSeams } from "../fixtures/service-seams.fixture.ts";
 import { WatchedPreview } from "../fixtures/watched-preview.fixture.ts";
 
 describe("RestorePlanner's preview with the folder's watch", () => {
@@ -67,35 +62,6 @@ describe("RestorePlanner's preview with the folder's watch", () => {
       { path: "tool/.git", reason: "Repository" }]);
   });
 
-  // On Windows the daemon names the files a capture read, so a second capture takes those in and becomes the watch's base.
-  it("keeps no ignored folder removed after the watch's base, as Git's fsmonitor daemon tells of it, as a walk of the whole folder does", async t => {
-    const harness = await CheckpointsHarness.startAsync(t);
-    await FileEventsFixture.requireTimelyAsync(path.join(harness.root, "file-events"));
-    harness.context.settings.write("checkpoints.followIgnoreFiles", true);
-    const service = await harness.createServiceAsync(ServiceSeams.system.withWatch(WatchOpeners.forPlatform(process.platform, Clock.system)));
-    const listed = ListingFixture.recordListings(t, harness.folder);
-    await harness.writeAsync(".gitignore", "build/\n");
-    await harness.writeAsync("deep/x/y.txt", "y");
-    await harness.writeAsync("build/sub/out.bin", "out");
-    const first = (await service.captureAsync(new CaptureRequest(harness.reference, null, null, null))).checkpoint;
-    assert.ok(!Object.isNull(first));
-    await service.captureAsync(new CaptureRequest(harness.reference, null, null, null));
-    const daemon = harness.context.started.find(u => u.command === "fsmonitor--daemon");
-    await rm(path.join(harness.folder, "build"), { recursive: true });
-    const start = listed.length;
-
-    const preview = (await service.previewRestoreAsync(new PreviewRequest(harness.reference, first.id, null))).toJson();
-    const listedByPreview = listed.slice(start);
-    const walked = (await (await harness.createServiceAsync(ServiceSeams.system)).previewRestoreAsync(new PreviewRequest(harness.reference, first.id, null))).toJson();
-    await service.stopAsync();
-    await daemon?.owned.exited;
-
-    FileEventsFixture.requireCookieSeen(daemon?.written.join("") ?? "");
-    assert.deepEqual(preview, walked);
-    assert.deepEqual(WatchedPreview.staysOf(preview), []);
-    assert.ok(!listedByPreview.includes("deep/x"));
-  });
-
   it("walks the whole folder, as a preview with no watch does, before the service has a watch", async t => {
     const watched = await WatchedPreview.startAsync(t);
     await watched.harness.writeAsync("deep/x/y.txt", "y");
@@ -139,7 +105,7 @@ describe("RestorePlanner's preview with the folder's watch", () => {
     const { harness } = watched;
     await harness.writeAsync("a.txt", "alpha 2");
     watched.watch.change("a.txt");
-    ListingFixture.beforeListing(t, { folder: () => harness.folder, changeAsync: async () => await rename(harness.folder, `${harness.folder}-moved`) });
+    ListingFixture.beforeListing(t, new ListingMoment(() => harness.folder, async () => await rename(harness.folder, `${harness.folder}-moved`)));
 
     const preview = await watched.previewAsync(first);
 

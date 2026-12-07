@@ -15,6 +15,7 @@ import { describe, it, type TestContext } from "node:test";
 import { CaptureMode } from "@noldova/checkpoints.protocol";
 
 import { FolderWalker } from "../../src/services/folder-walker.ts";
+import { ListingMoment } from "../fixtures/listing-moment.fixture.ts";
 import { ListingFixture } from "../fixtures/listing.fixture.ts";
 
 const folderAsync = async (t: TestContext): Promise<string> => {
@@ -34,7 +35,7 @@ describe("FolderWalker on a folder deleted while it walks", () => {
     const folder = await folderAsync(t);
     await writeAsync(folder, "sub/a.txt", "a");
     await writeAsync(folder, "z.txt", "z");
-    ListingFixture.beforeListing(t, { folder: () => path.join(folder, "sub"), changeAsync: async () => await rm(folder, { recursive: true }) });
+    ListingFixture.beforeListing(t, new ListingMoment(() => path.join(folder, "sub"), async () => await rm(folder, { recursive: true })));
 
     const result = await new FolderWalker(process.platform).walkAsync(folder, CaptureMode.EveryFile, new AbortController().signal);
 

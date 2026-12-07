@@ -16,6 +16,7 @@ import "@noldova/context.core";
 import { CaptureMode } from "@noldova/checkpoints.protocol";
 
 import { FolderWalker } from "../../src/services/folder-walker.ts";
+import { ListingMoment } from "../fixtures/listing-moment.fixture.ts";
 import { ListingFixture } from "../fixtures/listing.fixture.ts";
 
 const folderAsync = async (t: TestContext): Promise<string> => {
@@ -35,10 +36,10 @@ describe("FolderWalker's time of a folder at its listing", () => {
     const folder = await folderAsync(t);
     const deleted = await writeAsync(folder, "src/x.ts", "x");
     const later = new Date(Date.now() + 3_600_000);
-    ListingFixture.beforeListing(t, { folder: () => path.join(folder, "src"), changeAsync: async () => {
+    ListingFixture.beforeListing(t, new ListingMoment(() => path.join(folder, "src"), async () => {
       await rm(deleted);
       await utimes(path.join(folder, "src"), later, later);
-    } });
+    }));
 
     const result = await new FolderWalker(process.platform).walkAsync(folder, CaptureMode.EveryFile, new AbortController().signal);
 

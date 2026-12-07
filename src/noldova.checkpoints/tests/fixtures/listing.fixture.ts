@@ -12,7 +12,7 @@ import { syncBuiltinESMExports } from "node:module";
 import path from "node:path";
 import type { TestContext } from "node:test";
 
-import type { IListingMoment } from "./i-listing-moment.fixture.ts";
+import type { ListingMoment } from "./listing-moment.fixture.ts";
 
 export class ListingFixture {
   // Each folder a walk lists while the test runs, as relative paths of the given folder, "" for the folder itself. The
@@ -34,7 +34,7 @@ export class ListingFixture {
     return listed;
   }
 
-  public static beforeListing(t: TestContext, ...moments: readonly IListingMoment[]): void {
+  public static beforeListing(t: TestContext, ...moments: readonly ListingMoment[]): void {
     const readdir = promises.readdir;
     const pending = [...moments];
     const listing = t.mock.method(promises, "readdir", async (...args: Parameters<typeof readdir>) => {
