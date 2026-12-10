@@ -2012,6 +2012,12 @@ export declare class CompareOutcome {
   public static readonly CheckpointMissing: CompareOutcome;
 
   /**
+   * The folder is the person's home folder or a folder above it, such as the file system's root, so it was neither compared nor walked nor watched; an app shows it as
+   * checkpoints not covering the home folder itself.
+   */
+  public static readonly HomeFolder: CompareOutcome;
+
+  /**
    * Whether the comparison compared.
    */
   public readonly isCompared: boolean;
@@ -2864,6 +2870,12 @@ export declare class PreviewOutcome {
   public static readonly HeldUp: PreviewOutcome;
 
   /**
+   * The folder is the person's home folder or a folder above it, such as the file system's root, so it was neither planned nor walked; an app shows it as
+   * checkpoints not covering the home folder itself.
+   */
+  public static readonly HomeFolder: PreviewOutcome;
+
+  /**
    * Whether the preview gave a plan.
    */
   public readonly isPlanned: boolean;
@@ -3088,6 +3100,12 @@ export declare class RestoreOutcome {
    * changed; the result gives that size and the limit.
    */
   public static readonly TooLarge: RestoreOutcome;
+
+  /**
+   * The folder is the person's home folder or a folder above it, such as the file system's root, so it was neither restored nor walked nor watched, and no checkpoint was taken before it; an app shows it as
+   * checkpoints not covering the home folder itself.
+   */
+  public static readonly HomeFolder: RestoreOutcome;
 
   /**
    * Whether the restore finished.

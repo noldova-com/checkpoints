@@ -15,20 +15,22 @@ import {
   CaptureResult,
   CheckpointList,
   CheckpointsService,
+  CompareOutcome,
+  CompareResult,
   DeleteFolderOutcome,
   DeleteFolderResult,
   PreviewOutcome,
   PreviewResult,
+  RestoreOutcome,
+  RestoreResult,
   type CaptureRequest,
   type CompareRequest,
-  type CompareResult,
   type DeleteFolderRequest,
   type ListRequest,
   type PreviewRequest,
   type ReadRequest,
   type ReadResult,
   type RestoreRequest,
-  type RestoreResult,
   type StorageList
 } from "@noldova/checkpoints.protocol";
 import type { EventChannel, IModuleLog, IModuleSettings, IRuntimePartContext } from "@noldova/desktop.runtime";
@@ -172,6 +174,8 @@ export class CheckpointsHost extends CheckpointsService {
   }
 
   public override async compareAsync(request: CompareRequest, signal: AbortSignal = Resources.neverCancelled): Promise<CompareResult> {
+    if (this.home.isWithin(request.folder.path))
+      return new CompareResult(CompareOutcome.HomeFolder, []);
     const store = new FolderStore(this.moduleFolder, request.folder.identity);
     return await this.runAsync(store, request.folder.identity, false, null, async stopped => {
       await this.runner.recoverAsync(store, request.folder.identity, request.folder.path);
@@ -201,6 +205,8 @@ export class CheckpointsHost extends CheckpointsService {
   }
 
   public override async previewRestoreAsync(request: PreviewRequest, signal: AbortSignal = Resources.neverCancelled): Promise<PreviewResult> {
+    if (this.home.isWithin(request.folder.path))
+      return new PreviewResult(PreviewOutcome.HomeFolder, null);
     const store = new FolderStore(this.moduleFolder, request.folder.identity);
     const planned = await this.runAsync(store, request.folder.identity, false, null, async stopped => {
       await this.runner.recoverAsync(store, request.folder.identity, request.folder.path);
@@ -218,6 +224,8 @@ export class CheckpointsHost extends CheckpointsService {
   }
 
   public override async restoreAsync(request: RestoreRequest, signal: AbortSignal = Resources.neverCancelled): Promise<RestoreResult> {
+    if (this.home.isWithin(request.folder.path))
+      return new RestoreResult(RestoreOutcome.HomeFolder, null, null);
     const store = new FolderStore(this.moduleFolder, request.folder.identity);
     return await this.runAsync(store, request.folder.identity, true, Resources.formatRestoreWork(request.folder.path), stopped => this.runner.restoreAsync(store, request, stopped),
       signal);

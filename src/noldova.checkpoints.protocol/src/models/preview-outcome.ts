@@ -15,8 +15,9 @@ export class PreviewOutcome {
   public static readonly CheckpointMissing: PreviewOutcome = new PreviewOutcome("CheckpointMissing", false);
   public static readonly FolderMissing: PreviewOutcome = new PreviewOutcome("FolderMissing", false);
   public static readonly HeldUp: PreviewOutcome = new PreviewOutcome("HeldUp", false);
+  public static readonly HomeFolder: PreviewOutcome = new PreviewOutcome("HomeFolder", false);
   private static readonly ALL: readonly PreviewOutcome[] = [
-    PreviewOutcome.Planned, PreviewOutcome.CheckpointMissing, PreviewOutcome.FolderMissing, PreviewOutcome.HeldUp
+    PreviewOutcome.Planned, PreviewOutcome.CheckpointMissing, PreviewOutcome.FolderMissing, PreviewOutcome.HeldUp, PreviewOutcome.HomeFolder
   ];
   public readonly isPlanned: boolean;
   public readonly value: string;

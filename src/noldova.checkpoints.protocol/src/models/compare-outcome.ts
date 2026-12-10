@@ -14,7 +14,8 @@ export class CompareOutcome {
   public static readonly Compared: CompareOutcome = new CompareOutcome("Compared", true);
   public static readonly FolderMissing: CompareOutcome = new CompareOutcome("FolderMissing", false);
   public static readonly CheckpointMissing: CompareOutcome = new CompareOutcome("CheckpointMissing", false);
-  private static readonly ALL: readonly CompareOutcome[] = [CompareOutcome.Compared, CompareOutcome.FolderMissing, CompareOutcome.CheckpointMissing];
+  public static readonly HomeFolder: CompareOutcome = new CompareOutcome("HomeFolder", false);
+  private static readonly ALL: readonly CompareOutcome[] = [CompareOutcome.Compared, CompareOutcome.FolderMissing, CompareOutcome.CheckpointMissing, CompareOutcome.HomeFolder];
   public readonly isCompared: boolean;
   public readonly value: string;
 
