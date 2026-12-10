@@ -13,9 +13,9 @@ import { CompareOutcome, UnknownCompareOutcomeException } from "@noldova/checkpo
 
 describe("CompareOutcome", { concurrency: true }, () => {
   it("writes and reads each outcome by its name, and says which compared", () => {
-    const outcomes = [CompareOutcome.Compared, CompareOutcome.FolderMissing, CompareOutcome.CheckpointMissing];
+    const outcomes = [CompareOutcome.Compared, CompareOutcome.FolderMissing, CompareOutcome.CheckpointMissing, CompareOutcome.HomeFolder];
 
-    assert.deepEqual(outcomes.map(t => [t.toJson(), t.isCompared]), [["Compared", true], ["FolderMissing", false], ["CheckpointMissing", false]]);
+    assert.deepEqual(outcomes.map(t => [t.toJson(), t.isCompared]), [["Compared", true], ["FolderMissing", false], ["CheckpointMissing", false], ["HomeFolder", false]]);
     assert.deepEqual(outcomes.map(t => CompareOutcome.fromJson(t.value)), outcomes);
   });
 

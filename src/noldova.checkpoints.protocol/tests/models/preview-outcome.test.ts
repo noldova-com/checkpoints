@@ -13,9 +13,9 @@ import { PreviewOutcome, UnknownPreviewOutcomeException } from "@noldova/checkpo
 
 describe("PreviewOutcome", { concurrency: true }, () => {
   it("writes and reads each outcome by its name, and says which planned", () => {
-    const outcomes = [PreviewOutcome.Planned, PreviewOutcome.CheckpointMissing, PreviewOutcome.FolderMissing, PreviewOutcome.HeldUp];
+    const outcomes = [PreviewOutcome.Planned, PreviewOutcome.CheckpointMissing, PreviewOutcome.FolderMissing, PreviewOutcome.HeldUp, PreviewOutcome.HomeFolder];
     assert.deepEqual(outcomes.map(t => [t.toJson(), t.isPlanned]),
-      [["Planned", true], ["CheckpointMissing", false], ["FolderMissing", false], ["HeldUp", false]]);
+      [["Planned", true], ["CheckpointMissing", false], ["FolderMissing", false], ["HeldUp", false], ["HomeFolder", false]]);
     for (const outcome of outcomes)
       assert.equal(PreviewOutcome.fromJson(outcome.toJson()), outcome);
   });

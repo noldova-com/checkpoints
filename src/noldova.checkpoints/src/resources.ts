@@ -280,6 +280,7 @@ export class Resources {
   public static readonly packRefsCommand: string = "pack-refs";
   public static readonly packRefsPhase: string = "pack refs";
   public static readonly packSizeCount: string = "size-pack";
+  public static readonly parentSegment: string = "..";
   public static readonly pathField: string = "path";
   public static readonly pathVariable: string = "PATH";
   public static readonly patternEnd: string = "$";
