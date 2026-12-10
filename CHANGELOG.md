@@ -4,6 +4,11 @@
 
 Each version's section is written by the pull request that changes the version, from the pull requests merged since the previous version; other pull requests don't edit this file.
 
+## 0.0.18
+
+- Checkpoints refuses the person's home folder itself, or a folder above it such as the file system's root. A capture, a compare, a restore preview and a restore of it answer the new `HomeFolder` outcome of `CaptureOutcome`, `CompareOutcome`, `PreviewOutcome` and `RestoreOutcome` at once. They walk nothing and start no watch, so on macOS they never make the system ask for access to Desktop, Documents or Downloads. A folder inside the home folder is checkpointed as before. An interrupted restore of the home folder that an earlier version left in its store is recovered only by a list, a read or a folder's delete (#194).
+- The module takes Noldova Desktop 0.0.41 or later: `module.json`'s `noldovaDesktop` range and the `@noldova/desktop.*` peers start at 0.0.41 (#187, #191, #197).
+
 ## 0.0.17
 
 - A walk of a folder fails with `FolderWalkStalledException`, naming the folder and the limit, when no file or folder in it answers within 60 seconds, each entry the walk reaches starting the limit again. So a file system call that never returns, as on a hung network drive, no longer holds the folder's operations, nor a restore's walk of what it set aside, which no cancel stops. `FolderWalkStalledException` is new in the API (#179).
