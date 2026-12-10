@@ -65,6 +65,8 @@ The runtime part publishes one service, and the same calls as `checkpoints.*` me
   The protocol refuses upper case: on Windows and macOS, two identities that differ only in case would share one store but not one queue, so a delete could move the store while a capture writes it.
 - `capture` takes a checkpoint of a folder and returns it; the app may attach a label of up to 1 KiB, such as the turn it belongs to.
   It answers `Captured` with the checkpoint, or `LowDiskSpace` with the space free and the space needed, in bytes ([Low disk space](#low-disk-space)), or `TooLarge` with the size of the new and changed files and its 1 GiB limit, or `FolderMissing` or `HeldUp`.
+  It answers `HomeFolder` at once for the person's home folder itself or a folder above it, such as the file system's root, walking nothing and starting no watch, so a capture never walks every file of the home folder or makes the system ask for access to its protected folders; a folder inside the home folder is captured as any other.
+  Compare, preview and restore answer `HomeFolder` for it the same way, before any recovery or walk, so a store that an earlier version filled with a checkpoint of the home folder walks and watches nothing either; a restore then takes no `Before restore` checkpoint.
   The app may also give the time a turn started, `asOf`, and take the checkpoint after the turn starts, which keeps the folder as it was at that time ([The turn's start](#the-turns-start)).
   It may limit the capture to given paths, `paths`, such as the files a discard changes, which keeps every other path as the last checkpoint had it ([Given paths](#given-paths)).
 - `list` returns a folder's checkpoints, newest first.

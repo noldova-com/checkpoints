@@ -19,9 +19,10 @@ export class RestoreOutcome {
   public static readonly HeldUp: RestoreOutcome = new RestoreOutcome("HeldUp", false);
   public static readonly RolledBack: RestoreOutcome = new RestoreOutcome("RolledBack", false);
   public static readonly TooLarge: RestoreOutcome = new RestoreOutcome("TooLarge", false);
+  public static readonly HomeFolder: RestoreOutcome = new RestoreOutcome("HomeFolder", false);
   private static readonly ALL: readonly RestoreOutcome[] = [
     RestoreOutcome.Restored, RestoreOutcome.MovedOn, RestoreOutcome.CheckpointMissing, RestoreOutcome.FolderMissing, RestoreOutcome.LowDiskSpace, RestoreOutcome.HeldUp,
-    RestoreOutcome.RolledBack, RestoreOutcome.TooLarge
+    RestoreOutcome.RolledBack, RestoreOutcome.TooLarge, RestoreOutcome.HomeFolder
   ];
   public readonly isRestored: boolean;
   public readonly value: string;
