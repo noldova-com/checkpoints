@@ -36,6 +36,7 @@ import type { EventChannel, IModuleLog, IModuleSettings, IRuntimePartContext } f
 import { FolderStore } from "../models/folder-store.ts";
 import type { GitBuild } from "../models/git-build.ts";
 import { GitLimits } from "../models/git-limits.ts";
+import type { HomeFolder } from "../models/home-folder.ts";
 import { NoPlan } from "../models/no-plan.ts";
 import type { WatchOpener } from "../models/watch-opener.ts";
 import { Resources } from "../resources.ts";
@@ -79,6 +80,7 @@ export class CheckpointsHost extends CheckpointsService {
   private readonly deleter: FolderDeleter;
   private readonly fileReader: CheckpointFileReader;
   private readonly git: GitRunner;
+  private readonly home: HomeFolder;
   private readonly lister: CheckpointLister;
   private readonly log: IModuleLog;
   private readonly moduleFolder: string;
@@ -111,9 +113,11 @@ export class CheckpointsHost extends CheckpointsService {
     removeFolderAsync: (folder: string, options: RmOptions) => Promise<void>,
     statFileAsync: (file: string) => Promise<Pick<Stats, "size">>,
     openWatch: WatchOpener | null,
+    home: HomeFolder,
     clock: Clock) {
     super();
     this.clock = clock;
+    this.home = home;
     this.work = context;
     const git = new GitRunner(context, build,
       new GitLimits(Resources.methodTimeoutMilliseconds, Resources.batchIdleMilliseconds, Resources.processIdleDelay, Resources.processStopMilliseconds), clock);
@@ -143,6 +147,8 @@ export class CheckpointsHost extends CheckpointsService {
   }
 
   public override async captureAsync(request: CaptureRequest, signal: AbortSignal = Resources.neverCancelled): Promise<CaptureResult> {
+    if (this.home.isWithin(request.folder.path))
+      return new CaptureResult(CaptureOutcome.HomeFolder, null, null, null);
     const store = new FolderStore(this.moduleFolder, request.folder.identity);
     const workStopped = new AbortController();
     return await this.capture.logTimesAsync(store, new PhaseTimes(this.clock), AbortSignal.any([this.stoppedSignalOf(signal), workStopped.signal]), times => this.runAsync(store,

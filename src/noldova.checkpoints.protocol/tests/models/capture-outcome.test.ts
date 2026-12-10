@@ -16,11 +16,13 @@ describe("CaptureOutcome", { concurrency: true }, () => {
     assert.deepEqual([CaptureOutcome.Captured.toJson(), CaptureOutcome.Captured.isCaptured], ["Captured", true]);
     assert.deepEqual([CaptureOutcome.FolderMissing.toJson(), CaptureOutcome.FolderMissing.isCaptured], ["FolderMissing", false]);
     assert.deepEqual([CaptureOutcome.HeldUp.toJson(), CaptureOutcome.HeldUp.isCaptured], ["HeldUp", false]);
+    assert.deepEqual([CaptureOutcome.HomeFolder.toJson(), CaptureOutcome.HomeFolder.isCaptured], ["HomeFolder", false]);
     assert.deepEqual([CaptureOutcome.LowDiskSpace.toJson(), CaptureOutcome.LowDiskSpace.isCaptured], ["LowDiskSpace", false]);
     assert.deepEqual([CaptureOutcome.TooLarge.toJson(), CaptureOutcome.TooLarge.isCaptured], ["TooLarge", false]);
     assert.equal(CaptureOutcome.fromJson("Captured"), CaptureOutcome.Captured);
     assert.equal(CaptureOutcome.fromJson("FolderMissing"), CaptureOutcome.FolderMissing);
     assert.equal(CaptureOutcome.fromJson("HeldUp"), CaptureOutcome.HeldUp);
+    assert.equal(CaptureOutcome.fromJson("HomeFolder"), CaptureOutcome.HomeFolder);
     assert.equal(CaptureOutcome.fromJson("LowDiskSpace"), CaptureOutcome.LowDiskSpace);
     assert.equal(CaptureOutcome.fromJson("TooLarge"), CaptureOutcome.TooLarge);
   });

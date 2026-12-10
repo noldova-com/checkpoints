@@ -1067,6 +1067,12 @@ export declare class CaptureOutcome {
   public static readonly HeldUp: CaptureOutcome;
 
   /**
+   * The folder is the person's home folder or a folder above it, such as the file system's root, so no checkpoint was taken and the
+   * folder was neither walked nor watched; an app shows it as checkpoints not covering the home folder itself.
+   */
+  public static readonly HomeFolder: CaptureOutcome;
+
+  /**
    * The store's volume lacks the space the checkpoint needs, 2 GiB beyond what it adds, before or while its content is written, so no
    * checkpoint was taken; the result says the space free and the space needed.
    */
