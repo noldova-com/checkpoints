@@ -4,6 +4,11 @@
 
 Each version's section is written by the pull request that changes the version, from the pull requests merged since the previous version; other pull requests don't edit this file.
 
+## 0.0.19
+
+- A whole restore preview uses the folder's watch instead of walking the whole folder. Where the watch vouches for the rest of the folder, the preview walks only the paths that differ between the checkpoint and the watch's base, the paths the watch saw change, and the paths either side couldn't read or kept as too large. It takes the rest of the folder from the base, so a preview of a large folder no longer lists every folder in it. The plan, its state included, is the one a whole walk gives. With no watch, before the watch has a base, once it missed changes, or when an ignore rule's change reaches the walked paths, the preview walks the whole folder as before. A whole capture keeps what its walk left out in `kept.json` in the folder's store, and the first capture after an upgrade walks the whole folder once to write it (#103).
+- The module takes Noldova Desktop 0.0.42 or later: `module.json`'s `noldovaDesktop` range and the `@noldova/desktop.*` peers start at 0.0.42 (#205).
+
 ## 0.0.18
 
 - Checkpoints refuses the person's home folder itself, or a folder above it such as the file system's root. A capture, a compare, a restore preview and a restore of it answer the new `HomeFolder` outcome of `CaptureOutcome`, `CompareOutcome`, `PreviewOutcome` and `RestoreOutcome` at once. They walk nothing and start no watch, so on macOS they never make the system ask for access to Desktop, Documents or Downloads. A folder inside the home folder is checkpointed as before. An interrupted restore of the home folder that an earlier version left in its store is recovered only by a list, a read or a folder's delete (#194).
