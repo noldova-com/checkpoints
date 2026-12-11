@@ -16,6 +16,7 @@ import { RestoreOutcome } from "@noldova/checkpoints.protocol";
 import { JournalRecordType } from "../../src/models/journal-record-type.ts";
 import { CheckpointsContext } from "../fixtures/checkpoints-context.fixture.ts";
 import { CheckpointsHarness } from "../fixtures/checkpoints-harness.fixture.ts";
+import { ListingMoment } from "../fixtures/listing-moment.fixture.ts";
 import { ListingFixture } from "../fixtures/listing.fixture.ts";
 import { RestoreFolder } from "../fixtures/restore-folder.fixture.ts";
 import { ScriptedJournal } from "../fixtures/scripted-journal.fixture.ts";
@@ -30,7 +31,7 @@ describe("RestoreRunner on a moved-aside folder gone before its walk", () => {
     await harness.writeAsync("d/x.txt", "x");
     const plan = await harness.planAsync(checkpoint);
     let aside: string | null = null;
-    ListingFixture.beforeListing(t, [() => aside, async folder => await rm(folder, { recursive: true })]);
+    ListingFixture.beforeListing(t, new ListingMoment(() => aside, async folder => await rm(folder, { recursive: true })));
     const service = await harness.createServiceAsync(ServiceSeams.system.withJournals(file => new ScriptedJournal(file, async record => {
       if (record.type === JournalRecordType.Aside)
         aside = await RestoreFolder.of(harness).asideOfAsync("d");

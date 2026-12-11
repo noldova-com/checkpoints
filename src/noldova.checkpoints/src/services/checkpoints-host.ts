@@ -136,7 +136,7 @@ export class CheckpointsHost extends CheckpointsService {
     const stager = new BlobStager(git);
     const describer = new ChangeDescriber(objects);
     this.comparer = new CheckpointComparer(loader, describer, this.watches);
-    this.planner = new RestorePlanner(loader, describer);
+    this.planner = new RestorePlanner(loader, describer, this.watches);
     this.runner = new RestoreRunner(this.planner, this.capture, stager, new RestoreApplier(walker, platform, hardLinkAsync), new RestoreRollback(loader, stager, context.log, hardLinkAsync), restored, heldUp,
       context.log, journals, hasRoomAsync);
     const reads = new StoreReads();
@@ -210,7 +210,8 @@ export class CheckpointsHost extends CheckpointsService {
     const store = new FolderStore(this.moduleFolder, request.folder.identity);
     const planned = await this.runAsync(store, request.folder.identity, false, null, async stopped => {
       await this.runner.recoverAsync(store, request.folder.identity, request.folder.path);
-      return await this.planner.planAsync(store, request.folder, request.checkpoint, request.paths, stopped);
+
+      return await this.planner.previewAsync(store, request.folder, request.checkpoint, request.paths, stopped);
     }, signal);
     return planned instanceof NoPlan ? new PreviewResult(planned.preview, null) : new PreviewResult(PreviewOutcome.Planned, planned.plan);
   }

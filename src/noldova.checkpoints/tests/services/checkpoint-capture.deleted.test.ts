@@ -14,6 +14,7 @@ import { describe, it } from "node:test";
 import { CaptureOutcome } from "@noldova/checkpoints.protocol";
 
 import { CheckpointsHarness } from "../fixtures/checkpoints-harness.fixture.ts";
+import { ListingMoment } from "../fixtures/listing-moment.fixture.ts";
 import { ListingFixture } from "../fixtures/listing.fixture.ts";
 
 describe("CheckpointCapture on a folder deleted while it walks", () => {
@@ -21,7 +22,7 @@ describe("CheckpointCapture on a folder deleted while it walks", () => {
     const harness = await CheckpointsHarness.startAsync(t);
     await harness.writeAsync("sub/a.txt", "a");
     await harness.writeAsync("z.txt", "z");
-    ListingFixture.beforeListing(t, [() => path.join(harness.folder, "sub"), async () => await rm(harness.folder, { recursive: true })]);
+    ListingFixture.beforeListing(t, new ListingMoment(() => path.join(harness.folder, "sub"), async () => await rm(harness.folder, { recursive: true })));
 
     const result = await harness.captureAsync(null);
 

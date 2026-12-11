@@ -15,6 +15,7 @@ import { CaptureMode } from "@noldova/checkpoints.protocol";
 import { FolderWalkStalledException } from "../../src/api/index.ts";
 import { Resources } from "../../src/resources.ts";
 import { FolderWalker } from "../../src/services/folder-walker.ts";
+import { ListingMoment } from "../fixtures/listing-moment.fixture.ts";
 import { ListingFixture } from "../fixtures/listing.fixture.ts";
 import { ManualClock } from "../fixtures/manual-clock.fixture.ts";
 import { WalkedFolder } from "../fixtures/walked-folder.fixture.ts";
@@ -24,10 +25,10 @@ describe("FolderWalker's idle limit", () => {
     const folder = await WalkedFolder.createAsync(t, "a.txt", "held/b.txt");
     const clock = new ManualClock();
     const { promise: reached, resolve: reach } = Promise.withResolvers<void>();
-    ListingFixture.beforeListing(t, [() => path.join(folder, "held"), async () => {
+    ListingFixture.beforeListing(t, new ListingMoment(() => path.join(folder, "held"), async () => {
       reach();
       await new Promise<never>(() => undefined);
-    }]);
+    }));
 
     const walking = new FolderWalker(process.platform, clock).walkAsync(folder, CaptureMode.EveryFile, new AbortController().signal);
     await reached;
@@ -42,10 +43,10 @@ describe("FolderWalker's idle limit", () => {
   it("starts the limit again at each entry, so a walk slower in all than the limit ends", async t => {
     const folder = await WalkedFolder.createAsync(t, "one/a.txt", "two/b.txt", "three/c.txt");
     const clock = new ManualClock();
-    ListingFixture.beforeListing(t, ...["one", "two", "three"].map(name => [() => path.join(folder, name), async () => {
+    ListingFixture.beforeListing(t, ...["one", "two", "three"].map(name => new ListingMoment(() => path.join(folder, name), async () => {
       clock.tick(Resources.walkIdleMilliseconds * 2 / 3);
       await Promise.resolve();
-    }] as const));
+    })));
 
     const result = await new FolderWalker(process.platform, clock).walkAsync(folder, CaptureMode.EveryFile, new AbortController().signal);
 

@@ -20,6 +20,7 @@ import type { FolderStore } from "../models/folder-store.ts";
 import { IgnoreRecord } from "../models/ignore-record.ts";
 import { IgnoreRules } from "../models/ignore-rules.ts";
 import { IndexEntry } from "../models/index-entry.ts";
+import { KeptPaths } from "../models/kept-paths.ts";
 import { LargeFile } from "../models/large-file.ts";
 import type { NewestCheckpoint } from "../models/newest-checkpoint.ts";
 import type { PathEntry } from "../models/path-entry.ts";
@@ -255,6 +256,7 @@ export class CheckpointCapture {
     times.end(Resources.commitPhase);
     const checkpoint = imported;
     await StoreFile.writeAsync(store.indexFile, new FolderIndex(start, index.carry(files), checkpoint.id).toJson());
+    await CheckpointCapture.keepAsync(store, walk, walkedPaths, index.checkpoint, checkpoint.id);
     await StoreFile.writeAsync(store.folderFile, new FolderRecord(folder).toJson());
     times.end(Resources.indexWritePhase);
     return new CaptureResult(CaptureOutcome.Captured, checkpoint, null, null);
@@ -290,13 +292,16 @@ export class CheckpointCapture {
   // A whole capture with a live watch whose base is the index's checkpoint and the newest, taken in the same mode, walks only
   // the paths the watch saw change and those the base couldn't read or record, such as a large file not yet settled, as a
   // walk of the whole folder would try them again, and takes the rest from that base, as a compare does; null to walk the
-  // whole folder, as after a restore's recovery wrote a newer checkpoint, or when a folder that came or went changes the
-  // ignore files or repositories under those paths.
+  // whole folder, as after a restore's recovery wrote a newer checkpoint, when the base has no kept paths of its own, so
+  // the walk keeps them again for a preview, or when a folder that came or went changes the ignore files or repositories
+  // under those paths.
   private async walkWatchedAsync(
     store: FolderStore, folder: string, mode: CaptureMode, index: FolderIndex, newest: NewestCheckpoint | null, watch: FolderWatch | null, signal: AbortSignal
   ): Promise<WatchedWalk | null> {
     const changes = watch?.changes() ?? null;
     if (Object.isNull(changes) || changes.checkpoint !== index.checkpoint || newest?.isOf(index.checkpoint) !== true)
+      return null;
+    if ((await KeptPaths.readAsync(store.keptFile))?.checkpoint !== index.checkpoint)
       return null;
     const base = await this.loader.readRecordAsync(store, changes.checkpoint, signal);
     if (base?.checkpoint.mode !== mode)
@@ -307,6 +312,20 @@ export class CheckpointCapture {
       return null;
     const listing = await this.loader.listCheckpointAsync(store, base, signal, paths);
     return IgnoreRules.holdSameUnder(listing.rules, walk.rules, paths) ? new WatchedWalk(paths, walk, base) : null;
+  }
+
+  // A capture keeps what its walk of the whole folder left as it was, for a preview with the folder's watch. One that
+  // walked only some paths, as the watch's or the given ones, keeps that of the index's checkpoint elsewhere, as its watch
+  // names whatever changed there since; with none for that checkpoint it keeps none, so the preview walks the whole folder.
+  private static async keepAsync(store: FolderStore, walk: WalkResult, paths: readonly string[] | null, previous: string | null, checkpoint: string): Promise<void> {
+    if (Object.isNull(paths)) {
+      await StoreFile.writeAsync(store.keptFile, KeptPaths.of(walk, checkpoint).toJson());
+
+      return;
+    }
+    const before = await KeptPaths.readAsync(store.keptFile);
+    if (!Object.isNull(before) && before.checkpoint === previous)
+      await StoreFile.writeAsync(store.keptFile, before.since(walk, paths, checkpoint).toJson());
   }
 
   private static goneSince(index: FolderIndex, walk: WalkResult, cutoff: bigint | null): readonly string[] {

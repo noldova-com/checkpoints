@@ -18,6 +18,7 @@ import { JournalRecordType } from "../../src/models/journal-record-type.ts";
 import type { CheckpointsHost } from "../../src/services/checkpoints-host.ts";
 import { CheckpointsContext } from "../fixtures/checkpoints-context.fixture.ts";
 import { CheckpointsHarness } from "../fixtures/checkpoints-harness.fixture.ts";
+import { ListingMoment } from "../fixtures/listing-moment.fixture.ts";
 import { ListingFixture } from "../fixtures/listing.fixture.ts";
 import { PreparedRestore } from "../fixtures/prepared-restore.fixture.ts";
 import { RestoreFolder } from "../fixtures/restore-folder.fixture.ts";
@@ -174,7 +175,7 @@ describe("CheckpointCapture with the folder's watch", { concurrency: true }, () 
     await watched.captureAsync();
     await harness.writeAsync("sub/b.txt", "b");
     watched.watch.change("sub");
-    ListingFixture.beforeListing(t, [() => path.join(harness.folder, "sub"), async () => await rm(harness.folder, { recursive: true })]);
+    ListingFixture.beforeListing(t, new ListingMoment(() => path.join(harness.folder, "sub"), async () => await rm(harness.folder, { recursive: true })));
     const result = await watched.service.captureAsync(new CaptureRequest(harness.reference, null, null, null));
 
     assert.deepEqual([result.outcome, result.checkpoint], [CaptureOutcome.FolderMissing, null]);

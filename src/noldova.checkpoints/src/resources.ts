@@ -201,6 +201,7 @@ export class Resources {
   public static readonly ignoreRecordModel: string = "IgnoreRecord";
   public static readonly ignoreRulesField: string = "ignoreRules";
   public static readonly ignoresCaseField: string = "ignoresCase";
+  public static readonly ignoredPathsField: string = "ignoredPaths";
   public static readonly indexEntryModel: string = "IndexEntry";
   public static readonly indexField: string = "index";
   public static readonly indexFile: string = "index";
@@ -214,6 +215,8 @@ export class Resources {
   public static readonly journalRecordModel: string = "JournalRecord";
   public static readonly keepingRecord: string = "Keeping";
   public static readonly keepSuffix: string = ".keep";
+  public static readonly keptPathsFile: string = "kept.json";
+  public static readonly keptPathsModel: string = "KeptPaths";
   public static readonly kindField: string = "kind";
   public static readonly labelField: string = "label";
   public static readonly largeFileModel: string = "LargeFile";
@@ -337,6 +340,7 @@ export class Resources {
   public static readonly renameRetryDelayMilliseconds: number = 250;
   public static readonly repackCommand: string = "repack";
   public static readonly repositoryFoldersField: string = "repositoryFolders";
+  public static readonly repositoryPathsField: string = "repositoryPaths";
   public static readonly repositoryReason: string = "a .git appeared in a folder the restore moved aside";
   public static readonly restoreFile: string = "restore.json";
   public static readonly restoreIdBytes: number = 8;
