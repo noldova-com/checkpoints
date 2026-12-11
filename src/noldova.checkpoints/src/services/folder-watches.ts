@@ -75,7 +75,6 @@ export class FolderWatches {
       await this.endAsync(store.identity, watch);
   }
 
-  // Ends every watch as the module stops, waiting for each daemon to stop and logging why closing a watch failed.
   // Closes a store's watch once no capture or compare has used it for the idle time, as its idle timer asks; a use since
   // the timer fired keeps it, and that use's timer asks again.
   public async closeIdleAsync(store: FolderStore): Promise<void> {
@@ -84,6 +83,7 @@ export class FolderWatches {
       await this.closeAsync(store);
   }
 
+  // Ends every watch as the module stops, waiting for each daemon to stop and logging why closing a watch failed.
   public async closeAllAsync(): Promise<void> {
     for (const identity of [...this.timers.keys()])
       this.forget(identity);
