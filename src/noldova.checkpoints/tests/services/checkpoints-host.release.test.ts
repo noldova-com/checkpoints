@@ -13,6 +13,7 @@ import "@noldova/context.core";
 import { CaptureRequest, FolderReference, ListRequest, ReleaseFolderRequest } from "@noldova/checkpoints.protocol";
 
 import type { CheckpointsHost } from "../../src/services/checkpoints-host.ts";
+import { CheckpointsContext } from "../fixtures/checkpoints-context.fixture.ts";
 import { CheckpointsHarness } from "../fixtures/checkpoints-harness.fixture.ts";
 import { ServiceSeams } from "../fixtures/service-seams.fixture.ts";
 import { WatchFixture } from "../fixtures/watch.fixture.ts";
@@ -122,5 +123,16 @@ describe("CheckpointsHost's release", { concurrency: true }, () => {
     released.harness.clock.tick(IDLE);
 
     assert.deepEqual([armed, disarmed, released.closes()], [true, true, [1]]);
+  });
+
+  it("drops an idle close the module's stop overtakes, as the stop closes the watch itself", async t => {
+    const released = await Released.startAsync(t);
+    await released.harness.writeAsync("a.txt", "alpha");
+    await released.captureAsync();
+
+    released.harness.clock.tick(IDLE);
+    await released.service.stopAsync();
+
+    assert.deepEqual([released.closes(), CheckpointsContext.messagesOf(released.harness.context.log).filter(u => u.includes("didn't close"))], [[1], []]);
   });
 });

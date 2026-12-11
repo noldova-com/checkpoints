@@ -14,7 +14,7 @@ import type { ScheduledCall } from "../models/scheduled-call.ts";
 import type { StoreWatchOpener } from "../models/watch-opener.ts";
 import type { WatchedChanges } from "../models/watched-changes.ts";
 import { Resources } from "../resources.ts";
-import { Clock } from "./clock.ts";
+import type { Clock } from "./clock.ts";
 import { Failures } from "./failures.ts";
 import { FolderWatch } from "./folder-watch.ts";
 
@@ -33,7 +33,7 @@ export class FolderWatches {
   private readonly used: Map<string, number> = new Map();
   private readonly watches: Map<string, FolderWatch> = new Map();
 
-  public constructor(open: StoreWatchOpener | null, log: IModuleLog, clock: Clock = Clock.system, idle: (store: FolderStore) => void = () => undefined,
+  public constructor(open: StoreWatchOpener | null, log: IModuleLog, clock: Clock, idle: (store: FolderStore) => void,
     idleMilliseconds: number = Resources.watchIdleMilliseconds) {
     this.clock = clock;
     this.idle = idle;
