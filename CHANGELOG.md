@@ -4,6 +4,11 @@
 
 Each version's section is written by the pull request that changes the version, from the pull requests merged since the previous version; other pull requests don't edit this file.
 
+## 0.0.21
+
+- A folder's watch, Git's fsmonitor daemon on macOS and Windows, no longer runs until the module stops once the app stops using the folder. The new `checkpoints.releaseFolder` method, with its `ReleaseFolderRequest` and `CheckpointsService.releaseFolderAsync`, ends the folder's watch and Git's readers of its store in the folder's turn, and keeps its checkpoints; the folder's next whole capture starts a new watch. A watch no capture or compare has used for 30 minutes closes the same way, so a folder an app never releases doesn't keep its daemon either (#221).
+- The module takes Noldova Desktop 0.0.47 or later: `module.json`'s `noldovaDesktop` range and the `@noldova/desktop.*` peers start at 0.0.47, up from 0.0.44 (#217, #219).
+
 ## 0.0.20
 
 - The module takes Noldova Desktop 0.0.44 or later: `module.json`'s `noldovaDesktop` range and the `@noldova/desktop.*` peers start at 0.0.44, up from 0.0.43 (#211).
