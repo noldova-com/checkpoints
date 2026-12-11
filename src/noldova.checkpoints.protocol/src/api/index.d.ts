@@ -3593,6 +3593,66 @@ export declare class DeleteFolderRequest {
 }
 
 /**
+ * A request to let go of what the module runs for a folder the app no longer uses, the `checkpoints.releaseFolder` method: the
+ * folder's watch, Git's fsmonitor daemon on macOS and Windows, and Git's readers of its store. Its checkpoints are kept.
+ */
+export declare class ReleaseFolderRequest {
+  /**
+   * The method's name, `"checkpoints.releaseFolder"`.
+   */
+  public static readonly method: string;
+
+  /**
+   * The folder to let go of.
+   */
+  public readonly folder: FolderReference;
+
+  /**
+   * @param folder The folder to let go of.
+   * @example
+   * ```ts
+   * import { FolderReference, ReleaseFolderRequest } from "@noldova/checkpoints.protocol";
+   *
+   * const folder = new FolderReference("project-1", "/work/project");
+   * const request = new ReleaseFolderRequest(folder);
+   * console.log(ReleaseFolderRequest.method);
+   * ```
+   */
+  public constructor(folder: FolderReference);
+
+  /**
+   * Reads a request from its wire form.
+   *
+   * @param value The wire form.
+   * @returns The request.
+   * @throws {JsonException} Thrown synchronously when the value isn't the wire form of a request: it isn't an object, or a field is missing, of the wrong type or not one the model has.
+   * @throws {ProtocolException} Thrown synchronously when the wire form holds a value the model refuses.
+   * @example
+   * ```ts
+   * import { ReleaseFolderRequest } from "@noldova/checkpoints.protocol";
+   *
+   * const folderJson = { identity: "project-1", path: "/work/project" };
+   * const request = ReleaseFolderRequest.fromJson({ folder: folderJson });
+   * console.log(request.folder.identity);
+   * ```
+   */
+  public static fromJson(value: unknown): ReleaseFolderRequest;
+
+  /**
+   * @returns The wire form.
+   * @example
+   * ```ts
+   * import { FolderReference, ReleaseFolderRequest } from "@noldova/checkpoints.protocol";
+   *
+   * const folder = new FolderReference("project-1", "/work/project");
+   * const request = new ReleaseFolderRequest(folder);
+   * console.log(JSON.stringify(request.toJson()));
+   * ```
+   */
+  public toJson(): JsonObject;
+}
+
+/**
  * What a folder's delete did, the answer to `checkpoints.deleteFolder`.
  */
 export declare class DeleteFolderResult {
@@ -4147,6 +4207,25 @@ export declare abstract class CheckpointsService {
    * ```
    */
   public abstract readAsync(request: ReadRequest, signal?: AbortSignal): Promise<ReadResult>;
+
+  /**
+   * Lets go of what the module runs for a folder the app no longer uses, after the folder's earlier calls: ends its watch, and
+   * with it Git's fsmonitor daemon on macOS and Windows, and stops Git's readers of its store. The folder's checkpoints are kept,
+   * and its next whole capture starts a new watch. A watch no call has used for 30 minutes ends the same way without this call.
+   *
+   * @param request The folder; one the module runs nothing for is let go of at once.
+   * @param signal Stops the call while it waits for the folder's earlier calls; none by default.
+   * @returns Nothing, once the watch's daemon and the readers have stopped.
+   * @example
+   * ```ts
+   * import { FolderReference, ReleaseFolderRequest, type CheckpointsService } from "@noldova/checkpoints.protocol";
+   *
+   * export async function closeAsync(checkpoints: CheckpointsService): Promise<void> {
+   *   await checkpoints.releaseFolderAsync(new ReleaseFolderRequest(new FolderReference("project-1", "/work/project")));
+   * }
+   * ```
+   */
+  public abstract releaseFolderAsync(request: ReleaseFolderRequest, signal?: AbortSignal): Promise<void>;
 
   /**
    * Restores one of a folder's checkpoints by the plan its preview gave, whole or not at all. It plans again and refuses a plan the

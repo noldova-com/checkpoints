@@ -28,6 +28,7 @@ export class Resources {
     "src/noldova.checkpoints/tests/services/checkpoints-host.cancel-reads.test.ts",
     "src/noldova.checkpoints/tests/services/checkpoints-host.cancel-walk.test.ts",
     "src/noldova.checkpoints/tests/services/checkpoints-host.delete.test.ts",
+    "src/noldova.checkpoints/tests/services/checkpoints-host.release.test.ts",
     "src/noldova.checkpoints/tests/services/checkpoints-host.test.ts",
     "src/noldova.checkpoints/tests/services/folder-deleter.test.ts",
     "src/noldova.checkpoints/tests/services/folder-deleter.tries.test.ts",

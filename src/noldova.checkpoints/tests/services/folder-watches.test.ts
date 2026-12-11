@@ -20,6 +20,7 @@ import { WatchedChanges } from "../../src/models/watched-changes.ts";
 import { FolderWatches } from "../../src/services/folder-watches.ts";
 import { CheckpointsContext } from "../fixtures/checkpoints-context.fixture.ts";
 import { DaemonOpener } from "../fixtures/fsmonitor-watch.fixture.ts";
+import { ManualClock } from "../fixtures/manual-clock.fixture.ts";
 import { CountedHandle } from "../fixtures/watch.fixture.ts";
 
 // An opener that watches each folder with a handle it keeps, and lets a test bring a change or end the latest watch.
@@ -41,7 +42,7 @@ const store = new FolderStore("/module", "a");
 
 describe("FolderWatches", { concurrency: true }, () => {
   it("watches no folder without an opener", async () => {
-    const watches = new FolderWatches(null, new FakeModuleLog());
+    const watches = new FolderWatches(null, new FakeModuleLog(), new ManualClock(), () => undefined);
 
     assert.equal(await watches.beginAsync(store, "/folder", true), null);
     assert.equal(await watches.changesOfAsync(store, "/folder"), null);
@@ -49,8 +50,8 @@ describe("FolderWatches", { concurrency: true }, () => {
 
   it("watches no folder the opener doesn't, and logs why when it fails", async () => {
     const log = new FakeModuleLog();
-    const failing = new FolderWatches(async () => await Promise.reject(new Error("no inotify")), log);
-    const declining = new FolderWatches(async () => await Promise.resolve(null), log);
+    const failing = new FolderWatches(async () => await Promise.reject(new Error("no inotify")), log, new ManualClock(), () => undefined);
+    const declining = new FolderWatches(async () => await Promise.resolve(null), log, new ManualClock(), () => undefined);
 
     assert.deepEqual([await failing.beginAsync(store, "/folder", true), await declining.beginAsync(store, "/folder", true)], [null, null]);
     assert.deepEqual(CheckpointsContext.messagesOf(log), ["The watch of the folder a didn't start, so compares walk it: no inotify"]);
@@ -58,7 +59,7 @@ describe("FolderWatches", { concurrency: true }, () => {
 
   it("starts a watch at a whole capture and keeps it for the captures after, and a capture of given paths starts none", async () => {
     const opener = new Opener();
-    const watches = new FolderWatches(opener.open, new FakeModuleLog());
+    const watches = new FolderWatches(opener.open, new FakeModuleLog(), new ManualClock(), () => undefined);
 
     assert.equal(await watches.beginAsync(store, "/folder", false), null);
     const first = await watches.beginAsync(store, "/folder", true);
@@ -77,7 +78,7 @@ describe("FolderWatches", { concurrency: true }, () => {
 
   it("takes what the system holds for the watch before a capture's walk begins and before a compare reads its changes", async () => {
     const opener = new Opener();
-    const watches = new FolderWatches(opener.open, new FakeModuleLog());
+    const watches = new FolderWatches(opener.open, new FakeModuleLog(), new ManualClock(), () => undefined);
     (await watches.beginAsync(store, "/folder", true))?.keep("c1", true);
     opener.handles[0]?.held.push("a.txt");
 
@@ -91,7 +92,7 @@ describe("FolderWatches", { concurrency: true }, () => {
 
   it("starts the watch again at the next whole capture once it has ended, or when the store's folder is another", async () => {
     const opener = new Opener();
-    const watches = new FolderWatches(opener.open, new FakeModuleLog());
+    const watches = new FolderWatches(opener.open, new FakeModuleLog(), new ManualClock(), () => undefined);
 
     (await watches.beginAsync(store, "/folder", true))?.keep("c1", true);
     opener.lose("Git's fsmonitor daemon exited.");
@@ -106,7 +107,7 @@ describe("FolderWatches", { concurrency: true }, () => {
   it("starts the watch again within the whole capture that finds it ended as it asks what changed, once the old one has closed, and logs why", async () => {
     const opener = new Opener();
     const log = new FakeModuleLog();
-    const watches = new FolderWatches(opener.open, log);
+    const watches = new FolderWatches(opener.open, log, new ManualClock(), () => undefined);
     (await watches.beginAsync(store, "/folder", true))?.keep("c1", true);
     const first = opener.handles[0];
     assert.ok(first);
@@ -137,7 +138,7 @@ describe("FolderWatches", { concurrency: true }, () => {
     const log = new FakeModuleLog();
     // The first daemon answers its start and the first capture, then not.
     const opener = new DaemonOpener(["link\0folder", null], [2]);
-    const watches = new FolderWatches(opener.open, log);
+    const watches = new FolderWatches(opener.open, log, new ManualClock(), () => undefined);
     (await watches.beginAsync(store, "/folder", true))?.keep("c1", true);
 
     const second = await watches.beginAsync(store, "/folder", true);
@@ -154,7 +155,7 @@ describe("FolderWatches", { concurrency: true }, () => {
   it("logs why the watch whose daemon exited didn't close, at the next whole capture, and starts the new one", async () => {
     const log = new FakeModuleLog();
     const opener = new DaemonOpener(["link\0folder", null]);
-    const watches = new FolderWatches(opener.open, log);
+    const watches = new FolderWatches(opener.open, log, new ManualClock(), () => undefined);
     (await watches.beginAsync(store, "/folder", true))?.keep("c1", true);
 
     opener.daemons[0]?.exit(new ProcessExit(1, null));
@@ -171,7 +172,7 @@ describe("FolderWatches", { concurrency: true }, () => {
 
   it("keeps the watch, opening no other, when changes may have been missed, and knows none until the next whole capture", async () => {
     const opener = new Opener();
-    const watches = new FolderWatches(opener.open, new FakeModuleLog());
+    const watches = new FolderWatches(opener.open, new FakeModuleLog(), new ManualClock(), () => undefined);
     (await watches.beginAsync(store, "/folder", true))?.keep("c1", true);
 
     opener.note(null);
@@ -186,7 +187,7 @@ describe("FolderWatches", { concurrency: true }, () => {
 
   it("closes a store's watch when the store goes, and every watch when the module stops", async () => {
     const opener = new Opener();
-    const watches = new FolderWatches(opener.open, new FakeModuleLog());
+    const watches = new FolderWatches(opener.open, new FakeModuleLog(), new ManualClock(), () => undefined);
     const other = new FolderStore("/module", "b");
     await watches.beginAsync(store, "/folder", true);
     await watches.beginAsync(other, "/other", true);
@@ -205,7 +206,7 @@ describe("FolderWatches", { concurrency: true }, () => {
   it("logs why each watch didn't close, with its store, when the store goes and when the module stops", async () => {
     const log = new FakeModuleLog();
     const opener = new DaemonOpener(["link\0a", "link\0b", null]);
-    const watches = new FolderWatches(opener.open, log);
+    const watches = new FolderWatches(opener.open, log, new ManualClock(), () => undefined);
     await watches.beginAsync(store, "/folder", true);
     await watches.beginAsync(new FolderStore("/module", "b"), "/other", true);
     await watches.beginAsync(new FolderStore("/module", "c"), "/third", true);
@@ -218,5 +219,55 @@ describe("FolderWatches", { concurrency: true }, () => {
     assert.deepEqual([afterClose, messages.length, opener.daemons.map(u => u.stops)], [1, 2, [1, 1, 1]]);
     assert.match(messages[0] ?? "", /^The watch of the folder a didn't close cleanly: .*null bytes/);
     assert.match(messages[1] ?? "", /^The watch of the folder b didn't close cleanly: .*null bytes/);
+  });
+
+  it("tells of a watch no capture or compare has used for 30 minutes, and closes it then, but not one used since", async () => {
+    const opener = new Opener();
+    const clock = new ManualClock();
+    const idle: string[] = [];
+    const watches = new FolderWatches(opener.open, new FakeModuleLog(), clock, t => idle.push(t.identity));
+    (await watches.beginAsync(store, "/folder", true))?.keep("c1", true);
+
+    clock.tick(1_200_000);
+    await watches.changesOfAsync(store, "/folder");
+    clock.tick(1_200_000);
+    const toldEarly = [...idle];
+    await watches.closeIdleAsync(store);
+    const closedEarly = opener.handles[0]?.closed;
+    clock.tick(600_000);
+    await watches.closeIdleAsync(store);
+
+    assert.deepEqual([toldEarly, closedEarly, idle, opener.handles[0]?.closed], [[], 0, ["a"], 1]);
+    assert.equal(await watches.changesOfAsync(store, "/folder"), null);
+  });
+
+  it("keeps a watch a use reached between its idle timer and its close, and arms no timer for a folder it doesn't watch", async () => {
+    const opener = new Opener();
+    const clock = new ManualClock();
+    const watches = new FolderWatches(opener.open, new FakeModuleLog(), clock, () => undefined);
+    assert.equal(await watches.beginAsync(store, "/folder", false), null);
+    const unarmed = clock.pending.length;
+    (await watches.beginAsync(store, "/folder", true))?.keep("c1", true);
+
+    clock.tick(1_800_000);
+    (await watches.beginAsync(store, "/folder", true))?.keep("c2", true);
+    await watches.closeIdleAsync(store);
+
+    assert.deepEqual([unarmed, opener.handles.map(u => u.closed), clock.pending], [0, [0], [1_800_000]]);
+  });
+
+  it("cancels a watch's idle timer as it closes with its store or with the module", async () => {
+    const opener = new Opener();
+    const clock = new ManualClock();
+    const watches = new FolderWatches(opener.open, new FakeModuleLog(), clock, () => undefined);
+    await watches.beginAsync(store, "/folder", true);
+    await watches.beginAsync(new FolderStore("/module", "b"), "/other", true);
+
+    await watches.closeAsync(store);
+    const afterClose = clock.pending.length;
+    await watches.closeIdleAsync(store);
+    await watches.closeAllAsync();
+
+    assert.deepEqual([afterClose, clock.pending, opener.handles.map(u => u.closed)], [1, [], [1, 1]]);
   });
 });

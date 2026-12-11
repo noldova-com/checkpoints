@@ -21,6 +21,7 @@ import type { PreviewRequest } from "../models/preview-request.ts";
 import type { PreviewResult } from "../models/preview-result.ts";
 import type { ReadRequest } from "../models/read-request.ts";
 import type { ReadResult } from "../models/read-result.ts";
+import type { ReleaseFolderRequest } from "../models/release-folder-request.ts";
 import type { RestoreRequest } from "../models/restore-request.ts";
 import type { RestoreResult } from "../models/restore-result.ts";
 import type { StorageList } from "../models/storage-list.ts";
@@ -43,6 +44,8 @@ export abstract class CheckpointsService {
   public abstract previewRestoreAsync(request: PreviewRequest, signal?: AbortSignal): Promise<PreviewResult>;
 
   public abstract readAsync(request: ReadRequest, signal?: AbortSignal): Promise<ReadResult>;
+
+  public abstract releaseFolderAsync(request: ReleaseFolderRequest, signal?: AbortSignal): Promise<void>;
 
   public abstract restoreAsync(request: RestoreRequest, signal?: AbortSignal): Promise<RestoreResult>;
 
