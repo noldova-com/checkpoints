@@ -20,6 +20,7 @@ import { WatchedChanges } from "../../src/models/watched-changes.ts";
 import { FolderWatches } from "../../src/services/folder-watches.ts";
 import { CheckpointsContext } from "../fixtures/checkpoints-context.fixture.ts";
 import { DaemonOpener } from "../fixtures/fsmonitor-watch.fixture.ts";
+import { ManualClock } from "../fixtures/manual-clock.fixture.ts";
 import { CountedHandle } from "../fixtures/watch.fixture.ts";
 
 // An opener that watches each folder with a handle it keeps, and lets a test bring a change or end the latest watch.
@@ -218,5 +219,55 @@ describe("FolderWatches", { concurrency: true }, () => {
     assert.deepEqual([afterClose, messages.length, opener.daemons.map(u => u.stops)], [1, 2, [1, 1, 1]]);
     assert.match(messages[0] ?? "", /^The watch of the folder a didn't close cleanly: .*null bytes/);
     assert.match(messages[1] ?? "", /^The watch of the folder b didn't close cleanly: .*null bytes/);
+  });
+
+  it("tells of a watch no capture or compare has used for 30 minutes, and closes it then, but not one used since", async () => {
+    const opener = new Opener();
+    const clock = new ManualClock();
+    const idle: string[] = [];
+    const watches = new FolderWatches(opener.open, new FakeModuleLog(), clock, t => idle.push(t.identity));
+    (await watches.beginAsync(store, "/folder", true))?.keep("c1", true);
+
+    clock.tick(1_200_000);
+    await watches.changesOfAsync(store, "/folder");
+    clock.tick(1_200_000);
+    const toldEarly = [...idle];
+    await watches.closeIdleAsync(store);
+    const closedEarly = opener.handles[0]?.closed;
+    clock.tick(600_000);
+    await watches.closeIdleAsync(store);
+
+    assert.deepEqual([toldEarly, closedEarly, idle, opener.handles[0]?.closed], [[], 0, ["a"], 1]);
+    assert.equal(await watches.changesOfAsync(store, "/folder"), null);
+  });
+
+  it("keeps a watch a use reached between its idle timer and its close, and arms no timer for a folder it doesn't watch", async () => {
+    const opener = new Opener();
+    const clock = new ManualClock();
+    const watches = new FolderWatches(opener.open, new FakeModuleLog(), clock, () => undefined);
+    assert.equal(await watches.beginAsync(store, "/folder", false), null);
+    const unarmed = clock.pending.length;
+    (await watches.beginAsync(store, "/folder", true))?.keep("c1", true);
+
+    clock.tick(1_800_000);
+    (await watches.beginAsync(store, "/folder", true))?.keep("c2", true);
+    await watches.closeIdleAsync(store);
+
+    assert.deepEqual([unarmed, opener.handles.map(u => u.closed), clock.pending], [0, [0], [1_800_000]]);
+  });
+
+  it("cancels a watch's idle timer as it closes with its store or with the module", async () => {
+    const opener = new Opener();
+    const clock = new ManualClock();
+    const watches = new FolderWatches(opener.open, new FakeModuleLog(), clock, () => undefined);
+    await watches.beginAsync(store, "/folder", true);
+    await watches.beginAsync(new FolderStore("/module", "b"), "/other", true);
+
+    await watches.closeAsync(store);
+    const afterClose = clock.pending.length;
+    await watches.closeIdleAsync(store);
+    await watches.closeAllAsync();
+
+    assert.deepEqual([afterClose, clock.pending, opener.handles.map(u => u.closed)], [1, [], [1, 1]]);
   });
 });

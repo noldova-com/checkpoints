@@ -81,8 +81,8 @@ describe("ModuleActivation", { concurrency: true }, () => {
 
     assert.ok(harness.context.services.get("checkpoints.service") instanceof CheckpointsHost);
     assert.deepEqual([...harness.context.methods.keys()].sort(), [
-      "checkpoints.capture", "checkpoints.compare", "checkpoints.deleteFolder", "checkpoints.list", "checkpoints.previewRestore", "checkpoints.read", "checkpoints.restore",
-      "checkpoints.storage"
+      "checkpoints.capture", "checkpoints.compare", "checkpoints.deleteFolder", "checkpoints.list", "checkpoints.previewRestore", "checkpoints.read",
+      "checkpoints.releaseFolder", "checkpoints.restore", "checkpoints.storage"
     ]);
     assert.deepEqual([...harness.context.events.keys()].sort(), ["checkpoints.capturePaused", "checkpoints.captureResumed", "checkpoints.restoreHeldUp", "checkpoints.restored"]);
     assert.equal(checkpoint.time.getTime(), harness.clock.now());
@@ -238,7 +238,8 @@ describe("ModuleActivation", { concurrency: true }, () => {
       ["checkpoints.previewRestore", { folder, checkpoint: first.id, paths: null }],
       ["checkpoints.restore", { folder, plan }],
       ["checkpoints.storage", {}],
-      ["checkpoints.deleteFolder", { folder }]
+      ["checkpoints.deleteFolder", { folder }],
+      ["checkpoints.releaseFolder", { folder }]
     ];
     const start = harness.context.requests.length;
 
@@ -246,6 +247,18 @@ describe("ModuleActivation", { concurrency: true }, () => {
       await assert.rejects(harness.context.callAsync(method, payload, cancel.signal), /cancelled by its caller/);
 
     assert.deepEqual(harness.commandsSince(start), []);
+    assert.equal((await harness.listAsync()).length, 1);
+  });
+
+  it("answers checkpoints.releaseFolder with null and keeps the folder's checkpoints", async t => {
+    const harness = await CheckpointsHarness.startAsync(t);
+    const folder = { identity: CheckpointsHarness.identity, path: harness.folder };
+    await harness.writeAsync("a.txt", "alpha");
+    await harness.checkpointAsync(null);
+
+    const released = await harness.context.callAsync("checkpoints.releaseFolder", { folder });
+
+    assert.equal(released, null);
     assert.equal((await harness.listAsync()).length, 1);
   });
 
@@ -279,6 +292,7 @@ describe("ModuleActivation", { concurrency: true }, () => {
       folder, checkpoint: CheckpointsHarness.unknownId, path: "../a.txt", against: null, limit: 1
     }), refused(InvalidRelativePathException));
     await assert.rejects(harness.context.callAsync("checkpoints.deleteFolder", { folder: badFolder }), refused(InvalidIdentityException));
+    await assert.rejects(harness.context.callAsync("checkpoints.releaseFolder", { folder: badFolder }), refused(InvalidIdentityException));
   });
 
   it("refuses a request that isn't the method's wire form with the JSON failure itself", async t => {
@@ -290,6 +304,8 @@ describe("ModuleActivation", { concurrency: true }, () => {
     await assert.rejects(harness.context.callAsync("checkpoints.restore", { folder, plan: null }), new JsonException("Expected a JSON object.", "RestorePlan"));
     await assert.rejects(harness.context.callAsync("checkpoints.storage", { folder }), new JsonException("The field is not part of this message, which accepts no unknown fields.", "StorageRequest.folder"));
     await assert.rejects(harness.context.callAsync("checkpoints.deleteFolder", {}), new JsonException("The field is required.", "DeleteFolderRequest.folder"));
+    await assert.rejects(harness.context.callAsync("checkpoints.releaseFolder", {}),
+      new JsonException("The field is required.", "ReleaseFolderRequest.folder"));
   });
 
   it("runs none of its service's requests once turned off, so none runs beside those of the service it publishes once on again", async t => {

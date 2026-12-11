@@ -12,11 +12,14 @@ import type { WatchHandle, WatchOpener } from "../../src/models/watch-opener.ts"
 
 // A watch a test tells of each change, as a system's watch would, so a test runs the same on every system.
 export class WatchFixture {
+  public readonly handles: CountedHandle[] = [];
   private note: (path: string | null) => void = () => undefined;
 
   public readonly open: WatchOpener = async (_git, _store, _folder, note) => {
     this.note = note;
-    return await Promise.resolve(new CountedHandle());
+    const handle = new CountedHandle();
+    this.handles.push(handle);
+    return await Promise.resolve(handle);
   };
 
   public change(...paths: readonly string[]): void {

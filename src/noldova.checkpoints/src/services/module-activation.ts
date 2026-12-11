@@ -19,6 +19,7 @@ import {
   ListRequest,
   PreviewRequest,
   ReadRequest,
+  ReleaseFolderRequest,
   RestoredEvent,
   RestoreHeldUpEvent,
   ProtocolException,
@@ -60,6 +61,12 @@ export class ModuleActivation {
       }
     });
     context.registerMethod(DeleteFolderRequest.method, { handleAsync: async t => (await service.deleteFolderAsync(ModuleActivation.request(() => DeleteFolderRequest.fromJson(t.payload)), t.signal)).toJson() });
+    context.registerMethod(ReleaseFolderRequest.method, {
+      handleAsync: async t => {
+        await service.releaseFolderAsync(ModuleActivation.request(() => ReleaseFolderRequest.fromJson(t.payload)), t.signal);
+        return null;
+      }
+    });
     service.startSweep();
     service.startGitOnce();
     return service;

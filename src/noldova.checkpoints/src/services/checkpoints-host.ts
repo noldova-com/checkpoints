@@ -30,6 +30,7 @@ import {
   type PreviewRequest,
   type ReadRequest,
   type ReadResult,
+  type ReleaseFolderRequest,
   type RestoreRequest,
   type StorageList
 } from "@noldova/checkpoints.protocol";
@@ -127,7 +128,7 @@ export class CheckpointsHost extends CheckpointsService {
     this.log = context.log;
     const walker = new FolderWalker(platform, clock);
     this.watches = new FolderWatches(Object.isNull(openWatch) ? null : async (store, folder, note, lose) => await openWatch(git, store, folder, note, lose),
-      context.log);
+      context.log, clock, store => this.closeIdle(store));
     const objects = new ObjectReader(git);
     const loader = new SideLoader(objects, new TreeLister(git), walker, new EntryReader(platform));
     this.lister = new CheckpointLister(git);
@@ -224,6 +225,14 @@ export class CheckpointsHost extends CheckpointsService {
     }, signal);
   }
 
+  public override async releaseFolderAsync(request: ReleaseFolderRequest, signal: AbortSignal = Resources.neverCancelled): Promise<void> {
+    const store = new FolderStore(this.moduleFolder, request.folder.identity);
+    await this.runAsync(store, request.folder.identity, false, null, async () => {
+      await this.watches.closeAsync(store);
+      await this.git.stopStoreAsync(store);
+    }, signal);
+  }
+
   public override async restoreAsync(request: RestoreRequest, signal: AbortSignal = Resources.neverCancelled): Promise<RestoreResult> {
     if (this.home.isWithin(request.folder.path))
       return new RestoreResult(RestoreOutcome.HomeFolder, null, null);
@@ -274,6 +283,13 @@ export class CheckpointsHost extends CheckpointsService {
           await this.git.stopStoreAsync(store);
       }
     }, stopped)));
+  }
+
+  // Closes a watch its idle timer found unused, in the folder's turn so no capture or compare is using it. The close logs
+  // its own failure, and the turn ends otherwise only as the module stops, which closes every watch itself.
+  private closeIdle(store: FolderStore): void {
+    const closing = this.runAsync(store, store.identity, false, null, async () => await this.watches.closeIdleAsync(store), Resources.neverCancelled);
+    void closing.catch(() => undefined);
   }
 
   private stoppedSignalOf(signal: AbortSignal): AbortSignal {

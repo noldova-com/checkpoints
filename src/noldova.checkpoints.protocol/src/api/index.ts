@@ -79,6 +79,7 @@ export { PreviewResult } from "../models/preview-result.ts";
 export { ReadOutcome } from "../models/read-outcome.ts";
 export { ReadRequest } from "../models/read-request.ts";
 export { ReadResult } from "../models/read-result.ts";
+export { ReleaseFolderRequest } from "../models/release-folder-request.ts";
 export { RestoreAction } from "../models/restore-action.ts";
 export { RestoredEvent } from "../models/restored-event.ts";
 export { RestoreHeldUpEvent } from "../models/restore-held-up-event.ts";

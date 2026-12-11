@@ -90,6 +90,8 @@ export class Resources {
   public static readonly reasonField: string = "reason";
   public static readonly recoveredField: string = "recovered";
   public static readonly relativePathSeparator: string = "/";
+  public static readonly releaseFolderMethod: string = "checkpoints.releaseFolder";
+  public static readonly releaseFolderRequestModel: string = "ReleaseFolderRequest";
   public static readonly restoredEvent: string = "checkpoints.restored";
   public static readonly restoredEventModel: string = "RestoredEvent";
   public static readonly restoreHeldUpEvent: string = "checkpoints.restoreHeldUp";

@@ -46,6 +46,10 @@ class SampleService extends CheckpointsService {
     return Promise.reject(new Error("Not used."));
   }
 
+  public releaseFolderAsync(): Promise<void> {
+    return Promise.reject(new Error("Not used."));
+  }
+
   public restoreAsync(): Promise<RestoreResult> {
     return Promise.reject(new Error("Not used."));
   }

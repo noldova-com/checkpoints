@@ -7,7 +7,7 @@
   "dependencies": {},
   "noldovaDesktop": ">=0.0.45 <0.1.0",
   "contributes": {
-    "methods": ["checkpoints.capture", "checkpoints.list", "checkpoints.compare", "checkpoints.read", "checkpoints.previewRestore", "checkpoints.restore", "checkpoints.storage", "checkpoints.deleteFolder"],
+    "methods": ["checkpoints.capture", "checkpoints.list", "checkpoints.compare", "checkpoints.read", "checkpoints.previewRestore", "checkpoints.restore", "checkpoints.storage", "checkpoints.deleteFolder", "checkpoints.releaseFolder"],
     "events": ["checkpoints.capturePaused", "checkpoints.captureResumed", "checkpoints.restored", "checkpoints.restoreHeldUp"],
     "notifications": ["checkpoints.lowDiskSpace"],
     "settings": ["checkpoints.followIgnoreFiles"]

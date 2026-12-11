@@ -404,6 +404,7 @@ export class Resources {
   public static readonly walkPhase: string = "walk";
   public static readonly watchedWalkPhase: string = "watched walk";
   public static readonly watchExitedReason: string = "Git's fsmonitor daemon exited.";
+  public static readonly watchIdleMilliseconds: number = 1_800_000;
   public static readonly watchUnansweredReason: string = "Git's fsmonitor daemon didn't answer within 5 s, or answered in a shape the watch can't read.";
   public static readonly wildcardBackslash: number = 0x5c;
   public static readonly wildcardBang: number = 0x21;
