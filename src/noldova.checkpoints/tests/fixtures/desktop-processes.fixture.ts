@@ -63,6 +63,7 @@ export class DesktopProcesses {
 
   public async disposeAsync(): Promise<void> {
     await this.supervisor.stopAllAsync();
+    await this.shell.shellSaves.endAsync();
     this.shell.close();
     this.lock.release();
     await rm(this.folder, { recursive: true, force: true });
