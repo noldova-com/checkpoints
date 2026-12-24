@@ -34,6 +34,10 @@ class SampleService extends CheckpointsService {
     return Promise.reject(new Error("Not used."));
   }
 
+  public deleteStorageAsync(): Promise<DeleteFolderResult> {
+    return Promise.reject(new Error("Not used."));
+  }
+
   public listAsync(): Promise<CheckpointList> {
     return Promise.reject(new Error("Not used."));
   }

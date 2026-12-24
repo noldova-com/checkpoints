@@ -26,6 +26,7 @@ import {
   type CaptureRequest,
   type CompareRequest,
   type DeleteFolderRequest,
+  type DeleteStorageRequest,
   type ListRequest,
   type PreviewRequest,
   type ReadRequest,
@@ -189,12 +190,14 @@ export class CheckpointsHost extends CheckpointsService {
     return await this.runAsync(store, request.folder.identity, false, Resources.formatDeleteWork(request.folder.path), async stopped => {
       if (!await this.runner.recoverAsync(store, request.folder.identity, request.folder.path))
         return new DeleteFolderResult(DeleteFolderOutcome.HeldUp);
-      await this.git.stopStoreAsync(store);
-      this.lister.forget(store);
-      await this.watches.closeAsync(store);
-      await this.deleter.deleteAsync(store, stopped);
-      return new DeleteFolderResult(DeleteFolderOutcome.Deleted);
+      return await this.deleteStoreAsync(store, stopped);
     }, signal);
+  }
+
+  public override async deleteStorageAsync(request: DeleteStorageRequest, signal: AbortSignal = Resources.neverCancelled): Promise<DeleteFolderResult> {
+    const store = new FolderStore(this.moduleFolder, request.identity);
+    return await this.runAsync(store, request.identity, false, Resources.deleteStorageWork, async stopped =>
+      await this.runner.isHeldUpAsync(store) ? new DeleteFolderResult(DeleteFolderOutcome.HeldUp) : await this.deleteStoreAsync(store, stopped), signal);
   }
 
   public override async listAsync(request: ListRequest, signal: AbortSignal = Resources.neverCancelled): Promise<CheckpointList> {
@@ -290,6 +293,14 @@ export class CheckpointsHost extends CheckpointsService {
   private closeIdle(store: FolderStore): void {
     const closing = this.runAsync(store, store.identity, false, null, async () => await this.watches.closeIdleAsync(store), Resources.neverCancelled);
     void closing.catch(() => undefined);
+  }
+
+  private async deleteStoreAsync(store: FolderStore, signal: AbortSignal): Promise<DeleteFolderResult> {
+    await this.git.stopStoreAsync(store);
+    this.lister.forget(store);
+    await this.watches.closeAsync(store);
+    await this.deleter.deleteAsync(store, signal);
+    return new DeleteFolderResult(DeleteFolderOutcome.Deleted);
   }
 
   private stoppedSignalOf(signal: AbortSignal): AbortSignal {

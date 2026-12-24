@@ -50,6 +50,8 @@ export class Resources {
   public static readonly deleteFolderMethod: string = "checkpoints.deleteFolder";
   public static readonly deleteFolderRequestModel: string = "DeleteFolderRequest";
   public static readonly deleteFolderResultModel: string = "DeleteFolderResult";
+  public static readonly deleteStorageMethod: string = "checkpoints.deleteStorage";
+  public static readonly deleteStorageRequestModel: string = "DeleteStorageRequest";
   public static readonly diffTargetModel: string = "DiffTarget";
   public static readonly earlierPathsField: string = "earlierPaths";
   public static readonly folderField: string = "folder";

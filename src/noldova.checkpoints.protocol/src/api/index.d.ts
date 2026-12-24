@@ -3653,7 +3653,65 @@ export declare class ReleaseFolderRequest {
 }
 
 /**
- * What a folder's delete did, the answer to `checkpoints.deleteFolder`.
+ * A request to delete all of the checkpoints kept under an identity, without the folder's path, the `checkpoints.deleteStorage`
+ * method. The folder itself is never read or changed.
+ */
+export declare class DeleteStorageRequest {
+  /**
+   * The method's name, `"checkpoints.deleteStorage"`.
+   */
+  public static readonly method: string;
+
+  /**
+   * The identity whose checkpoints to delete, as `checkpoints.storage` lists it.
+   */
+  public readonly identity: string;
+
+  /**
+   * @param identity The identity whose checkpoints to delete, as `checkpoints.storage` lists it.
+   * @throws {InvalidIdentityException} When the identity isn't one a folder can have.
+   * @example
+   * ```ts
+   * import { DeleteStorageRequest } from "@noldova/checkpoints.protocol";
+   *
+   * const request = new DeleteStorageRequest("project-1");
+   * console.log(DeleteStorageRequest.method, request.identity);
+   * ```
+   */
+  public constructor(identity: string);
+
+  /**
+   * Reads a request from its wire form.
+   *
+   * @param value The wire form.
+   * @returns The request.
+   * @throws {JsonException} When the value isn't a request's wire form.
+   * @throws {InvalidIdentityException} When the identity isn't one a folder can have.
+   * @example
+   * ```ts
+   * import { DeleteStorageRequest } from "@noldova/checkpoints.protocol";
+   *
+   * const request = DeleteStorageRequest.fromJson({ identity: "project-1" });
+   * console.log(request.identity);
+   * ```
+   */
+  public static fromJson(value: unknown): DeleteStorageRequest;
+
+  /**
+   * @returns The wire form.
+   * @example
+   * ```ts
+   * import { DeleteStorageRequest } from "@noldova/checkpoints.protocol";
+   *
+   * const request = new DeleteStorageRequest("project-1");
+   * console.log(JSON.stringify(request.toJson()));
+   * ```
+   */
+  public toJson(): JsonObject;
+}
+
+/**
+ * What a delete did, the answer to `checkpoints.deleteFolder` and `checkpoints.deleteStorage`.
  */
 export declare class DeleteFolderResult {
   /**
@@ -4136,6 +4194,28 @@ export declare abstract class CheckpointsService {
    * ```
    */
   public abstract deleteFolderAsync(request: DeleteFolderRequest, signal?: AbortSignal): Promise<DeleteFolderResult>;
+
+  /**
+   * Deletes all of the checkpoints kept under an identity, as `deleteFolderAsync` does, but without the folder's path and without
+   * reading or changing the folder. It never finishes or undoes an interrupted restore: while the store records one that had begun to
+   * change the folder, or whose record can't be read, it deletes nothing, since only that store can put the folder's files right.
+   *
+   * @param request The identity, as `storageAsync` lists it.
+   * @param signal Stops the call until the store is moved aside; none by default.
+   * @returns The outcome `Deleted`, also for an identity that has no checkpoints, or `HeldUp` while an interrupted restore needs them.
+   * @throws {Error} When the system refuses to move the store aside, after trying for about 5 s while it holds a file; the store is
+   *   left whole.
+   * @example
+   * ```ts
+   * import { DeleteStorageRequest, type CheckpointsService } from "@noldova/checkpoints.protocol";
+   *
+   * export async function freeAsync(checkpoints: CheckpointsService): Promise<string> {
+   *   const result = await checkpoints.deleteStorageAsync(new DeleteStorageRequest("project-1"));
+   *   return result.outcome.value;
+   * }
+   * ```
+   */
+  public abstract deleteStorageAsync(request: DeleteStorageRequest, signal?: AbortSignal): Promise<DeleteFolderResult>;
 
   /**
    * Lists a folder's checkpoints.

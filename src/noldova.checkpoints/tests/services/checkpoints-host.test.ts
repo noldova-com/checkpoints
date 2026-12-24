@@ -21,6 +21,7 @@ import {
   CompareOutcome,
   CompareRequest,
   DeleteFolderRequest,
+  DeleteStorageRequest,
   FolderReference,
   ListRequest,
   ReadOutcome,
@@ -46,9 +47,10 @@ describe("CheckpointsHost", { concurrency: true }, () => {
 
     await harness.restoreAsync(plan);
     await harness.service.deleteFolderAsync(new DeleteFolderRequest(harness.reference));
+    await harness.service.deleteStorageAsync(new DeleteStorageRequest(CheckpointsHarness.identity));
 
     assert.deepEqual([capturing, reading, reports], [[[`Saving a checkpoint of ${harness.folder}.`], []], [],
-      [[`Restoring ${harness.folder} to a checkpoint.`], [], [`Deleting the checkpoints of ${harness.folder}.`], []]]);
+      [[`Restoring ${harness.folder} to a checkpoint.`], [], [`Deleting the checkpoints of ${harness.folder}.`], [], ["Deleting a folder's checkpoints."], []]]);
   });
 
   it("posts the low-disk-space notification for a capture without the space, replaces it at the next, and dismisses it at one taken after", async t => {

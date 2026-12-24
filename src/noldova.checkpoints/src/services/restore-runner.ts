@@ -136,6 +136,13 @@ export class RestoreRunner {
     return new RestoreResult(finished.outcome, finished.outcome === RestoreOutcome.HeldUp ? null : before, finished.recovered, null, null, undo);
   }
 
+  // Whether the store's journal still has a folder's files to put right, told without the folder: a restore that had begun to
+  // change it, or a journal that can't be read.
+  public async isHeldUpAsync(store: FolderStore): Promise<boolean> {
+    const reading = await this.journals(store.restoreFile).readAsync();
+    return !Object.isNull(reading) && (Object.isNull(reading.script) || reading.records.some(t => t.type === JournalRecordType.Applying));
+  }
+
   public async recoverAsync(store: FolderStore, identity: string, folder: string): Promise<boolean> {
     const journal = this.journals(store.restoreFile);
     const reading = await journal.readAsync();

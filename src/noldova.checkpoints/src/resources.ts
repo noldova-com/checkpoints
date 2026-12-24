@@ -95,6 +95,7 @@ export class Resources {
   public static readonly daemonRunArgument: string = "run";
   public static readonly deletedFolder: string = "deleted";
   public static readonly deletedSign: string = "-";
+  public static readonly deleteStorageWork: string = "Deleting a folder's checkpoints.";
   public static readonly deniedCodes: readonly string[] = ["EACCES", "EPERM", "EBUSY"];
   public static readonly diffArguments: readonly string[] = ["--no-ext-diff", "--no-textconv", "--no-color"];
   public static readonly diffCommand: string = "diff";
