@@ -4,6 +4,11 @@
 
 Each version's section is written by the pull request that changes the version, from the pull requests merged since the previous version; other pull requests don't edit this file.
 
+## 0.0.22
+
+- The new `checkpoints.deleteStorage` method, with its `DeleteStorageRequest` and `CheckpointsService.deleteStorageAsync`, a new abstract member, deletes a folder's checkpoints by the folder's identity alone. So an app can delete the checkpoints of a folder whose path it no longer knows, and nothing in the folder itself is read or changed. It answers `HeldUp`, and deletes nothing, while a restore of the folder stopped partway still needs them, or when the restore's record can't be read (#258).
+- The module takes Noldova Desktop 0.0.70 or later: `module.json`'s `noldovaDesktop` range and the `@noldova/desktop.*` peers start at 0.0.70, up from 0.0.47 (#225, #227, #229, #231, #233, #238, #240, #242, #244, #249, #252, #254).
+
 ## 0.0.21
 
 - A folder's watch, Git's fsmonitor daemon on macOS and Windows, no longer runs until the module stops once the app stops using the folder. The new `checkpoints.releaseFolder` method, with its `ReleaseFolderRequest` and `CheckpointsService.releaseFolderAsync`, ends the folder's watch and Git's readers of its store in the folder's turn, and keeps its checkpoints; the folder's next whole capture starts a new watch. A watch no capture or compare has used for 30 minutes closes the same way, so a folder an app never releases doesn't keep its daemon either (#221).
