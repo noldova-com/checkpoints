@@ -830,7 +830,7 @@ export declare class RuntimePart implements IRuntimePart {
    * Finds the Git build for the running system, declares `checkpoints.restored`, `checkpoints.restoreHeldUp`,
    * `checkpoints.capturePaused` and `checkpoints.captureResumed`, publishes the checkpoints service, registers `checkpoints.capture`,
    * `checkpoints.list`, `checkpoints.compare`, `checkpoints.read`, `checkpoints.previewRestore`, `checkpoints.restore`,
-   * `checkpoints.storage` and `checkpoints.deleteFolder`, then starts removing in the background what a delete left moved aside, and
+   * `checkpoints.storage`, `checkpoints.deleteFolder` and `checkpoints.deleteStorage`, then starts removing in the background what a delete left moved aside, and
    * starts the build's Git once with `--version` in the background, so the first capture doesn't wait for the system's check of a
    * newly written program. A failure to publish or register starts nothing in the background.
    *

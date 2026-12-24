@@ -66,6 +66,7 @@ export { CompareResult } from "../models/compare-result.ts";
 export { DeleteFolderOutcome } from "../models/delete-folder-outcome.ts";
 export { DeleteFolderRequest } from "../models/delete-folder-request.ts";
 export { DeleteFolderResult } from "../models/delete-folder-result.ts";
+export { DeleteStorageRequest } from "../models/delete-storage-request.ts";
 export { DiffTarget } from "../models/diff-target.ts";
 export { FolderReference } from "../models/folder-reference.ts";
 export { FolderUsage } from "../models/folder-usage.ts";

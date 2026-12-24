@@ -157,6 +157,7 @@ Every pull request into `main` must pass "Check / Linked issue" and "Build and t
   | `services/restore-rollback.test.ts` | 7.6 s | 1.6 s | 20.9 s | 3.4 s | Rolls back restores on real folders, staging the checkpoint's files through real Git. |
   | `services/object.reader.test.ts` | 5.6 s | 2.4 s | 18.9 s | 3.2 s | Reads objects, a large one among them, from real stores through cat-file. |
   | `services/restore-scope.test.ts` | 8.6 s | 2.6 s | 16.4 s | 2.3 s | Plans restores limited to listed paths, from checkpoints captured through real Git. |
+  | `services/checkpoints-host.delete-storage.test.ts` | 7.4 s | 1.7 s | 14.7 s | not measured | Deletes stores by identity through the whole service on the build's real Git, two of them after an interrupted restore. |
   | `services/checkpoints-host.cancel-journal.test.ts` | 5.6 s | 1.5 s | 10.5 s | not measured | Cancels restores through the whole service on the build's real Git, before and after their journal, in a process of its own for the cancel fixture's spies. |
   | `services/restore-runner.aside-changed.test.ts` | 4.1 s | 1.2 s | 10.0 s | not measured | A whole restore on a real Git store whose moved-aside folder gains a file while it is walked again, in a process of its own for its `readdir` mock. |
   | `services/restore-runner.aside-gone.test.ts` | 4.3 s | 1.5 s | 9.7 s | not measured | A whole restore on a real Git store whose moved-aside folder is gone when it is walked again, in a process of its own for its `readdir` mock. |
