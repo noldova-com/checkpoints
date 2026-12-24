@@ -249,6 +249,7 @@ export class Resources {
   public static readonly localeVariable: string = "LC_ALL";
   public static readonly lockSuffix: string = ".lock";
   public static readonly looseCount: string = "count";
+  public static readonly longestComparisonWait: number = 24 * 60 * 60 * 1000;
   public static readonly looseObjectLimit: number = 6_700;
   public static readonly looseSizeCount: string = "size";
   public static readonly lowDiskSpaceNotification: string = "checkpoints.lowDiskSpace";

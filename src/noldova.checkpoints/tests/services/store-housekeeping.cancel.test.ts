@@ -91,27 +91,29 @@ describe("StoreHousekeeping's cancel", () => {
     await fixture.checkWholeAsync();
   });
 
-  it("keeps what a comparison did when the pass is stopped after it, and doesn't compare again", async t => {
-    const fixture = await HousekeepingStore.startAsync(t);
-    await fixture.growAsync(11);
-    const { clock, context } = fixture.harness;
-    const housekeeping = new StoreHousekeeping(fixture.git, plentyAsync, context.log, clock);
-    const start = context.requests.length;
-    const cancel = new CancelFixture(t);
-    context.watchStart = command => {
-      if (command === "prune")
-        cancel.cancel();
-    };
+  it("keeps what a comparison did when the pass is stopped at any command after it, and doesn't compare again", async t => {
+    for (const stoppedAt of ["count-objects", "prune"]) {
+      const fixture = await HousekeepingStore.startAsync(t);
+      await fixture.growAsync(11);
+      const { clock, context } = fixture.harness;
+      const housekeeping = new StoreHousekeeping(fixture.git, plentyAsync, context.log, clock);
+      const start = context.requests.length;
+      const cancel = new CancelFixture(t);
+      context.watchStart = command => {
+        if (command === stoppedAt && fixture.comparisonsSince(start).length === 1)
+          cancel.cancel();
+      };
 
-    await assert.rejects(housekeeping.runAsync(fixture.store, cancel.signal), cancel.reason);
-    context.watchStart = () => undefined;
-    const stopped = await fixture.readRecordAsync();
-    assert.equal(await housekeeping.runAsync(fixture.store, new AbortController().signal), true);
+      await assert.rejects(housekeeping.runAsync(fixture.store, cancel.signal), cancel.reason, stoppedAt);
+      context.watchStart = () => undefined;
+      const stopped = await fixture.readRecordAsync();
+      assert.equal(await housekeeping.runAsync(fixture.store, new AbortController().signal), true);
 
-    assert.deepEqual([stopped?.fullPass, stopped?.comparisonTried], [null, null]);
-    assert.ok(Number(stopped?.comparedSize) > 11 * 1024);
-    assert.deepEqual(fixture.comparisonsSince(start), [true, false]);
-    assert.equal((await fixture.readRecordAsync())?.fullPass, clock.now());
-    await fixture.checkWholeAsync();
+      assert.deepEqual([stopped?.fullPass, stopped?.comparisonTried], [null, null], stoppedAt);
+      assert.ok(Number(stopped?.comparedSize) > 11 * 1024, stoppedAt);
+      assert.deepEqual(fixture.comparisonsSince(start), [true, false], stoppedAt);
+      assert.equal((await fixture.readRecordAsync())?.fullPass, clock.now(), stoppedAt);
+      await fixture.checkWholeAsync();
+    }
   });
 });

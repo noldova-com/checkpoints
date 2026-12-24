@@ -41,6 +41,14 @@ describe("HousekeepingRecord", { concurrency: true }, () => {
     assert.deepEqual(record.withoutComparison(1_500, 7), new HousekeepingRecord(0, 0, null, 0));
   });
 
+  it("lets a stopped comparison wait an hour, 20 times as long as it ran if that's more, and a day at most", () => {
+    const minute = 60_000;
+    const waitOf = (ran: number): number => new HousekeepingRecord(5, 7, null, 0).withComparisonStopped(1_000, ran).comparisonWait;
+
+    assert.deepEqual([0, 3 * minute, 3 * minute + 0.5, 72 * minute, 600 * minute].map(waitOf), [60 * minute, 60 * minute, 60 * minute + 20, 1_440 * minute, 1_440 * minute]);
+    assert.deepEqual(new HousekeepingRecord(5, 7, null, 0).withComparisonStopped(1_000, 0), new HousekeepingRecord(5, 7, 1_000, 60 * minute));
+  });
+
   it("counts a store as grown once 10 MiB came since its files were compared, or a tenth of its size then if that's more", () => {
     const hasGrown = (compared: number, size: number): boolean => new HousekeepingRecord(0, compared, null, 0).hasGrown(size);
 

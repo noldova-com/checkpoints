@@ -72,7 +72,7 @@ export class StoreHousekeeping {
       await this.git.stopStoreAsync(store);
       times.end(Resources.stopPhase);
       const repacked = !record.isComparisonWaiting(time) && record.hasGrown(counts.size)
-        ? await this.compareAsync(store, record, time, signal, times)
+        ? await this.compareAsync(store, record, counts.size, time, signal, times)
         : await this.repackAsync(store, record, time, signal, times);
       await this.git.runLongAsync(store, Resources.pruneCommand, [Resources.formatPruneArgument(Resources.unreachableExpiry)], signal);
       times.end(Resources.prunePhase);
@@ -105,23 +105,22 @@ export class StoreHousekeeping {
 
   // Compares all the store's files again, which starts from the beginning each time: its try is written before it, so one the
   // app's end cuts off waits too, and one that is stopped waits long enough that all its tries take a small share of the time.
-  // What it did is written as it ends, so a pass stopped after it doesn't compare again.
-  private async compareAsync(store: FolderStore, record: HousekeepingRecord, time: number, signal: AbortSignal, times: PhaseTimes): Promise<HousekeepingRecord> {
+  // That it ended is written at once, with the size from before it, so a pass stopped after it doesn't compare again; the next
+  // full pass takes the store's size then if that's less.
+  private async compareAsync(store: FolderStore, record: HousekeepingRecord, size: number, time: number, signal: AbortSignal, times: PhaseTimes): Promise<HousekeepingRecord> {
     const began = this.clock.elapsed();
     await StoreFile.writeAsync(store.housekeepingFile, record.withComparisonTried(time, Resources.comparisonWait).toJson());
     try {
       await this.git.runLongAsync(store, Resources.repackCommand, Resources.formatComparingRepackArguments(Resources.unreachableExpiry), signal);
     }
     catch (error) {
-      const wait = Math.max(Resources.comparisonWait, Math.ceil(this.clock.elapsed() - began) * Resources.comparisonWaitFactor);
-      await StoreFile.writeAsync(store.housekeepingFile, record.withComparisonTried(this.clock.now(), wait).toJson());
+      await StoreFile.writeAsync(store.housekeepingFile, record.withComparisonStopped(this.clock.now(), this.clock.elapsed() - began).toJson());
       throw error;
     }
     times.end(Resources.comparingRepackPhase);
-    const compared = record.withCompared((await this.countAsync(store, signal, times)).size);
-    await StoreFile.writeAsync(store.housekeepingFile, compared.toJson());
+    await StoreFile.writeAsync(store.housekeepingFile, record.withCompared(size).toJson());
     times.end(Resources.recordPhase);
-    return compared;
+    return record.withCompared((await this.countAsync(store, signal, times)).size);
   }
 
   private async removeTemporaryFilesAsync(store: FolderStore): Promise<void> {

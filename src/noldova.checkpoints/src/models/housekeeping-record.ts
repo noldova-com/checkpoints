@@ -65,6 +65,13 @@ export class HousekeepingRecord {
     return new HousekeepingRecord(this.fullPass, this.comparedSize, time, wait);
   }
 
+  // After a comparison that ran that many milliseconds before it was stopped or failed. The wait has a longest, since the
+  // time it ran may count a night the computer slept.
+  public withComparisonStopped(time: number, ran: number): HousekeepingRecord {
+    const wait = Math.max(Resources.comparisonWait, Math.ceil(ran) * Resources.comparisonWaitFactor);
+    return this.withComparisonTried(time, Math.min(Resources.longestComparisonWait, wait));
+  }
+
   public withCompared(size: number): HousekeepingRecord {
     return new HousekeepingRecord(this.fullPass, size, null, 0);
   }
