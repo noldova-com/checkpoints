@@ -11,7 +11,6 @@ import { realpath, statfs } from "node:fs/promises";
 import "@noldova/context.core";
 
 import type { WatchOpener } from "../models/watch-opener.ts";
-import { Resources } from "../resources.ts";
 import type { Clock } from "./clock.ts";
 import { FolderLimit } from "./folder-limit.ts";
 import { FsmonitorClient } from "./fsmonitor-client.ts";
@@ -28,9 +27,9 @@ export class WatchOpeners {
     // macOS the system's events name a path through a link, such as /var for /private/var, by its real path, so the daemon
     // given the link never sees its cookie file's event and answers that anything may have changed to every query.
     const limit = new FolderLimit(clock);
-    return async (git, store, folder, note, lose) => {
-      const fileSystemType = (await limit.runAsync(folder, Resources.neverCancelled, () => statfs(folder))).type;
-      const [gitFolder, workTree] = await limit.runAsync(folder, Resources.neverCancelled, () => Promise.all([realpath(store.gitFolder), realpath(folder)]));
+    return async (git, store, folder, note, lose, signal) => {
+      const fileSystemType = (await limit.runAsync(folder, signal, () => statfs(folder))).type;
+      const [gitFolder, workTree] = await limit.runAsync(folder, signal, () => Promise.all([realpath(store.gitFolder), realpath(folder)]));
       return await FsmonitorWatch.openAsync(async () => await git.startDaemonAsync(store, gitFolder, workTree), await FsmonitorEndpoint.openAsync(gitFolder, platform),
         async (endpoint, token) => await FsmonitorClient.queryAsync(endpoint, token), note, lose, clock, fileSystemType);
     };

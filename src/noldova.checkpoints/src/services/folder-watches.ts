@@ -43,12 +43,12 @@ export class FolderWatches {
   }
 
   // The watch a capture records into from before its walk, or null when the folder isn't watched; only a whole capture starts one.
-  public async beginAsync(store: FolderStore, folder: string, isWhole: boolean): Promise<FolderWatch | null> {
+  public async beginAsync(store: FolderStore, folder: string, isWhole: boolean, signal: AbortSignal): Promise<FolderWatch | null> {
     const running = this.watches.get(store.identity);
     if (running?.folder === folder)
       await running.flushAsync();
     const isKept = running?.isLive === true && running.folder === folder;
-    const watch = isKept ? running : isWhole ? await this.startAsync(store, folder) : null;
+    const watch = isKept ? running : isWhole ? await this.startAsync(store, folder, signal) : null;
     if (!isKept)
       await watch?.flushAsync();
     watch?.begin();
@@ -95,8 +95,9 @@ export class FolderWatches {
   }
 
   // Logs why the watch before ended on its own, and waits for its daemon to stop, since the store's git dir takes one
-  // daemon at a time.
-  private async startAsync(store: FolderStore, folder: string): Promise<FolderWatch | null> {
+  // daemon at a time. A cancelled capture's start fails with its signal's reason; any other failure only leaves the folder
+  // without a watch.
+  private async startAsync(store: FolderStore, folder: string, signal: AbortSignal): Promise<FolderWatch | null> {
     const ended = this.watches.get(store.identity);
     const reason = ended?.endReason ?? null;
     if (!Object.isNull(reason))
@@ -105,7 +106,8 @@ export class FolderWatches {
     if (Object.isNull(this.open))
       return null;
     const watch = new FolderWatch(folder);
-    const handle = await this.open(store, folder, t => watch.note(t), t => watch.fail(t)).catch((error: unknown) => {
+    const handle = await this.open(store, folder, t => watch.note(t), t => watch.fail(t), signal).catch((error: unknown) => {
+      signal.throwIfAborted();
       this.log.write(Resources.formatWatchNotStarted(store.identity, Failures.messageOf(error)));
       return null;
     });

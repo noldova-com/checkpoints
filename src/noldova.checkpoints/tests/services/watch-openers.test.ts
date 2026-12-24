@@ -16,6 +16,7 @@ import "@noldova/context.core";
 
 import { FolderStore } from "../../src/models/folder-store.ts";
 import { GitLimits } from "../../src/models/git-limits.ts";
+import { Resources } from "../../src/resources.ts";
 import { Clock } from "../../src/services/clock.ts";
 import { GitBuildLocator } from "../../src/services/git-build.locator.ts";
 import { GitRunner } from "../../src/services/git-runner.ts";
@@ -32,7 +33,7 @@ describe("WatchOpeners", { concurrency: true }, () => {
       new GitLimits(60_000, 60_000, 600_000, 10_000), new ManualClock());
     const folder = path.join(root, "gone");
 
-    await assert.rejects(WatchOpeners.forPlatform(process.platform, Clock.system)(git, new FolderStore(root, "project-1"), folder, () => undefined, () => undefined),
+    await assert.rejects(WatchOpeners.forPlatform(process.platform, Clock.system)(git, new FolderStore(root, "project-1"), folder, () => undefined, () => undefined, Resources.neverCancelled),
       { code: "ENOENT", path: folder });
     assert.deepEqual(context.requests, []);
   });

@@ -21,12 +21,15 @@ import {
   PreviewOutcome,
   RestoreOutcome,
   RestorePlan,
+  RestoreRequest,
   UnreadPath,
   UnreadReason
 } from "@noldova/checkpoints.protocol";
 
+import { FolderWalkStalledException } from "../../src/api/index.ts";
 import { JournalRecordType } from "../../src/models/journal-record-type.ts";
 import type { JournalRecord } from "../../src/models/journal-record.ts";
+import { Resources } from "../../src/resources.ts";
 import { AccessFixture } from "../fixtures/access.fixture.ts";
 import { AttemptedRestore } from "../fixtures/attempted-restore.fixture.ts";
 import { CheckpointsContext } from "../fixtures/checkpoints-context.fixture.ts";
@@ -344,6 +347,34 @@ describe("RestoreRunner", { concurrency: true }, () => {
     const captureShort = await harness.restoreAsync(await harness.planAsync(checkpoint), capturing);
 
     assert.deepEqual([result.outcome, captureShort.outcome], [RestoreOutcome.LowDiskSpace, RestoreOutcome.LowDiskSpace]);
+    assert.deepEqual(await harness.snapshotAsync(), now);
+    assert.deepEqual(await harness.listAsync(), listed);
+  });
+
+  it("ends a restore whose folder never tells its free space, once cancelled or once the limit has passed, changing nothing", async t => {
+    const harness = await CheckpointsHarness.startAsync(t);
+    const { checkpoint } = await PreparedRestore.prepareAsync(harness);
+    const now = await harness.snapshotAsync();
+    const listed = await harness.listAsync();
+    const plan = await harness.planAsync(checkpoint);
+    const asked = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    let asks = 0;
+    const service = await harness.createServiceAsync(ServiceSeams.system.withHasRoom(async () => {
+      asked[asks++]?.resolve();
+      return await new Promise<never>(() => undefined);
+    }));
+    const cancel = new AbortController();
+    const reason = new Error("cancelled by its caller");
+
+    const cancelled = service.restoreAsync(new RestoreRequest(harness.reference, plan), cancel.signal);
+    await Promise.race([asked[0]?.promise, cancelled]);
+    cancel.abort(reason);
+    await assert.rejects(cancelled, reason);
+    const stalled = service.restoreAsync(new RestoreRequest(harness.reference, plan));
+    await Promise.race([asked[1]?.promise, stalled]);
+    harness.clock.tick(Resources.walkIdleMilliseconds);
+    await assert.rejects(stalled, new FolderWalkStalledException(harness.folder, Resources.walkIdleMilliseconds));
+
     assert.deepEqual(await harness.snapshotAsync(), now);
     assert.deepEqual(await harness.listAsync(), listed);
   });

@@ -35,7 +35,7 @@ describe("WatchOpeners' idle limit", () => {
       new GitLimits(60_000, 60_000, 600_000, 10_000), clock);
     const call = HeldCallFixture.statfs(t, root);
 
-    const opening = WatchOpeners.forPlatform(process.platform, clock)(git, new FolderStore(root, "project-1"), root, () => undefined, () => undefined);
+    const opening = WatchOpeners.forPlatform(process.platform, clock)(git, new FolderStore(root, "project-1"), root, () => undefined, () => undefined, Resources.neverCancelled);
     await Promise.race([call.held, opening]);
     clock.tick(Resources.walkIdleMilliseconds);
 

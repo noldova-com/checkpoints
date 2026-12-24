@@ -130,7 +130,7 @@ export class CheckpointsHost extends CheckpointsService {
     this.log = context.log;
     const limit = new FolderLimit(clock);
     const walker = new FolderWalker(platform, limit);
-    this.watches = new FolderWatches(Object.isNull(openWatch) ? null : async (store, folder, note, lose) => await openWatch(git, store, folder, note, lose),
+    this.watches = new FolderWatches(Object.isNull(openWatch) ? null : async (store, folder, note, lose, signal) => await openWatch(git, store, folder, note, lose, signal),
       context.log, clock, store => this.closeIdle(store));
     const objects = new ObjectReader(git);
     const loader = new SideLoader(objects, new TreeLister(git), walker, new EntryReader(platform), limit);
@@ -142,7 +142,7 @@ export class CheckpointsHost extends CheckpointsService {
     this.comparer = new CheckpointComparer(loader, describer, this.watches, limit);
     this.planner = new RestorePlanner(loader, describer, this.watches, limit);
     this.runner = new RestoreRunner(this.planner, this.capture, stager, new RestoreApplier(walker, platform, hardLinkAsync), new RestoreRollback(loader, stager, context.log, hardLinkAsync), restored, heldUp,
-      context.log, journals, hasRoomAsync);
+      context.log, journals, hasRoomAsync, limit);
     const reads = new StoreReads();
     this.deleter = new FolderDeleter(context.moduleFolder, context.log, renameFolderAsync, removeFolderAsync, reads);
     this.storage = new StorageReader(t => readdir(t, { withFileTypes: true }), statFileAsync, reads);

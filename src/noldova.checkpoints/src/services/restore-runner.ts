@@ -44,6 +44,7 @@ import { Resources } from "../resources.ts";
 import type { BlobStager } from "./blob-stager.ts";
 import type { CheckpointCapture } from "./checkpoint-capture.ts";
 import { Failures } from "./failures.ts";
+import type { FolderLimit } from "./folder-limit.ts";
 import type { FreeSpace } from "./free-space.ts";
 import { PathGuard } from "./path-guard.ts";
 import { RelativePath } from "./relative-path.ts";
@@ -61,6 +62,7 @@ export class RestoreRunner {
   private readonly hasRoomAsync: typeof FreeSpace.hasRoomAsync;
   private readonly heldUp: EventChannel;
   private readonly journals: (file: string) => RestoreJournal;
+  private readonly limit: FolderLimit;
   private readonly log: IModuleLog;
   private readonly planner: RestorePlanner;
   private readonly restored: EventChannel;
@@ -77,12 +79,14 @@ export class RestoreRunner {
     heldUp: EventChannel,
     log: IModuleLog,
     journals: (file: string) => RestoreJournal,
-    hasRoomAsync: typeof FreeSpace.hasRoomAsync) {
+    hasRoomAsync: typeof FreeSpace.hasRoomAsync,
+    limit: FolderLimit) {
     this.applier = applier;
     this.capture = capture;
     this.hasRoomAsync = hasRoomAsync;
     this.heldUp = heldUp;
     this.journals = journals;
+    this.limit = limit;
     this.log = log;
     this.planner = planner;
     this.restored = restored;
@@ -98,7 +102,8 @@ export class RestoreRunner {
       return new RestoreResult(planned.restore, null, null);
     if (planned.plan.state !== request.plan.state)
       return new RestoreResult(RestoreOutcome.MovedOn, null, null);
-    if (!await this.hasRoomAsync(request.folder.path, store.folder, planned.plan.bytesToWrite, planned.plan.spaceNeeded - planned.plan.bytesToWrite))
+    if (!await this.limit.runAsync(request.folder.path, signal, () =>
+      this.hasRoomAsync(request.folder.path, store.folder, planned.plan.bytesToWrite, planned.plan.spaceNeeded - planned.plan.bytesToWrite)))
       return new RestoreResult(RestoreOutcome.LowDiskSpace, null, null);
 
     const scope = RestoreScope.narrow(planned.plan.paths, planned.record.paths);

@@ -122,7 +122,7 @@ export class CheckpointCapture {
     await this.opener.openAsync(store, signal);
     times.end(Resources.openPhase);
     const isWhole = Object.isNull(paths) && Object.isNull(asOf);
-    const watch = await this.watches.beginAsync(store, folder, isWhole);
+    const watch = await this.watches.beginAsync(store, folder, isWhole, signal);
     try {
       const result = await this.captureTimedAsync(store, folder, label, mode, asOf, signal, paths, times, isWhole ? watch : null);
       if (!Object.isNull(result.checkpoint))
