@@ -4,6 +4,12 @@
 
 Each version's section is written by the pull request that changes the version, from the pull requests merged since the previous version; other pull requests don't edit this file.
 
+## 0.0.23
+
+- The first checkpoint of a large folder is faster, and leaves nothing out. A capture stores each file whole, without comparing it with the file before it: 1,000 MiB of text took 10 s instead of 17 on Windows, 5 instead of 12 on Linux and 5 instead of 10 on macOS. The weekly clean-up compares the files in the background, with one thread and a memory limit, so files that are alike take little space again. It does that only once a store has grown by 10 MiB, or by a tenth if that's more, and one that was stopped waits before its next try. Until its first full clean-up, a new store can be larger than before. `housekeeping.json` is now at format version 2; version 1 is still read (#1).
+- Every wait on a folder's files that stop answering ends, so a drive that no longer answers can't hold a capture, a compare, a restore's preview or the read of a file for good (#265).
+- The module takes Noldova Desktop 0.0.76 or later: `module.json`'s `noldovaDesktop` range and the `@noldova/desktop.*` peers start at 0.0.76, up from 0.0.70 (#256, #262, #264, #267).
+
 ## 0.0.22
 
 - The new `checkpoints.deleteStorage` method, with its `DeleteStorageRequest` and `CheckpointsService.deleteStorageAsync`, a new abstract member, deletes a folder's checkpoints by the folder's identity alone. So an app can delete the checkpoints of a folder whose path it no longer knows, and nothing in the folder itself is read or changed. It answers `HeldUp`, and deletes nothing, while a restore of the folder stopped partway still needs them, or when the restore's record can't be read (#258).
