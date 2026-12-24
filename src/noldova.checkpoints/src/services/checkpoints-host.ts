@@ -56,6 +56,7 @@ import type { Clock } from "./clock.ts";
 import { EntryReader } from "./entry.reader.ts";
 import { Failures } from "./failures.ts";
 import { FolderDeleter } from "./folder-deleter.ts";
+import { FolderLimit } from "./folder-limit.ts";
 import { FolderQueue } from "./folder-queue.ts";
 import { FolderWalker } from "./folder-walker.ts";
 import { FolderWatches } from "./folder-watches.ts";
@@ -127,24 +128,25 @@ export class CheckpointsHost extends CheckpointsService {
       new GitLimits(Resources.methodTimeoutMilliseconds, Resources.batchIdleMilliseconds, Resources.processIdleDelay, Resources.processStopMilliseconds), clock);
     this.git = git;
     this.log = context.log;
-    const walker = new FolderWalker(platform, clock);
-    this.watches = new FolderWatches(Object.isNull(openWatch) ? null : async (store, folder, note, lose) => await openWatch(git, store, folder, note, lose),
+    const limit = new FolderLimit(clock);
+    const walker = new FolderWalker(platform, limit);
+    this.watches = new FolderWatches(Object.isNull(openWatch) ? null : async (store, folder, note, lose, signal) => await openWatch(git, store, folder, note, lose, signal),
       context.log, clock, store => this.closeIdle(store));
     const objects = new ObjectReader(git);
-    const loader = new SideLoader(objects, new TreeLister(git), walker, new EntryReader(platform));
+    const loader = new SideLoader(objects, new TreeLister(git), walker, new EntryReader(platform), limit);
     this.lister = new CheckpointLister(git);
-    this.capture = new CheckpointCapture(git, new StoreOpener(git), walker, this.lister, loader, new CheckpointIdSource(clock), platform, readFreeAsync, context.log, this.watches, clock);
+    this.capture = new CheckpointCapture(git, new StoreOpener(git), walker, this.lister, loader, new CheckpointIdSource(clock), platform, readFreeAsync, context.log, this.watches, limit, clock);
     this.pause = new CapturePause(context, paused, resumed);
     const stager = new BlobStager(git);
-    const describer = new ChangeDescriber(objects);
-    this.comparer = new CheckpointComparer(loader, describer, this.watches);
-    this.planner = new RestorePlanner(loader, describer, this.watches);
+    const describer = new ChangeDescriber(objects, limit);
+    this.comparer = new CheckpointComparer(loader, describer, this.watches, limit);
+    this.planner = new RestorePlanner(loader, describer, this.watches, limit);
     this.runner = new RestoreRunner(this.planner, this.capture, stager, new RestoreApplier(walker, platform, hardLinkAsync), new RestoreRollback(loader, stager, context.log, hardLinkAsync), restored, heldUp,
-      context.log, journals, hasRoomAsync);
+      context.log, journals, hasRoomAsync, limit);
     const reads = new StoreReads();
     this.deleter = new FolderDeleter(context.moduleFolder, context.log, renameFolderAsync, removeFolderAsync, reads);
     this.storage = new StorageReader(t => readdir(t, { withFileTypes: true }), statFileAsync, reads);
-    this.fileReader = new CheckpointFileReader(git, loader, objects, platform);
+    this.fileReader = new CheckpointFileReader(git, loader, objects, platform, limit);
     this.moduleFolder = context.moduleFolder;
     this.schedule = new HousekeepingSchedule(this.queue, new StoreHousekeeping(git, readFreeAsync, context.log, clock), context.log, context, clock);
     this.settings = context.settings;

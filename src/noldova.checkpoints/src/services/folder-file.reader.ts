@@ -20,8 +20,8 @@ import type { UnhashedFile } from "../models/unhashed-file.ts";
 import { Resources } from "../resources.ts";
 
 export class FolderFileReader {
-  public static async readAsync(folder: string, file: FolderFile | UnhashedFile, keep: number): Promise<Buffer | ReadFailure> {
-    return await FolderFileReader.readInsideAsync(folder, file, keep).catch((t: unknown) => ReadFailure.of(t));
+  public static async readAsync(folder: string, file: FolderFile | UnhashedFile, keep: number, answered: () => void = () => undefined): Promise<Buffer | ReadFailure> {
+    return await FolderFileReader.readInsideAsync(folder, file, keep, answered).catch((t: unknown) => ReadFailure.of(t));
   }
 
   public static linkIdOf(target: Buffer): string {
@@ -53,7 +53,7 @@ export class FolderFileReader {
     return Resources.formatFileId(stats.dev, stats.ino);
   }
 
-  private static async readFileAsync(location: string, fileId: string, keep: number): Promise<Buffer | null> {
+  private static async readFileAsync(location: string, fileId: string, keep: number, answered: () => void): Promise<Buffer | null> {
     const handle = await open(location, Resources.noFollowNonBlockingReadFlags);
     try {
       const stats = await handle.stat({ bigint: true });
@@ -68,6 +68,7 @@ export class FolderFileReader {
         bytesRead = (await handle.read(chunk, 0, chunk.length, null)).bytesRead;
         chunks.push(chunk.subarray(0, bytesRead));
         length += bytesRead;
+        answered();
       }
       return Buffer.concat(chunks);
     }
@@ -76,10 +77,10 @@ export class FolderFileReader {
     }
   }
 
-  private static async readInsideAsync(folder: string, file: FolderFile | UnhashedFile, keep: number): Promise<Buffer | ReadFailure> {
+  private static async readInsideAsync(folder: string, file: FolderFile | UnhashedFile, keep: number, answered: () => void): Promise<Buffer | ReadFailure> {
     const content = file instanceof FolderFile && file.kind === PathKind.Link
       ? await FolderFileReader.readLinkAsync(file.location, file.fileId, file.objectId)
-      : await FolderFileReader.readFileAsync(file.location, file.fileId, keep);
+      : await FolderFileReader.readFileAsync(file.location, file.fileId, keep, answered);
     const [root, parent] = await Promise.all([realpath(folder), realpath(path.dirname(file.location))]);
     return !Object.isNull(content) && (parent === root || parent.startsWith(path.join(root, path.sep))) ? content : ReadFailure.Changing;
   }

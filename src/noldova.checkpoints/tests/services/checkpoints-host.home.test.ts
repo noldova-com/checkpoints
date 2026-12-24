@@ -28,9 +28,9 @@ class OpenedWatch {
   public readonly folders: string[] = [];
   private readonly watch: WatchFixture = new WatchFixture();
 
-  public readonly open: WatchOpener = async (git, store, folder, note, lose) => {
+  public readonly open: WatchOpener = async (git, store, folder, note, lose, signal) => {
     this.folders.push(folder);
-    return await this.watch.open(git, store, folder, note, lose);
+    return await this.watch.open(git, store, folder, note, lose, signal);
   };
 }
 

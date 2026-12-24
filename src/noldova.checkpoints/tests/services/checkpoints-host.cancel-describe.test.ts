@@ -29,11 +29,11 @@ describe("CheckpointsHost's compare cancelled while it describes", () => {
   it("stops a compare cancelled while it describes the changes it found", async t => {
     const harness = await CheckpointsHarness.startAsync(t);
     const checkpoint = await changedAsync(harness);
-    const cancel = new CancelFixture(t, 10);
+    const cancel = new CancelFixture(t, 15);
 
     await assert.rejects(harness.service.compareAsync(new CompareRequest(harness.reference, checkpoint.id, null), cancel.signal), cancel.reason);
 
-    assert.equal(cancel.checks, 10);
+    assert.equal(cancel.checks, 15);
     assert.deepEqual(harness.context.running, []);
   });
 });

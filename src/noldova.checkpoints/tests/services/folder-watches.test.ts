@@ -17,6 +17,7 @@ import { FakeModuleLog } from "@noldova/desktop.runtime/testing";
 import { FolderStore } from "../../src/models/folder-store.ts";
 import type { StoreWatchOpener } from "../../src/models/watch-opener.ts";
 import { WatchedChanges } from "../../src/models/watched-changes.ts";
+import { Resources } from "../../src/resources.ts";
 import { FolderWatches } from "../../src/services/folder-watches.ts";
 import { CheckpointsContext } from "../fixtures/checkpoints-context.fixture.ts";
 import { DaemonOpener } from "../fixtures/fsmonitor-watch.fixture.ts";
@@ -44,7 +45,7 @@ describe("FolderWatches", { concurrency: true }, () => {
   it("watches no folder without an opener", async () => {
     const watches = new FolderWatches(null, new FakeModuleLog(), new ManualClock(), () => undefined);
 
-    assert.equal(await watches.beginAsync(store, "/folder", true), null);
+    assert.equal(await watches.beginAsync(store, "/folder", true, Resources.neverCancelled), null);
     assert.equal(await watches.changesOfAsync(store, "/folder"), null);
   });
 
@@ -53,7 +54,7 @@ describe("FolderWatches", { concurrency: true }, () => {
     const failing = new FolderWatches(async () => await Promise.reject(new Error("no inotify")), log, new ManualClock(), () => undefined);
     const declining = new FolderWatches(async () => await Promise.resolve(null), log, new ManualClock(), () => undefined);
 
-    assert.deepEqual([await failing.beginAsync(store, "/folder", true), await declining.beginAsync(store, "/folder", true)], [null, null]);
+    assert.deepEqual([await failing.beginAsync(store, "/folder", true, Resources.neverCancelled), await declining.beginAsync(store, "/folder", true, Resources.neverCancelled)], [null, null]);
     assert.deepEqual(CheckpointsContext.messagesOf(log), ["The watch of the folder a didn't start, so compares walk it: no inotify"]);
   });
 
@@ -61,13 +62,13 @@ describe("FolderWatches", { concurrency: true }, () => {
     const opener = new Opener();
     const watches = new FolderWatches(opener.open, new FakeModuleLog(), new ManualClock(), () => undefined);
 
-    assert.equal(await watches.beginAsync(store, "/folder", false), null);
-    const first = await watches.beginAsync(store, "/folder", true);
+    assert.equal(await watches.beginAsync(store, "/folder", false, Resources.neverCancelled), null);
+    const first = await watches.beginAsync(store, "/folder", true, Resources.neverCancelled);
     first?.keep("c1", true);
     opener.note("a.txt");
-    const partial = await watches.beginAsync(store, "/folder", false);
+    const partial = await watches.beginAsync(store, "/folder", false, Resources.neverCancelled);
     partial?.keep("c2", false);
-    const whole = await watches.beginAsync(store, "/folder", true);
+    const whole = await watches.beginAsync(store, "/folder", true, Resources.neverCancelled);
     whole?.end();
 
     assert.ok(!Object.isNull(first));
@@ -79,12 +80,12 @@ describe("FolderWatches", { concurrency: true }, () => {
   it("takes what the system holds for the watch before a capture's walk begins and before a compare reads its changes", async () => {
     const opener = new Opener();
     const watches = new FolderWatches(opener.open, new FakeModuleLog(), new ManualClock(), () => undefined);
-    (await watches.beginAsync(store, "/folder", true))?.keep("c1", true);
+    (await watches.beginAsync(store, "/folder", true, Resources.neverCancelled))?.keep("c1", true);
     opener.handles[0]?.held.push("a.txt");
 
     const changes = await watches.changesOfAsync(store, "/folder");
     opener.handles[0]?.held.push("b.txt");
-    (await watches.beginAsync(store, "/folder", true))?.keep("c2", true);
+    (await watches.beginAsync(store, "/folder", true, Resources.neverCancelled))?.keep("c2", true);
 
     assert.deepEqual(changes, new WatchedChanges("c1", ["a.txt"]));
     assert.deepEqual(await watches.changesOfAsync(store, "/folder"), new WatchedChanges("c2", []));
@@ -94,11 +95,11 @@ describe("FolderWatches", { concurrency: true }, () => {
     const opener = new Opener();
     const watches = new FolderWatches(opener.open, new FakeModuleLog(), new ManualClock(), () => undefined);
 
-    (await watches.beginAsync(store, "/folder", true))?.keep("c1", true);
+    (await watches.beginAsync(store, "/folder", true, Resources.neverCancelled))?.keep("c1", true);
     opener.lose("Git's fsmonitor daemon exited.");
-    assert.equal(await watches.beginAsync(store, "/folder", false), null);
-    (await watches.beginAsync(store, "/folder", true))?.keep("c2", true);
-    (await watches.beginAsync(store, "/moved", true))?.keep("c3", true);
+    assert.equal(await watches.beginAsync(store, "/folder", false, Resources.neverCancelled), null);
+    (await watches.beginAsync(store, "/folder", true, Resources.neverCancelled))?.keep("c2", true);
+    (await watches.beginAsync(store, "/moved", true, Resources.neverCancelled))?.keep("c3", true);
 
     assert.deepEqual(opener.handles.map(u => u.closed), [1, 1, 0]);
     assert.deepEqual([await watches.changesOfAsync(store, "/folder"), await watches.changesOfAsync(store, "/moved")], [null, new WatchedChanges("c3", [])]);
@@ -108,7 +109,7 @@ describe("FolderWatches", { concurrency: true }, () => {
     const opener = new Opener();
     const log = new FakeModuleLog();
     const watches = new FolderWatches(opener.open, log, new ManualClock(), () => undefined);
-    (await watches.beginAsync(store, "/folder", true))?.keep("c1", true);
+    (await watches.beginAsync(store, "/folder", true, Resources.neverCancelled))?.keep("c1", true);
     const first = opener.handles[0];
     assert.ok(first);
     const lose = opener.lose;
@@ -122,7 +123,7 @@ describe("FolderWatches", { concurrency: true }, () => {
       await closed.promise;
     };
 
-    const beginning = watches.beginAsync(store, "/folder", true);
+    const beginning = watches.beginAsync(store, "/folder", true, Resources.neverCancelled);
     await setImmediate();
     const openedBeforeClose = opener.handles.length;
     closed.resolve();
@@ -139,9 +140,9 @@ describe("FolderWatches", { concurrency: true }, () => {
     // The first daemon answers its start and the first capture, then not.
     const opener = new DaemonOpener(["link\0folder", null], [2]);
     const watches = new FolderWatches(opener.open, log, new ManualClock(), () => undefined);
-    (await watches.beginAsync(store, "/folder", true))?.keep("c1", true);
+    (await watches.beginAsync(store, "/folder", true, Resources.neverCancelled))?.keep("c1", true);
 
-    const second = await watches.beginAsync(store, "/folder", true);
+    const second = await watches.beginAsync(store, "/folder", true, Resources.neverCancelled);
     second?.keep("c2", true);
     const [ended, notClosed] = CheckpointsContext.messagesOf(log);
 
@@ -156,11 +157,11 @@ describe("FolderWatches", { concurrency: true }, () => {
     const log = new FakeModuleLog();
     const opener = new DaemonOpener(["link\0folder", null]);
     const watches = new FolderWatches(opener.open, log, new ManualClock(), () => undefined);
-    (await watches.beginAsync(store, "/folder", true))?.keep("c1", true);
+    (await watches.beginAsync(store, "/folder", true, Resources.neverCancelled))?.keep("c1", true);
 
     opener.daemons[0]?.exit(new ProcessExit(1, null));
     await setImmediate();
-    const second = await watches.beginAsync(store, "/folder", true);
+    const second = await watches.beginAsync(store, "/folder", true, Resources.neverCancelled);
     second?.keep("c2", true);
     const [ended, notClosed] = CheckpointsContext.messagesOf(log);
 
@@ -173,11 +174,11 @@ describe("FolderWatches", { concurrency: true }, () => {
   it("keeps the watch, opening no other, when changes may have been missed, and knows none until the next whole capture", async () => {
     const opener = new Opener();
     const watches = new FolderWatches(opener.open, new FakeModuleLog(), new ManualClock(), () => undefined);
-    (await watches.beginAsync(store, "/folder", true))?.keep("c1", true);
+    (await watches.beginAsync(store, "/folder", true, Resources.neverCancelled))?.keep("c1", true);
 
     opener.note(null);
     const missed = await watches.changesOfAsync(store, "/folder");
-    (await watches.beginAsync(store, "/folder", true))?.keep("c2", true);
+    (await watches.beginAsync(store, "/folder", true, Resources.neverCancelled))?.keep("c2", true);
 
     assert.equal(missed, null);
     assert.equal(opener.handles.length, 1);
@@ -189,9 +190,9 @@ describe("FolderWatches", { concurrency: true }, () => {
     const opener = new Opener();
     const watches = new FolderWatches(opener.open, new FakeModuleLog(), new ManualClock(), () => undefined);
     const other = new FolderStore("/module", "b");
-    await watches.beginAsync(store, "/folder", true);
-    await watches.beginAsync(other, "/other", true);
-    await watches.beginAsync(new FolderStore("/module", "c"), "/third", true);
+    await watches.beginAsync(store, "/folder", true, Resources.neverCancelled);
+    await watches.beginAsync(other, "/other", true, Resources.neverCancelled);
+    await watches.beginAsync(new FolderStore("/module", "c"), "/third", true, Resources.neverCancelled);
 
     await watches.closeAsync(store);
     await watches.closeAsync(store);
@@ -207,9 +208,9 @@ describe("FolderWatches", { concurrency: true }, () => {
     const log = new FakeModuleLog();
     const opener = new DaemonOpener(["link\0a", "link\0b", null]);
     const watches = new FolderWatches(opener.open, log, new ManualClock(), () => undefined);
-    await watches.beginAsync(store, "/folder", true);
-    await watches.beginAsync(new FolderStore("/module", "b"), "/other", true);
-    await watches.beginAsync(new FolderStore("/module", "c"), "/third", true);
+    await watches.beginAsync(store, "/folder", true, Resources.neverCancelled);
+    await watches.beginAsync(new FolderStore("/module", "b"), "/other", true, Resources.neverCancelled);
+    await watches.beginAsync(new FolderStore("/module", "c"), "/third", true, Resources.neverCancelled);
 
     await watches.closeAsync(store);
     const afterClose = CheckpointsContext.messagesOf(log).length;
@@ -226,7 +227,7 @@ describe("FolderWatches", { concurrency: true }, () => {
     const clock = new ManualClock();
     const idle: string[] = [];
     const watches = new FolderWatches(opener.open, new FakeModuleLog(), clock, t => idle.push(t.identity));
-    (await watches.beginAsync(store, "/folder", true))?.keep("c1", true);
+    (await watches.beginAsync(store, "/folder", true, Resources.neverCancelled))?.keep("c1", true);
 
     clock.tick(1_200_000);
     await watches.changesOfAsync(store, "/folder");
@@ -245,12 +246,12 @@ describe("FolderWatches", { concurrency: true }, () => {
     const opener = new Opener();
     const clock = new ManualClock();
     const watches = new FolderWatches(opener.open, new FakeModuleLog(), clock, () => undefined);
-    assert.equal(await watches.beginAsync(store, "/folder", false), null);
+    assert.equal(await watches.beginAsync(store, "/folder", false, Resources.neverCancelled), null);
     const unarmed = clock.pending.length;
-    (await watches.beginAsync(store, "/folder", true))?.keep("c1", true);
+    (await watches.beginAsync(store, "/folder", true, Resources.neverCancelled))?.keep("c1", true);
 
     clock.tick(1_800_000);
-    (await watches.beginAsync(store, "/folder", true))?.keep("c2", true);
+    (await watches.beginAsync(store, "/folder", true, Resources.neverCancelled))?.keep("c2", true);
     await watches.closeIdleAsync(store);
 
     assert.deepEqual([unarmed, opener.handles.map(u => u.closed), clock.pending], [0, [0], [1_800_000]]);
@@ -260,8 +261,8 @@ describe("FolderWatches", { concurrency: true }, () => {
     const opener = new Opener();
     const clock = new ManualClock();
     const watches = new FolderWatches(opener.open, new FakeModuleLog(), clock, () => undefined);
-    await watches.beginAsync(store, "/folder", true);
-    await watches.beginAsync(new FolderStore("/module", "b"), "/other", true);
+    await watches.beginAsync(store, "/folder", true, Resources.neverCancelled);
+    await watches.beginAsync(new FolderStore("/module", "b"), "/other", true, Resources.neverCancelled);
 
     await watches.closeAsync(store);
     const afterClose = clock.pending.length;

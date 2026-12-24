@@ -6,7 +6,7 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import { lstat, readdir, readlink, stat } from "node:fs/promises";
+import { lstat, readdir, readlink } from "node:fs/promises";
 import path from "node:path";
 
 import "@noldova/context.core";
@@ -21,8 +21,9 @@ import { SideFile } from "../models/side-file.ts";
 import type { SideListing } from "../models/side-listing.ts";
 import { UnhashedFile } from "../models/unhashed-file.ts";
 import { Resources } from "../resources.ts";
-import { Failures } from "./failures.ts";
+import type { CommandDeadline } from "./command-deadline.ts";
 import { FolderFileReader } from "./folder-file.reader.ts";
+import type { FolderLimit } from "./folder-limit.ts";
 import type { GitRunner } from "./git-runner.ts";
 import { LineDiff } from "./line-diff.ts";
 import type { ObjectReader } from "./object.reader.ts";
@@ -33,12 +34,14 @@ import { TextProbe } from "./text-probe.ts";
 
 export class CheckpointFileReader {
   private readonly git: GitRunner;
+  private readonly limit: FolderLimit;
   private readonly loader: SideLoader;
   private readonly objects: ObjectReader;
   private readonly platform: string;
 
-  public constructor(git: GitRunner, loader: SideLoader, objects: ObjectReader, platform: string) {
+  public constructor(git: GitRunner, loader: SideLoader, objects: ObjectReader, platform: string, limit: FolderLimit) {
     this.git = git;
+    this.limit = limit;
     this.loader = loader;
     this.objects = objects;
     this.platform = platform;
@@ -119,7 +122,7 @@ export class CheckpointFileReader {
     return new UnhashedFile(location, fileId);
   }
 
-  private async findInFolderAsync(folder: string, relativePath: string): Promise<FolderFile | UnhashedFile | ReadOutcome | null> {
+  private async findInFolderAsync(folder: string, relativePath: string, deadline: CommandDeadline): Promise<FolderFile | UnhashedFile | ReadOutcome | null> {
     const names = relativePath.split(Resources.relativePathSeparator);
     if (names.some(t => RepositoryName.matches(t)))
       return null;
@@ -132,6 +135,7 @@ export class CheckpointFileReader {
       if (!found.isDirectory())
         return null;
       location = path.join(location, name);
+      deadline.restart();
     }
     const found = await CheckpointFileReader.findAsync(location, relativePath.slice(relativePath.lastIndexOf(Resources.relativePathSeparator) + 1), t => this.fileOfAsync(t));
     return found instanceof ReadFailure ? CheckpointFileReader.unknownOf(found) : found;
@@ -144,9 +148,9 @@ export class CheckpointFileReader {
         return ReadOutcome.CheckpointMissing;
       return Object.isNull(target.listing.unreadReasonOf(request.path)) ? CheckpointFileReader.fileOf(target.listing, request.path) : ReadOutcome.Unknown;
     }
-    if (!await Failures.recoverAsync(stat(request.folder.path).then(t => t.isDirectory()), t => Failures.isAbsent(t), false))
+    if (!await this.limit.isFolderAsync(request.folder.path, signal))
       return ReadOutcome.FolderMissing;
-    return await this.findInFolderAsync(request.folder.path, request.path);
+    return await this.limit.runAsync(request.folder.path, signal, deadline => this.findInFolderAsync(request.folder.path, request.path, deadline));
   }
 
   private async objectIdOfAsync(store: FolderStore, side: SideContent, signal: AbortSignal): Promise<string> {
@@ -164,7 +168,8 @@ export class CheckpointFileReader {
       return TextProbe.isText(object.size, object.head) ? new SideContent(file, object.head) : ReadOutcome.Binary;
     }
 
-    const content = await FolderFileReader.readAsync(folder, file, Resources.bigFileThreshold + 1);
+    const content = await this.limit.runAsync(folder, signal, deadline =>
+      FolderFileReader.readAsync(folder, file, Resources.bigFileThreshold + 1, () => deadline.restart()));
     if (content instanceof ReadFailure)
       return Object.isNull(content.reason) ? null : ReadOutcome.Unknown;
     return TextProbe.isText(content.length, content) ? new SideContent(file, content) : ReadOutcome.Binary;

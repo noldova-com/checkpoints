@@ -30,6 +30,8 @@ export class Resources {
     "src/noldova.checkpoints/tests/services/checkpoints-host.delete-storage.test.ts",
     "src/noldova.checkpoints/tests/services/checkpoints-host.delete.test.ts",
     "src/noldova.checkpoints/tests/services/checkpoints-host.release.test.ts",
+    "src/noldova.checkpoints/tests/services/checkpoints-host.slow-reads.test.ts",
+    "src/noldova.checkpoints/tests/services/checkpoints-host.stalled.test.ts",
     "src/noldova.checkpoints/tests/services/checkpoints-host.test.ts",
     "src/noldova.checkpoints/tests/services/folder-deleter.test.ts",
     "src/noldova.checkpoints/tests/services/folder-deleter.tries.test.ts",

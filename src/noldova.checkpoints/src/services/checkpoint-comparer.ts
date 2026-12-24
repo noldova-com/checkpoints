@@ -6,8 +6,6 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import { stat } from "node:fs/promises";
-
 import "@noldova/context.core";
 import { CompareMethod, CompareOutcome, CompareResult, type CaptureMode, type CompareRequest } from "@noldova/checkpoints.protocol";
 
@@ -19,7 +17,7 @@ import { LoadedCheckpoint } from "../models/loaded-checkpoint.ts";
 import type { SideListing } from "../models/side-listing.ts";
 import type { WatchedChanges } from "../models/watched-changes.ts";
 import type { ChangeDescriber } from "./change-describer.ts";
-import { Failures } from "./failures.ts";
+import type { FolderLimit } from "./folder-limit.ts";
 import type { FolderWatches } from "./folder-watches.ts";
 import { ListingComparer } from "./listing-comparer.ts";
 import { RestoreScope } from "./restore-scope.ts";
@@ -28,11 +26,13 @@ import { StoreOpener } from "./store-opener.ts";
 
 export class CheckpointComparer {
   private readonly describer: ChangeDescriber;
+  private readonly limit: FolderLimit;
   private readonly loader: SideLoader;
   private readonly watches: FolderWatches;
 
-  public constructor(loader: SideLoader, describer: ChangeDescriber, watches: FolderWatches) {
+  public constructor(loader: SideLoader, describer: ChangeDescriber, watches: FolderWatches, limit: FolderLimit) {
     this.describer = describer;
+    this.limit = limit;
     this.loader = loader;
     this.watches = watches;
   }
@@ -100,12 +100,8 @@ export class CheckpointComparer {
   }
 
   private async loadFolderAsync(store: FolderStore, request: CompareRequest, mode: CaptureMode, paths: readonly string[] | null, signal: AbortSignal): Promise<SideListing | CompareOutcome> {
-    if (!await CheckpointComparer.isFolderAsync(request.folder.path))
+    if (!await this.limit.isFolderAsync(request.folder.path, signal))
       return CompareOutcome.FolderMissing;
     return (await this.loader.loadFolderWalkAsync(store, request.folder.path, mode, signal, paths))?.listing ?? CompareOutcome.FolderMissing;
-  }
-
-  private static async isFolderAsync(folder: string): Promise<boolean> {
-    return await Failures.recoverAsync(stat(folder).then(t => t.isDirectory()), t => Failures.isAbsent(t), false);
   }
 }

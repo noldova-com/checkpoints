@@ -11,6 +11,7 @@ import assert from "node:assert/strict";
 import { FolderStore } from "../../src/models/folder-store.ts";
 import { FsmonitorAnswer } from "../../src/models/fsmonitor-answer.ts";
 import type { StoreWatchOpener } from "../../src/models/watch-opener.ts";
+import { Resources } from "../../src/resources.ts";
 import { FolderWatch } from "../../src/services/folder-watch.ts";
 import { FsmonitorEndpoint } from "../../src/services/fsmonitor-endpoint.ts";
 import { FsmonitorWatch } from "../../src/services/fsmonitor-watch.ts";
@@ -52,7 +53,7 @@ export class ClosedWatch {
   public static async closeAsync(linkFolder: string | null): Promise<ClosedWatch> {
     const watch = new FolderWatch("/folder");
     const opener = new DaemonOpener([linkFolder], [1]);
-    const handle = await opener.open(new FolderStore("/module", "a"), "/folder", t => watch.note(t), t => watch.fail(t));
+    const handle = await opener.open(new FolderStore("/module", "a"), "/folder", t => watch.note(t), t => watch.fail(t), Resources.neverCancelled);
     assert.ok(handle);
     watch.attach(handle);
     watch.fail("Git's fsmonitor daemon exited.");

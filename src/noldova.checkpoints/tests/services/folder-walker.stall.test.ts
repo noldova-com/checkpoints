@@ -14,6 +14,7 @@ import { CaptureMode } from "@noldova/checkpoints.protocol";
 
 import { FolderWalkStalledException } from "../../src/api/index.ts";
 import { Resources } from "../../src/resources.ts";
+import { FolderLimit } from "../../src/services/folder-limit.ts";
 import { FolderWalker } from "../../src/services/folder-walker.ts";
 import { ListingMoment } from "../fixtures/listing-moment.fixture.ts";
 import { ListingFixture } from "../fixtures/listing.fixture.ts";
@@ -30,13 +31,13 @@ describe("FolderWalker's idle limit", () => {
       await new Promise<never>(() => undefined);
     }));
 
-    const walking = new FolderWalker(process.platform, clock).walkAsync(folder, CaptureMode.EveryFile, new AbortController().signal);
+    const walking = new FolderWalker(process.platform, new FolderLimit(clock)).walkAsync(folder, CaptureMode.EveryFile, new AbortController().signal);
     await reached;
     const pending = clock.pending;
     clock.tick(Resources.walkIdleMilliseconds);
 
     await assert.rejects(walking, (error: unknown) => error instanceof FolderWalkStalledException && error.folder === folder &&
-      error.milliseconds === Resources.walkIdleMilliseconds && error.message === `The walk of ${folder} stopped: no file or folder in it answered within 60000 ms.`);
+      error.milliseconds === Resources.walkIdleMilliseconds && error.message === `Reading ${folder} stopped: no file or folder in it answered within 60000 ms.`);
     assert.deepEqual(pending, [Resources.walkIdleMilliseconds]);
   });
 
@@ -48,7 +49,7 @@ describe("FolderWalker's idle limit", () => {
       await Promise.resolve();
     })));
 
-    const result = await new FolderWalker(process.platform, clock).walkAsync(folder, CaptureMode.EveryFile, new AbortController().signal);
+    const result = await new FolderWalker(process.platform, new FolderLimit(clock)).walkAsync(folder, CaptureMode.EveryFile, new AbortController().signal);
 
     assert.deepEqual(result?.entries.map(u => u.path).sort(), ["one/a.txt", "three/c.txt", "two/b.txt"]);
     assert.deepEqual(clock.pending, []);
@@ -61,7 +62,7 @@ describe("FolderWalker's idle limit", () => {
     const reason = new Error("cancelled while waiting for the folder's queue");
     cancel.abort(reason);
 
-    await assert.rejects(new FolderWalker(process.platform, clock).walkAsync(folder, CaptureMode.EveryFile, cancel.signal), (error: unknown) => error === reason);
+    await assert.rejects(new FolderWalker(process.platform, new FolderLimit(clock)).walkAsync(folder, CaptureMode.EveryFile, cancel.signal), (error: unknown) => error === reason);
     assert.deepEqual(clock.pending, []);
   });
 });

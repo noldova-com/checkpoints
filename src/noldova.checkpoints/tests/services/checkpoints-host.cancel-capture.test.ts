@@ -34,7 +34,7 @@ describe("CheckpointsHost's cancelled capture", () => {
     const first = await changedAsync(harness);
     const index = await readFile(path.join(harness.store, "index"));
     const captureAsync = (signal: AbortSignal): Promise<unknown> => harness.service.captureAsync(new CaptureRequest(harness.reference, null), signal);
-    const walking = new CancelFixture(t, 3);
+    const walking = new CancelFixture(t, 5);
     const streaming = new CancelFixture(t);
     let writes = 0;
     harness.context.watchInput = command => {
@@ -45,7 +45,7 @@ describe("CheckpointsHost's cancelled capture", () => {
     await assert.rejects(captureAsync(walking.signal), walking.reason);
     await assert.rejects(captureAsync(streaming.signal), streaming.reason);
 
-    assert.equal(walking.checks, 3);
+    assert.equal(walking.checks, 5);
     assert.deepEqual(harness.context.running, []);
     assert.deepEqual((await harness.listAsync()).map(u => u.id), [first.id]);
     assert.deepEqual(await readFile(path.join(harness.store, "index")), index);
