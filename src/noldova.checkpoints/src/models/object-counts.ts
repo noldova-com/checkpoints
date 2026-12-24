@@ -24,6 +24,11 @@ export class ObjectCounts {
     this.packSize = packSize;
   }
 
+  // The size of the store's objects, loose and packed, in KiB.
+  public get size(): number {
+    return this.looseSize + this.packSize;
+  }
+
   public static parse(output: string): ObjectCounts {
     const counts = new Map(output.split(Resources.lineFeed).filter(t => t.includes(Resources.countObjectsSeparator)).map(t => {
       const [name = "", value = ""] = t.split(Resources.countObjectsSeparator);

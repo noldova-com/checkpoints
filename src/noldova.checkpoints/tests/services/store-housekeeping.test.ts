@@ -18,6 +18,7 @@ import "@noldova/context.core";
 import { StoreFileUnreadableException, UnsupportedStoreFormatException } from "../../src/api/index.ts";
 import { FolderStore } from "../../src/models/folder-store.ts";
 import { GitLimits } from "../../src/models/git-limits.ts";
+import { HousekeepingRecord } from "../../src/models/housekeeping-record.ts";
 import { GitBuildLocator } from "../../src/services/git-build.locator.ts";
 import { GitRunner } from "../../src/services/git-runner.ts";
 import { ObjectReader } from "../../src/services/object.reader.ts";
@@ -90,6 +91,56 @@ describe("StoreHousekeeping", { concurrency: true }, () => {
     assert.deepEqual((await readdir(path.join(fixture.store.gitFolder, "refs"), { recursive: true, withFileTypes: true })).filter(t => t.isFile()), []);
     assert.equal((await fixture.countAsync()).get("count"), 0);
     assert.equal((await fixture.readRecordAsync())?.fullPass, fixture.harness.clock.now());
+    await fixture.checkWholeAsync();
+  });
+
+  it("stores files alike as differences at a full pass, which a capture stored whole in one pack", async t => {
+    const fixture = await HousekeepingStore.startAsync(t);
+    const lines = `${randomBytes(100 * 1024).toString("base64")}\n`;
+    for (let count = 0; count < 120; count++)
+      await fixture.harness.writeAsync(`text-${count}.txt`, `${lines}text ${count}\n`);
+    const { checkpoint } = await fixture.harness.captureAsync("alike");
+    await fixture.harness.service.stopAsync();
+    const countStoredAsync = async (): Promise<readonly number[]> => {
+      const listed = (await fixture.harness.gitAsync(["cat-file", "--batch-all-objects", "--batch-check=%(objecttype) %(objectsize) %(deltabase)"])).toString().split("\n");
+      const texts = listed.map(u => u.split(" ")).filter(u => u[0] === "blob" && Number(u[1]) > lines.length);
+      return [texts.length, texts.filter(u => u[2] !== "0".repeat(40)).length];
+    };
+
+    const [stored, before] = await countStoredAsync();
+    assert.equal(await new StoreHousekeeping(fixture.git, plentyAsync, fixture.harness.context.log, fixture.harness.clock).runAsync(fixture.store, uncancelled), true);
+    const [kept, after = 0] = await countStoredAsync();
+
+    assert.deepEqual([stored, before, kept], [120, 0, 120]);
+    assert.ok(after > 100, `${after} of 120 are stored as differences`);
+    assert.ok(checkpoint !== null);
+    assert.equal((await fixture.harness.contentAsync(checkpoint, "files/text-7.txt")).toString(), `${lines}text 7\n`);
+  });
+
+  it("compares the store's files at a full pass once 10 MiB came since it last did, or a tenth of the store if that's more, and packs them as they are before", async t => {
+    const fixture = await HousekeepingStore.startAsync(t);
+    const housekeeping = new StoreHousekeeping(fixture.git, plentyAsync, fixture.harness.context.log, fixture.harness.clock);
+    const start = fixture.harness.context.requests.length;
+    const passAsync = async (mebibytes: number): Promise<number | undefined> => {
+      await fixture.growAsync(mebibytes);
+      assert.equal(await housekeeping.runAsync(fixture.store, uncancelled), true);
+      fixture.harness.clock.tick(week);
+      return (await fixture.readRecordAsync())?.comparedSize;
+    };
+
+    const small = await passAsync(9);
+    const first = await passAsync(2);
+    const same = await passAsync(9);
+    const second = await passAsync(2);
+    await fixture.writeRecordOfAsync(new HousekeepingRecord(fixture.harness.clock.now() - week, 200 * 1024, null, 0));
+    const shrunk = await passAsync(1);
+
+    assert.deepEqual(fixture.comparisonsSince(start), [false, true, false, true, false]);
+    assert.equal(small, 0);
+    assert.equal(same, first);
+    const counts = await fixture.countAsync();
+    assert.equal(shrunk, (counts.get("size") ?? 0) + (counts.get("size-pack") ?? 0));
+    assert.ok(Number(second) > Number(first));
     await fixture.checkWholeAsync();
   });
 
@@ -202,7 +253,7 @@ describe("StoreHousekeeping", { concurrency: true }, () => {
 
   it("refuses a housekeeping.json it can't read before any Git command", async t => {
     const fixture = await HousekeepingStore.startAsync(t);
-    await writeFile(fixture.store.housekeepingFile, JSON.stringify({ formatVersion: 2, fullPass: 0 }));
+    await writeFile(fixture.store.housekeepingFile, JSON.stringify({ formatVersion: 3, fullPass: 0 }));
     const start = fixture.harness.context.requests.length;
 
     await assert.rejects(new StoreHousekeeping(fixture.git, plentyAsync, fixture.harness.context.log, fixture.harness.clock).runAsync(fixture.store, uncancelled), (error: unknown) =>

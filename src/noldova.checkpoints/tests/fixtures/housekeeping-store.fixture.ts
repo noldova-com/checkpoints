@@ -7,6 +7,7 @@
  */
 
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import { readdir } from "node:fs/promises";
 import path from "node:path";
 import type { TestContext } from "node:test";
@@ -87,8 +88,22 @@ export class HousekeepingStore {
     assert.deepEqual(await Promise.all(listed.map(async t => (await this.harness.contentAsync(t, "files/a.txt")).toString())), ["a.txt 2", "a.txt 1"]);
   }
 
+  /** Adds an object of that many MiB, which no compression makes smaller, so the store grows by its size. */
+  public async growAsync(mebibytes: number): Promise<void> {
+    await this.harness.gitAsync(["hash-object", "-w", "--stdin"], randomBytes(mebibytes * 1024 * 1024));
+  }
+
+  /** Whether each full pass since that request compared the store's files again. */
+  public comparisonsSince(start: number): readonly boolean[] {
+    return this.harness.context.requests.slice(start).filter(t => t.arguments[0] === "repack").map(t => t.arguments.includes("-f"));
+  }
+
   public async writeRecordAsync(fullPass: number): Promise<void> {
-    await StoreFile.writeAsync(this.store.housekeepingFile, new HousekeepingRecord(fullPass).toJson());
+    await this.writeRecordOfAsync(new HousekeepingRecord(fullPass, 0, null, 0));
+  }
+
+  public async writeRecordOfAsync(record: HousekeepingRecord): Promise<void> {
+    await StoreFile.writeAsync(this.store.housekeepingFile, record.toJson());
   }
 
   public async readRecordAsync(): Promise<HousekeepingRecord | null> {

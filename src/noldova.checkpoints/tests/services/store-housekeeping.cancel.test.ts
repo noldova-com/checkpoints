@@ -7,9 +7,12 @@
  */
 
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { readdir } from "node:fs/promises";
 import { describe, it } from "node:test";
 
+import { HousekeepingRecord } from "../../src/models/housekeeping-record.ts";
+import { StoreFile } from "../../src/services/store-file.ts";
 import { StoreHousekeeping } from "../../src/services/store-housekeeping.ts";
 import { CancelFixture } from "../fixtures/cancel.fixture.ts";
 import { CheckpointsContext } from "../fixtures/checkpoints-context.fixture.ts";
@@ -36,5 +39,81 @@ describe("StoreHousekeeping's cancel", () => {
     assert.deepEqual(fixture.harness.context.running, []);
     fixture.harness.context.watchStart = () => undefined;
     await fixture.checkWholeAsync();
+  });
+
+  it("waits an hour after a stopped comparison, or 20 times as long as it ran if that's more, and meanwhile packs the files as they are", async t => {
+    const fixture = await HousekeepingStore.startAsync(t);
+    await fixture.growAsync(11);
+    const { clock, context } = fixture.harness;
+    const housekeeping = new StoreHousekeeping(fixture.git, plentyAsync, context.log, clock);
+    const start = context.requests.length;
+    const hour = 60 * 60 * 1000;
+    const during: HousekeepingRecord[] = [];
+    // Stops the pass once its repack has run that long, after the record its start wrote was read.
+    const stopAsync = async (milliseconds: number): Promise<number> => {
+      const cancel = new CancelFixture(t);
+      context.watchStart = command => {
+        if (command !== "repack")
+          return;
+        during.push(StoreFile.parse(fixture.store.housekeepingFile, readFileSync(fixture.store.housekeepingFile, "utf8"), u => HousekeepingRecord.fromJson(u)));
+        clock.tick(milliseconds);
+        cancel.cancel();
+      };
+      const began = clock.now();
+      await assert.rejects(housekeeping.runAsync(fixture.store, cancel.signal), cancel.reason);
+      context.watchStart = () => undefined;
+      assert.deepEqual([during.at(-1)?.comparisonTried, during.at(-1)?.comparisonWait], [began, hour]);
+      const record = await fixture.readRecordAsync();
+      assert.equal(record?.comparisonTried, began + milliseconds);
+      return Number(record?.comparisonWait);
+    };
+    const passAsync = async (): Promise<void> => assert.equal(await housekeeping.runAsync(fixture.store, new AbortController().signal), true);
+
+    const short = await stopAsync(1_000);
+    await passAsync();
+    clock.tick(hour - 1);
+    await passAsync();
+    const early = fixture.comparisonsSince(start);
+    clock.tick(1);
+    const long = await stopAsync(hour);
+    clock.tick(20 * hour - 1);
+    await passAsync();
+    const waiting = fixture.comparisonsSince(start);
+    clock.tick(1);
+    await passAsync();
+
+    assert.deepEqual([short, long], [hour, 20 * hour]);
+    assert.deepEqual(early, [true, false]);
+    assert.deepEqual(waiting, [true, false, true]);
+    assert.deepEqual(fixture.comparisonsSince(start), [true, false, true, true]);
+    assert.equal((await fixture.readRecordAsync())?.comparisonTried, null);
+    assert.deepEqual((await readdir(fixture.packFolder)).filter(u => !u.startsWith("pack-")), []);
+    await fixture.checkWholeAsync();
+  });
+
+  it("keeps what a comparison did when the pass is stopped at any command after it, and doesn't compare again", async t => {
+    for (const stoppedAt of ["count-objects", "prune"]) {
+      const fixture = await HousekeepingStore.startAsync(t);
+      await fixture.growAsync(11);
+      const { clock, context } = fixture.harness;
+      const housekeeping = new StoreHousekeeping(fixture.git, plentyAsync, context.log, clock);
+      const start = context.requests.length;
+      const cancel = new CancelFixture(t);
+      context.watchStart = command => {
+        if (command === stoppedAt && fixture.comparisonsSince(start).length === 1)
+          cancel.cancel();
+      };
+
+      await assert.rejects(housekeeping.runAsync(fixture.store, cancel.signal), cancel.reason, stoppedAt);
+      context.watchStart = () => undefined;
+      const stopped = await fixture.readRecordAsync();
+      assert.equal(await housekeeping.runAsync(fixture.store, new AbortController().signal), true);
+
+      assert.deepEqual([stopped?.fullPass, stopped?.comparisonTried], [null, null], stoppedAt);
+      assert.ok(Number(stopped?.comparedSize) > 11 * 1024, stoppedAt);
+      assert.deepEqual(fixture.comparisonsSince(start), [true, false], stoppedAt);
+      assert.equal((await fixture.readRecordAsync())?.fullPass, clock.now(), stoppedAt);
+      await fixture.checkWholeAsync();
+    }
   });
 });

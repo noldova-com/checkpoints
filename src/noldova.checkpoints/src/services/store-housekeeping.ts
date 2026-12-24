@@ -52,34 +52,33 @@ export class StoreHousekeeping {
   }
 
   private async runTimedAsync(store: FolderStore, signal: AbortSignal, times: PhaseTimes): Promise<boolean> {
-    const record = await StoreFile.readAsync(store.housekeepingFile, t => HousekeepingRecord.fromJson(t));
+    const record = await StoreFile.readAsync(store.housekeepingFile, t => HousekeepingRecord.fromJson(t)) ?? HousekeepingRecord.none;
     await this.git.stopStoreAsync(store, [Resources.fastImportCommand]);
     times.end(Resources.stopPhase);
     await this.removeTemporaryFilesAsync(store);
     times.end(Resources.temporaryFilesPhase);
     await StoreHousekeeping.removeReferenceLocksAsync(store);
     times.end(Resources.referenceLocksPhase);
-    const counts = ObjectCounts.parse((await this.git.runAsync(store, Resources.countObjectsCommand, Resources.countObjectsArguments, "", signal))
-      .toString(Resources.utf8Encoding));
-    times.end(Resources.countObjectsPhase);
+    const counts = await this.countAsync(store, signal, times);
     const free = await this.readFreeAsync(store.folder);
     times.end(Resources.freeSpacePhase);
-    if (free < Resources.spaceMargin + (counts.looseSize + counts.packSize) * Resources.bytesPerKibibyte)
+    if (free < Resources.spaceMargin + counts.size * Resources.bytesPerKibibyte)
       return false;
 
     await this.git.runLongAsync(store, Resources.packRefsCommand, Resources.packRefsArguments, signal);
     times.end(Resources.packRefsPhase);
     const time = this.clock.now();
-    if (Object.isNull(record) || time - record.fullPass >= Resources.fullPassInterval || time < record.fullPass) {
+    if (record.isFullPassDue(time) || record.isComparisonLeft(time)) {
       await this.git.stopStoreAsync(store);
       times.end(Resources.stopPhase);
-      await this.git.runLongAsync(store, Resources.repackCommand, Resources.formatCruftRepackArguments(Resources.unreachableExpiry), signal);
-      times.end(Resources.cruftRepackPhase);
+      const repacked = !record.isComparisonWaiting(time) && record.hasGrown(counts.size)
+        ? await this.compareAsync(store, record, counts.size, time, signal, times)
+        : await this.repackAsync(store, record, time, signal, times);
       await this.git.runLongAsync(store, Resources.pruneCommand, [Resources.formatPruneArgument(Resources.unreachableExpiry)], signal);
       times.end(Resources.prunePhase);
       await this.removeCrashReportsAsync(store, time);
       times.end(Resources.crashReportsPhase);
-      await StoreFile.writeAsync(store.housekeepingFile, new HousekeepingRecord(this.clock.now()).toJson());
+      await StoreFile.writeAsync(store.housekeepingFile, repacked.withFullPass(this.clock.now()).toJson());
       times.end(Resources.recordPhase);
     }
     else if (counts.loose >= Resources.looseObjectLimit || counts.packs >= Resources.packLimit) {
@@ -89,6 +88,39 @@ export class StoreHousekeeping {
       times.end(Resources.geometricRepackPhase);
     }
     return true;
+  }
+
+  private async countAsync(store: FolderStore, signal: AbortSignal, times: PhaseTimes): Promise<ObjectCounts> {
+    const counts = ObjectCounts.parse((await this.git.runAsync(store, Resources.countObjectsCommand, Resources.countObjectsArguments, "", signal))
+      .toString(Resources.utf8Encoding));
+    times.end(Resources.countObjectsPhase);
+    return counts;
+  }
+
+  private async repackAsync(store: FolderStore, record: HousekeepingRecord, time: number, signal: AbortSignal, times: PhaseTimes): Promise<HousekeepingRecord> {
+    await this.git.runLongAsync(store, Resources.repackCommand, Resources.formatCruftRepackArguments(Resources.unreachableExpiry), signal);
+    times.end(Resources.cruftRepackPhase);
+    return record.withoutComparison(time, record.comparedSize === 0 ? 0 : (await this.countAsync(store, signal, times)).size);
+  }
+
+  // Compares all the store's files again, which starts from the beginning each time: its try is written before it, so one the
+  // app's end cuts off waits too, and one that is stopped waits long enough that all its tries take a small share of the time.
+  // That it ended is written at once, with the size from before it, so a pass stopped after it doesn't compare again; the next
+  // full pass takes the store's size then if that's less.
+  private async compareAsync(store: FolderStore, record: HousekeepingRecord, size: number, time: number, signal: AbortSignal, times: PhaseTimes): Promise<HousekeepingRecord> {
+    const began = this.clock.elapsed();
+    await StoreFile.writeAsync(store.housekeepingFile, record.withComparisonTried(time, Resources.comparisonWait).toJson());
+    try {
+      await this.git.runLongAsync(store, Resources.repackCommand, Resources.formatComparingRepackArguments(Resources.unreachableExpiry), signal);
+    }
+    catch (error) {
+      await StoreFile.writeAsync(store.housekeepingFile, record.withComparisonStopped(this.clock.now(), this.clock.elapsed() - began).toJson());
+      throw error;
+    }
+    times.end(Resources.comparingRepackPhase);
+    await StoreFile.writeAsync(store.housekeepingFile, record.withCompared(size).toJson());
+    times.end(Resources.recordPhase);
+    return record.withCompared((await this.countAsync(store, signal, times)).size);
   }
 
   private async removeTemporaryFilesAsync(store: FolderStore): Promise<void> {

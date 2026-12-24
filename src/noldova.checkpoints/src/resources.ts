@@ -82,6 +82,15 @@ export class Resources {
   public static readonly commitAuthor: string = "Checkpoints <checkpoints@noldova.invalid>";
   public static readonly commitMark: string = ":1";
   public static readonly commitPhase: string = "commit";
+  public static readonly comparedSizeField: string = "comparedSize";
+  public static readonly comparingRepackPhase: string = "comparing repack";
+  // In KiB.
+  public static readonly comparisonGrowth: number = 10 * 1024;
+  public static readonly comparisonGrowthShare: number = 10;
+  public static readonly comparisonTriedField: string = "comparisonTried";
+  public static readonly comparisonWait: number = 60 * 60 * 1000;
+  public static readonly comparisonWaitFactor: number = 20;
+  public static readonly comparisonWaitField: string = "comparisonWait";
   public static readonly configFile: string = "config";
   public static readonly countObjectsArguments: readonly string[] = ["-v"];
   public static readonly countObjectsCommand: string = "count-objects";
@@ -128,7 +137,7 @@ export class Resources {
   public static readonly fastImportDeleteAll: string = "deleteall";
   public static readonly fastImportEnd: string = "done\n";
   public static readonly fastImportHeader: string = "feature done\n";
-  public static readonly fastImportOptions: readonly string[] = ["--quiet", "--done"];
+  public static readonly fastImportOptions: readonly string[] = ["--quiet", "--done", "--depth=0"];
   public static readonly fileGitMode: string = "100644";
   public static readonly fileIdField: string = "fileId";
   public static readonly fileLinkType: string = "file";
@@ -187,6 +196,7 @@ export class Resources {
   public static readonly housekeepingDelay: number = 30_000;
   public static readonly housekeepingDone: string = "done";
   public static readonly housekeepingFile: string = "housekeeping.json";
+  public static readonly housekeepingFormatVersion: number = 2;
   public static readonly housekeepingWork: string = "Packing a folder's stored checkpoints.";
   public static readonly housekeepingLowSpace: string = "not enough free space";
   public static readonly housekeepingRecordModel: string = "HousekeepingRecord";
@@ -239,6 +249,7 @@ export class Resources {
   public static readonly localeVariable: string = "LC_ALL";
   public static readonly lockSuffix: string = ".lock";
   public static readonly looseCount: string = "count";
+  public static readonly longestComparisonWait: number = 24 * 60 * 60 * 1000;
   public static readonly looseObjectLimit: number = 6_700;
   public static readonly looseSizeCount: string = "size";
   public static readonly lowDiskSpaceNotification: string = "checkpoints.lowDiskSpace";
@@ -474,6 +485,10 @@ export class Resources {
 
   public static formatCommitSignature(seconds: number): string {
     return `${Resources.commitAuthor} ${seconds} ${Resources.utcOffset}`;
+  }
+
+  public static formatComparingRepackArguments(expiry: string): readonly string[] {
+    return [...Resources.formatCruftRepackArguments(expiry), "-f", "--threads=1", "--window-memory=64m"];
   }
 
   public static formatCruftRepackArguments(expiry: string): readonly string[] {

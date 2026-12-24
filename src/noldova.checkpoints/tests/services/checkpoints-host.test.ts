@@ -29,6 +29,7 @@ import {
   type Checkpoint
 } from "@noldova/checkpoints.protocol";
 
+import { CheckpointsContext } from "../fixtures/checkpoints-context.fixture.ts";
 import { CheckpointsHarness } from "../fixtures/checkpoints-harness.fixture.ts";
 import { ServiceSeams } from "../fixtures/service-seams.fixture.ts";
 
@@ -200,10 +201,13 @@ describe("CheckpointsHost's housekeeping", { concurrency: true }, () => {
 
     assert.equal((await listed).length, 1);
     assert.deepEqual([harness.context.started.filter(u => u.command === "repack").length, harness.context.running.length], [1, 0]);
-    assert.equal(existsSync(path.join(harness.store, "housekeeping.json")), false);
-    const passed = passedAsync(harness, t.signal);
+    assert.equal((await harness.readStoreFileAsync("housekeeping.json"))["fullPass"], null);
+    const { promise: passed, resolve: logged } = Promise.withResolvers<void>();
+    harness.context.log.answer("write", () => logged());
     harness.clock.tick(30_000);
     await passed;
+    assert.match(CheckpointsContext.messagesOf(harness.context.log).at(-1) ?? "", /^Packing the store of the folder project-1: done;/);
+    assert.equal((await harness.readStoreFileAsync("housekeeping.json"))["fullPass"], harness.clock.now());
     assert.equal((await harness.context.started.filter(u => u.command === "repack").at(-1)?.owned.exited)?.code, 0);
   });
 });
