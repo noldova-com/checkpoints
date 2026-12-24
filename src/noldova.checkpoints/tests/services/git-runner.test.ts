@@ -287,7 +287,7 @@ describe("GitRunner", { concurrency: true }, () => {
 
     assert.equal(written, "written");
     assert.equal((await git.runAsync(store, "rev-parse", ["refs/probes/1", "refs/probes/2"], "", uncancelled)).toString("utf8"), `${commit}\n${next}\n`);
-    assert.deepEqual(context.requests.slice(start).map(u => u.arguments.join(" ")), ["fast-import --quiet --done", "rev-parse refs/probes/1 refs/probes/2"]);
+    assert.deepEqual(context.requests.slice(start).map(u => u.arguments.join(" ")), ["fast-import --quiet --done --depth=0", "rev-parse refs/probes/1 refs/probes/2"]);
   });
 
   it("ends fast-import's input when a writing fails, so it makes no reference, and starts it again for the next capture", async t => {

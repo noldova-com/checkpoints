@@ -182,6 +182,21 @@ describe("CheckpointCapture", { concurrency: true }, () => {
     assert.deepEqual(await treeOf(second), await treeOf(whole));
   });
 
+  it("stores each file whole, spending no time on its difference from the one before it", async t => {
+    const harness = await CheckpointsHarness.startAsync(t);
+    const lines = Array.from({ length: 200 }, (_, line) => `line ${line} of a long text\n`).join("");
+    for (let count = 0; count < 120; count++)
+      await harness.writeAsync(`text-${count}.txt`, `${lines}text ${count}\n`);
+
+    await harness.captureAsync(null);
+    const stored = (await harness.gitAsync(["cat-file", "--batch-all-objects", "--batch-check=%(objecttype) %(deltabase)"])).toString().trim().split("\n");
+    const packed = (await harness.gitAsync(["count-objects", "-v"])).toString();
+
+    assert.match(packed, /^count: 0$/mu);
+    assert.equal(stored.filter(u => u.startsWith("blob ")).length, 121);
+    assert.deepEqual(stored.filter(u => !u.endsWith(` ${"0".repeat(40)}`)), []);
+  });
+
   it("names the object the index holds for a file it still vouches for, without reading the file again", async t => {
     const harness = await CheckpointsHarness.startAsync(t);
     await harness.writeAsync("a.txt", "alpha");
