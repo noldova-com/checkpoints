@@ -26,7 +26,9 @@ import { WalkRead } from "../models/walk-read.ts";
 import type { WalkResult } from "../models/walk-result.ts";
 import { WalkedListing } from "../models/walked-listing.ts";
 import { Resources } from "../resources.ts";
+import type { CommandDeadline } from "./command-deadline.ts";
 import type { EntryReader } from "./entry.reader.ts";
+import { FolderLimit } from "./folder-limit.ts";
 import type { FolderWalker } from "./folder-walker.ts";
 import { InputWriter } from "./input-writer.ts";
 import type { ObjectReader } from "./object.reader.ts";
@@ -35,12 +37,14 @@ import { StoreFile } from "./store-file.ts";
 import type { TreeLister } from "./tree-lister.ts";
 
 export class SideLoader {
+  private readonly limit: FolderLimit;
   private readonly objects: ObjectReader;
   private readonly reader: EntryReader;
   private readonly trees: TreeLister;
   private readonly walker: FolderWalker;
 
-  public constructor(objects: ObjectReader, trees: TreeLister, walker: FolderWalker, reader: EntryReader) {
+  public constructor(objects: ObjectReader, trees: TreeLister, walker: FolderWalker, reader: EntryReader, limit: FolderLimit = new FolderLimit()) {
+    this.limit = limit;
     this.objects = objects;
     this.reader = reader;
     this.trees = trees;
@@ -73,7 +77,7 @@ export class SideLoader {
     const walk = await this.walker.walkAsync(folder, mode, signal, paths);
     if (Object.isNull(walk))
       return null;
-    const read = await this.readWalkAsync(store, walk, signal);
+    const read = await this.readWalkAsync(store, folder, walk, signal);
     return new WalkedListing(new SideListing(read.files, walk.emptyFolders, read.unreadPaths, walk.rules, [], read.largeFiles), walk);
   }
 
@@ -84,21 +88,27 @@ export class SideLoader {
     const walk = await this.walker.walkAsync(folder, mode, signal, paths);
     if (Object.isNull(walk))
       return null;
-    const read = await this.readWalkAsync(store, walk, signal);
+    const read = await this.readWalkAsync(store, folder, walk, signal);
     const scope = new RestoreScope(paths);
     return new WalkedListing(new SideListing(read.files, [...walk.emptyFolders.filter(t => scope.includes(t)), ...base.record.emptyFolders.filter(t => !scope.includes(t))],
       [...read.unreadPaths.filter(t => scope.includes(t.path)), ...base.record.checkpoint.unreadPaths.filter(t => !scope.includes(t.path))],
       base.listing.rules, [], [...read.largeFiles.filter(t => scope.includes(t.path)), ...base.record.largeFiles.filter(t => !scope.includes(t.path))]), walk);
   }
 
-  private async readWalkAsync(store: FolderStore, walk: WalkResult, signal: AbortSignal): Promise<WalkRead> {
+  private async readWalkAsync(store: FolderStore, folder: string, walk: WalkResult, signal: AbortSignal): Promise<WalkRead> {
     const index = await StoreFile.readAsync(store.indexFile, t => FolderIndex.fromJson(t)) ?? FolderIndex.Empty;
+    return await this.limit.runAsync(folder, signal, deadline => this.readEntriesAsync(index, walk, deadline));
+  }
+
+  // Each entry and each part of a file read start the limit again, so a large file takes as long as it needs.
+  private async readEntriesAsync(index: FolderIndex, walk: WalkResult, deadline: CommandDeadline): Promise<WalkRead> {
     const files = new Map<string, FolderFile>();
     const unreadPaths: UnreadPath[] = [...walk.unreadPaths];
     const largeFiles: LargeFile[] = [];
-    const discarded = InputWriter.discarding();
+    const discarded = InputWriter.discarding(() => deadline.restart());
     for (const entry of walk.entries) {
-      signal.throwIfAborted();
+      deadline.signal.throwIfAborted();
+      deadline.restart();
       if (entry.isTooLarge) {
         unreadPaths.push(new UnreadPath(entry.path, UnreadReason.TooLarge, null));
         largeFiles.push(LargeFile.of(entry));

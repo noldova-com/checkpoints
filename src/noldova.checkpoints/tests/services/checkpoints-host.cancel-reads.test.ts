@@ -35,9 +35,9 @@ describe("CheckpointsHost's requests cancelled between two reads", () => {
     ];
 
     for (const requestAsync of requests) {
-      const cancel = new CancelFixture(t, 7);
+      const cancel = new CancelFixture(t, 10);
       await assert.rejects(requestAsync(cancel.signal), cancel.reason);
-      assert.equal(cancel.checks, 7);
+      assert.equal(cancel.checks, 10);
     }
   });
 });

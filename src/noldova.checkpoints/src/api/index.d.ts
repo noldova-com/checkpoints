@@ -244,8 +244,9 @@ export declare class GitManifestInvalidException extends CheckpointsException {
 }
 
 /**
- * Thrown when a walk of a folder stops because no file or folder in it answered within the walk's idle limit, as when a
- * file system call on a hung network drive never returns; each entry the walk reaches starts the limit again.
+ * Thrown when a walk of a folder, or a read of its files, stops because no file or folder in it answered within the idle
+ * limit, as when a file system call on a hung network drive never returns; each entry reached, and each part of a file
+ * read, starts the limit again.
  *
  * @example
  * ```ts
@@ -257,19 +258,19 @@ export declare class GitManifestInvalidException extends CheckpointsException {
  */
 export declare class FolderWalkStalledException extends CheckpointsException {
   /**
-   * The folder whose walk stopped.
+   * The folder whose walk or read stopped.
    */
   public readonly folder: string;
 
   /**
-   * The idle limit the walk ran out of, in milliseconds.
+   * The idle limit the walk or read ran out of, in milliseconds.
    */
   public readonly milliseconds: number;
 
   /**
    * Formats the exception's message from its facts.
    *
-   * @param folder The folder whose walk stopped.
+   * @param folder The folder whose walk or read stopped.
    * @param milliseconds The idle limit, in milliseconds.
    * @example
    * ```ts

@@ -6,8 +6,6 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import { stat } from "node:fs/promises";
-
 import "@noldova/context.core";
 import type { IModuleLog } from "@noldova/desktop.runtime";
 import { CaptureMode, CaptureOutcome, CaptureResult, Checkpoint, UnreadPath, UnreadReason } from "@noldova/checkpoints.protocol";
@@ -32,8 +30,8 @@ import type { CheckpointIdSource } from "./checkpoint-id-source.ts";
 import type { CheckpointLister } from "./checkpoint-lister.ts";
 import { Clock } from "./clock.ts";
 import { EntryReader } from "./entry.reader.ts";
-import { Failures } from "./failures.ts";
 import { FastImportLeftovers } from "./fast-import-leftovers.ts";
+import type { FolderLimit } from "./folder-limit.ts";
 import type { FolderWalker } from "./folder-walker.ts";
 import type { FolderWatch } from "./folder-watch.ts";
 import type { FolderWatches } from "./folder-watches.ts";
@@ -53,6 +51,7 @@ export class CheckpointCapture {
   private readonly clock: Clock;
   private readonly git: GitRunner;
   private readonly ids: CheckpointIdSource;
+  private readonly limit: FolderLimit;
   private readonly lister: CheckpointLister;
   private readonly loader: SideLoader;
   private readonly log: IModuleLog;
@@ -74,10 +73,12 @@ export class CheckpointCapture {
     readFreeAsync: typeof FreeSpace.readAsync,
     log: IModuleLog,
     watches: FolderWatches,
+    limit: FolderLimit,
     clock: Clock = Clock.system) {
     this.clock = clock;
     this.git = git;
     this.ids = ids;
+    this.limit = limit;
     this.lister = lister;
     this.loader = loader;
     this.log = log;
@@ -116,7 +117,7 @@ export class CheckpointCapture {
     store: FolderStore, folder: string, label: string | null, mode: CaptureMode, asOf: Date | null, signal: AbortSignal, paths: readonly string[] | null,
     times: PhaseTimes
   ): Promise<CaptureResult> {
-    if (!await Failures.recoverAsync(stat(folder).then(t => t.isDirectory()), t => Failures.isAbsent(t), false))
+    if (!await this.limit.isFolderAsync(folder, signal))
       return new CaptureResult(CaptureOutcome.FolderMissing, null, null, null);
     await this.opener.openAsync(store, signal);
     times.end(Resources.openPhase);

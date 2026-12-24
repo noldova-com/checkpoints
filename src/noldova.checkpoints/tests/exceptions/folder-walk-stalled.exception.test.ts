@@ -16,7 +16,7 @@ describe("FolderWalkStalledException", { concurrency: true }, () => {
     const error = new FolderWalkStalledException("/work/project", 60_000);
 
     assert.equal(error.name, "FolderWalkStalledException");
-    assert.equal(error.message, "The walk of /work/project stopped: no file or folder in it answered within 60000 ms.");
+    assert.equal(error.message, "Reading /work/project stopped: no file or folder in it answered within 60000 ms.");
     assert.equal(error.folder, "/work/project");
     assert.equal(error.milliseconds, 60_000);
     assert.equal(error.cause, undefined);

@@ -6,7 +6,7 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import { access, stat } from "node:fs/promises";
+import { access } from "node:fs/promises";
 
 import "@noldova/context.core";
 import {
@@ -38,6 +38,7 @@ import type { WalkKeeps } from "../models/walk-keeps.ts";
 import { Resources } from "../resources.ts";
 import type { ChangeDescriber } from "./change-describer.ts";
 import { Failures } from "./failures.ts";
+import type { FolderLimit } from "./folder-limit.ts";
 import type { FolderWatches } from "./folder-watches.ts";
 import { LinkProbe } from "./link-probe.ts";
 import { ListingComparer } from "./listing-comparer.ts";
@@ -50,11 +51,13 @@ import { StoreOpener } from "./store-opener.ts";
 
 export class RestorePlanner {
   private readonly describer: ChangeDescriber;
+  private readonly limit: FolderLimit;
   private readonly loader: SideLoader;
   private readonly watches: FolderWatches;
 
-  public constructor(loader: SideLoader, describer: ChangeDescriber, watches: FolderWatches) {
+  public constructor(loader: SideLoader, describer: ChangeDescriber, watches: FolderWatches, limit: FolderLimit) {
     this.describer = describer;
+    this.limit = limit;
     this.loader = loader;
     this.watches = watches;
   }
@@ -81,7 +84,7 @@ export class RestorePlanner {
     const record = await StoreOpener.existsAsync(store) ? await this.loader.readRecordAsync(store, checkpoint, signal) : null;
     if (Object.isNull(record))
       return NoPlan.CheckpointMissing;
-    if (!await Failures.recoverAsync(stat(folder.path).then(t => t.isDirectory()), t => Failures.isAbsent(t), false))
+    if (!await this.limit.isFolderAsync(folder.path, signal))
       return NoPlan.FolderMissing;
 
     const narrowed = RestoreScope.narrow(paths, record.paths);

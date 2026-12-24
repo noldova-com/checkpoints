@@ -435,7 +435,7 @@ export class Resources {
   }
 
   public static formatFolderWalkStalled(folder: string, milliseconds: number): string {
-    return `The walk of ${folder} stopped: no file or folder in it answered within ${milliseconds} ms.`;
+    return `Reading ${folder} stopped: no file or folder in it answered within ${milliseconds} ms.`;
   }
 
   public static formatObjectHeader(objectId: string, type: string, size: number): string {

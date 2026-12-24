@@ -40,8 +40,8 @@ export class InputWriter {
     return this.stopped;
   }
 
-  public static discarding(): InputWriter {
-    return new InputWriter(new Writable({ write: (_chunk, _encoding, done) => done() }));
+  public static discarding(accepted?: () => void): InputWriter {
+    return new InputWriter(new Writable({ write: (_chunk, _encoding, done) => done() }), accepted);
   }
 
   public abandon(reason: Error): void {

@@ -16,22 +16,31 @@ import type { PendingChange } from "../models/pending-change.ts";
 import type { SideEntry } from "../models/side-entry.ts";
 import { TreeFile } from "../models/tree-file.ts";
 import { Resources } from "../resources.ts";
+import type { CommandDeadline } from "./command-deadline.ts";
+import { FolderLimit } from "./folder-limit.ts";
 import type { ObjectReader } from "./object.reader.ts";
 import { TextProbe } from "./text-probe.ts";
 
 export class ChangeDescriber {
+  private readonly limit: FolderLimit;
   private readonly objects: ObjectReader;
 
-  public constructor(objects: ObjectReader) {
+  public constructor(objects: ObjectReader, limit: FolderLimit = new FolderLimit()) {
+    this.limit = limit;
     this.objects = objects;
   }
 
   public async describeAsync(store: FolderStore, folder: string, pending: readonly PendingChange[], signal: AbortSignal): Promise<readonly Change[]> {
     const stored = pending.flatMap(t => [t.before, t.after]).filter(t => t instanceof TreeFile);
     const objects = await this.objects.readAsync(store, stored.map(t => t.objectId), Resources.textProbeLength, Resources.bigFileThreshold, signal);
+    return await this.limit.runAsync(folder, signal, deadline => ChangeDescriber.describeChangesAsync(folder, pending, objects, deadline));
+  }
+
+  private static async describeChangesAsync(folder: string, pending: readonly PendingChange[], objects: ObjectBatch, deadline: CommandDeadline): Promise<readonly Change[]> {
     const changes: Change[] = [];
     for (const change of pending) {
-      signal.throwIfAborted();
+      deadline.signal.throwIfAborted();
+      deadline.restart();
       changes.push(new Change(change.path, change.status, await ChangeDescriber.sideOfAsync(folder, change.before, objects),
         await ChangeDescriber.sideOfAsync(folder, change.after, objects), change.unreadReason));
     }
