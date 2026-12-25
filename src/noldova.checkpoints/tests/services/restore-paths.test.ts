@@ -222,6 +222,18 @@ describe("RestorePaths", { concurrency: true }, () => {
     assert.deepEqual(await readlink(path.join(folder, "n"), "buffer"), target);
   });
 
+  it("never takes an empty file for a link the journal recorded, though it has the link's file id", { skip: withoutLinks }, async t => {
+    const folder = await folderAsync(t);
+    await LinkFixture.symlinkAsync("target", path.join(folder, "staged"), "file");
+    await writeFile(path.join(folder, "link"), "");
+    const fileId = RestorePaths.fileIdOf(await lstat(path.join(folder, "link"), { bigint: true }));
+
+    await assert.rejects(RestorePaths.placeAsync("link", path.join(folder, "staged"), await lstat(path.join(folder, "staged"), { bigint: true }), path.join(folder, "link"),
+      taken, noRecordAsync, link, [fileId]), (error: unknown) => error instanceof RestorePathInTheWayException);
+
+    assert.equal((await lstat(path.join(folder, "link"))).isFile(), true);
+  });
+
   it("fails a file whose new name is on another volume, as a rename there would", async t => {
     const folder = await folderAsync(t);
     await writeFile(path.join(folder, "staged"), "new");

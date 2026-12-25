@@ -64,7 +64,7 @@ export class RestorePaths {
     const own = [...recorded];
     const made = await RestorePaths.retryAsync(relativePath, async () => {
       const earlier = await RestorePaths.lstatAsync(to);
-      if (!Object.isNull(earlier) && own.includes(RestorePaths.fileIdOf(earlier)) && await RestorePaths.isCutOffCopyAsync(to, earlier, from))
+      if (!moving.isSymbolicLink() && !Object.isNull(earlier) && own.includes(RestorePaths.fileIdOf(earlier)) && await RestorePaths.isCutOffCopyAsync(to, earlier, from))
         await unlink(to);
       return await RestorePaths.makeAsync(from, moving, to, createLink, async copy => {
         own.push(RestorePaths.fileIdOf(copy));

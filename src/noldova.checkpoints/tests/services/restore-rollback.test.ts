@@ -121,6 +121,62 @@ describe("RestoreRollback", { concurrency: true }, () => {
     assert.equal(await readFile(placed, "utf8"), "put back, changed");
   });
 
+  it("leaves an empty file that has the file id the journal recorded for a link it put in place", async t => {
+    const { harness, run } = await prepareAsync(t);
+    const placed = path.join(harness.folder, "link");
+    await writeFile(placed, "");
+    const step = new ScriptStep(0, "link", RestoreAction.Write, ".~r1/0", null, PathKind.Link, CheckpointsHarness.unknownId, null);
+    const script = new RestoreScript("r1", CheckpointsHarness.unknownId, run.script.before, [step], [], [], new Map());
+    const linked = new RestoreRun(run.store, harness.folder, script, new RestoreJournal(run.store.restoreFile), new PathGuard(harness.folder, new Map()), new Map());
+    const fileId = RestorePaths.fileIdOf(await lstat(placed, { bigint: true }));
+
+    const failed = await (await rollbackOfAsync(harness)).rollBackAsync(linked, [JournalRecord.Applying, JournalRecord.ofFile(JournalRecordType.Placed, 0, fileId)]);
+
+    assert.deepEqual(failed, []);
+    assert.equal(await readFile(placed, "utf8"), "");
+  });
+
+  const holdPlacedAsync = async (t: TestContext, moved: string, placed: string): Promise<void> => {
+    const { harness, run } = await prepareAsync(t, moved);
+    const location = path.join(harness.folder, ...placed.split("/"));
+    await rm(path.join(harness.folder, ".~r1", "1.old"));
+    await mkdir(path.dirname(location), { recursive: true });
+    await writeFile(location, "put in place");
+    const steps = [
+      new ScriptStep(0, moved, RestoreAction.Delete, null, ".~r1/0.old", null, null, null),
+      new ScriptStep(1, placed, RestoreAction.Write, ".~r1/1", null, PathKind.File, await FolderFileReader.objectIdOfAsync(location, false), null)
+    ];
+    const script = new RestoreScript("r1", CheckpointsHarness.unknownId, run.script.before, steps, [], [], new Map());
+    const held = new RestoreRun(run.store, harness.folder, script, new RestoreJournal(run.store.restoreFile), new PathGuard(harness.folder, new Map()), new Map());
+    const undone = [JournalRecord.Applying, JournalRecord.ofStep(JournalRecordType.Aside, 0),
+      ...(path.posix.dirname(placed) === moved ? [JournalRecord.ofPath(JournalRecordType.Created, moved)] : []),
+      JournalRecord.ofFile(JournalRecordType.Placed, 1, RestorePaths.fileIdOf(await lstat(location, { bigint: true })))];
+    const rollback = await rollbackOfAsync(harness);
+    let failed: readonly string[] = [];
+
+    await AccessFixture.denyRemovingAsync(path.dirname(location));
+    try {
+      failed = await rollback.rollBackAsync(held, undone);
+    }
+    finally {
+      await AccessFixture.allowRemovingAsync(path.dirname(location));
+    }
+
+    assert.deepEqual(failed, [...new Set([placed, moved])]);
+    assert.deepEqual(await readdir(path.join(harness.folder, ".~r1")), ["0.old"]);
+    assert.deepEqual(await rollback.rollBackAsync(held, undone), []);
+    assert.deepEqual(await readdir(harness.folder), ["x"]);
+    assert.equal(await readFile(path.join(harness.folder, ...moved.split("/")), "utf8"), "a moved aside");
+  };
+
+  it("waits with an item while the file the restore put at its path can't be removed, and moves it back once it can", { skip: AccessFixture.isRoot ? "root writes past any file mode" : false }, async t => {
+    await holdPlacedAsync(t, "x/a.txt", "x/a.txt");
+  });
+
+  it("waits with an item while a file the restore put in a folder at its path can't be removed, and moves it back once it can", { skip: AccessFixture.isRoot ? "root writes past any file mode" : false }, async t => {
+    await holdPlacedAsync(t, "x", "x/y.txt");
+  });
+
   it("waits with an item whose folder it couldn't move back yet, rather than take the folder's path as another's", { skip: AccessFixture.isRoot ? "root reads past any file mode" : false }, async t => {
     const { harness, run } = await prepareAsync(t, "x/a.txt");
     await rm(path.join(harness.folder, "x"), { recursive: true });

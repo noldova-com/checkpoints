@@ -28,6 +28,7 @@ import { StagedStep } from "../models/staged-step.ts";
 import { Resources } from "../resources.ts";
 import type { BlobStager } from "./blob-stager.ts";
 import { Failures } from "./failures.ts";
+import { RelativePath } from "./relative-path.ts";
 import { RestoreLeftovers } from "./restore-leftovers.ts";
 import { RestorePaths } from "./restore-paths.ts";
 import type { SideLoader } from "./side-loader.ts";
@@ -80,14 +81,15 @@ export class RestoreRollback {
   }
 
   // Undoes a change unless someone has put something else at its path or on the way to it since: that stays, and what the undo would
-  // have put there is kept beside it. An undo that failed on a folder above may leave the way open later, so then this one waits.
+  // have put there is kept beside it. After an undo failed at the path, above it or below it, what is there may be the restore's own,
+  // which a later try removes, so then this one waits.
   private async unlessTakenAsync(run: RestoreRun, at: string, failed: readonly string[], undo: () => Promise<void>, item: string | null): Promise<void> {
     try {
       await undo();
     }
     catch (error) {
       const isTaken = error instanceof RestorePathOccupiedException || error instanceof RestorePathChangedException || error instanceof RestoreFolderChangedException;
-      if (!isTaken || failed.some(t => at.startsWith(`${t}${Resources.relativePathSeparator}`)))
+      if (!isTaken || failed.some(t => RelativePath.isWithin(at, t) || RelativePath.isWithin(t, at)))
         throw error;
       await run.guard.checkFolderAsync("");
       this.log.write(Resources.formatUndoFailed(RestoreRollback.identityOf(run), at, error.message));
@@ -133,12 +135,12 @@ export class RestoreRollback {
     return record.type === JournalRecordType.Aside ? run.locationOf(run.script.stepAt(record.readStep()).readAside()) : null;
   }
 
-  // Whether what the restore put in place still is only what the restore wrote: all of it, or a copy that a stop cut off, which
-  // holds nothing, or the start of its staged item while that is there. Anything else is another program's change, which no checkpoint holds.
+  // Whether what the restore put in place still is only what the restore wrote: all of it, or a file's copy that a stop cut off,
+  // which holds nothing, or the start of its staged item while that is there. No stop cuts a link off. Anything else is another program's change, which no checkpoint holds.
   private static async isAsPlacedAsync(run: RestoreRun, step: ScriptStep, record: JournalRecord, there: BigIntStats): Promise<boolean> {
     const location = run.locationOf(step.path);
     return await RestorePaths.holdsAsync(location, step.objectId, step.kind === PathKind.Link) ||
-      (record.type === JournalRecordType.Placed && await RestorePaths.isCutOffCopyAsync(location, there, run.locationOf(step.readStage())));
+      (record.type === JournalRecordType.Placed && step.kind === PathKind.File && await RestorePaths.isCutOffCopyAsync(location, there, run.locationOf(step.readStage())));
   }
 
   private static identityOf(run: RestoreRun): string {
