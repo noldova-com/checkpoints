@@ -65,6 +65,21 @@ export class RestoreLeftovers {
   // kept out beside the person's files, and removes the folder, which is empty then. A restore that never began to change the
   // folder may have stopped while it wrote a staged item, so there none is compared. Its mark goes last, just before the folder.
   public static async endAsync(run: RestoreRun, isWritten: boolean): Promise<void> {
+    await RestoreLeftovers.rescueAsync(run, isWritten);
+    await RestoreLeftovers.removeOwnAsync(run);
+  }
+
+  // Removes the restore's own folder once nothing of anyone's is in it any more.
+  public static async removeOwnAsync(run: RestoreRun): Promise<void> {
+    const staging = run.script.staging;
+    if (!RestorePaths.isFolder(await RestorePaths.lstatAsync(run.locationOf(staging))))
+      return;
+    await RestorePaths.retryAsync(staging, () => rm(RestoreMark.locationOf(run.folder, run.script), { force: true }));
+    await RestorePaths.retryAsync(staging, () => rmdir(run.locationOf(staging)));
+  }
+
+  // Empties the restore's own folder but for its mark, as endAsync does, so what may not be lost is out of it.
+  public static async rescueAsync(run: RestoreRun, isWritten: boolean): Promise<void> {
     const staging = run.script.staging;
     if (!RestorePaths.isFolder(await RestorePaths.lstatAsync(run.locationOf(staging))))
       return;
@@ -82,8 +97,6 @@ export class RestoreLeftovers {
       await RestoreLeftovers.keepAnyAsync(run, name, run.locationOf(RelativePath.join(staging, name)));
     for (const name of (await readdir(run.locationOf(staging))).filter(isKept))
       await RestoreLeftovers.moveOutAsync(run, run.locationOf(RelativePath.join(staging, name)));
-    await RestorePaths.retryAsync(staging, () => rm(RestoreMark.locationOf(run.folder, run.script), { force: true }));
-    await RestorePaths.retryAsync(staging, () => rmdir(run.locationOf(staging)));
   }
 
   private static keptAt(run: RestoreRun, folder: number, relativePath: string): string {

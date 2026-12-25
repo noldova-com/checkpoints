@@ -18,6 +18,7 @@ import {
   DeleteFolderRequest,
   DeleteStorageRequest,
   FilesNotPutBackEvent,
+  FinishRestoreRequest,
   ListRequest,
   PreviewRequest,
   ReadRequest,
@@ -65,6 +66,7 @@ export class ModuleActivation {
     });
     context.registerMethod(DeleteFolderRequest.method, { handleAsync: async t => (await service.deleteFolderAsync(ModuleActivation.request(() => DeleteFolderRequest.fromJson(t.payload)), t.signal)).toJson() });
     context.registerMethod(DeleteStorageRequest.method, { handleAsync: async t => (await service.deleteStorageAsync(ModuleActivation.request(() => DeleteStorageRequest.fromJson(t.payload)), t.signal)).toJson() });
+    context.registerMethod(FinishRestoreRequest.method, { handleAsync: async t => (await service.finishRestoreAsync(ModuleActivation.request(() => FinishRestoreRequest.fromJson(t.payload)), t.signal)).toJson() });
     context.registerMethod(ReleaseFolderRequest.method, {
       handleAsync: async t => {
         await service.releaseFolderAsync(ModuleActivation.request(() => ReleaseFolderRequest.fromJson(t.payload)), t.signal);

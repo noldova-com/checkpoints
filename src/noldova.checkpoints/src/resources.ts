@@ -725,6 +725,10 @@ export class Resources {
     return `The restore of the folder ${identity} finished, but the plan that undoes it couldn't be made: ${reason}`;
   }
 
+  public static formatRescueFailed(identity: string, reason: string): string {
+    return `What the stopped restore of the folder ${identity} had moved aside couldn't be moved out, so its checkpoints stay: ${reason}`;
+  }
+
   public static formatRestoreMark(inode: bigint, changed: bigint): string {
     return `${inode}@${changed}`;
   }

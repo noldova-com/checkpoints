@@ -38,6 +38,7 @@ export { UnknownChangeStatusException } from "../exceptions/unknown-change-statu
 export { UnknownCompareMethodException } from "../exceptions/unknown-compare-method.exception.ts";
 export { UnknownCompareOutcomeException } from "../exceptions/unknown-compare-outcome.exception.ts";
 export { UnknownDeleteFolderOutcomeException } from "../exceptions/unknown-delete-folder-outcome.exception.ts";
+export { UnknownFinishRestoreOutcomeException } from "../exceptions/unknown-finish-restore-outcome.exception.ts";
 export { UnknownKeepReasonException } from "../exceptions/unknown-keep-reason.exception.ts";
 export { UnknownPathKindException } from "../exceptions/unknown-path-kind.exception.ts";
 export { UnknownPreviewOutcomeException } from "../exceptions/unknown-preview-outcome.exception.ts";
@@ -70,6 +71,9 @@ export { DeleteStorageRequest } from "../models/delete-storage-request.ts";
 export { DiffTarget } from "../models/diff-target.ts";
 export { FilesNotPutBackEvent } from "../models/files-not-put-back-event.ts";
 export { FilesNotPutBack } from "../models/files-not-put-back.ts";
+export { FinishRestoreOutcome } from "../models/finish-restore-outcome.ts";
+export { FinishRestoreRequest } from "../models/finish-restore-request.ts";
+export { FinishRestoreResult } from "../models/finish-restore-result.ts";
 export { FolderReference } from "../models/folder-reference.ts";
 export { FolderUsage } from "../models/folder-usage.ts";
 export { KeepReason } from "../models/keep-reason.ts";

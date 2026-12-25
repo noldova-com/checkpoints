@@ -24,6 +24,16 @@ describe("DeleteFolderRequest", { concurrency: true }, () => {
     assert.deepEqual(DeleteFolderRequest.fromJson({ folder: { identity: "project", path: "/work/project" } }), request);
   });
 
+  it("gives up a stopped restore only when asked to, and writes that only then", () => {
+    const folder = { identity: "project", path: "/work/project" };
+    const request = new DeleteFolderRequest(new FolderReference("project", "/work/project"), true);
+
+    assert.deepEqual(request.toJson(), { folder, givesUpRestore: true });
+    assert.deepEqual(DeleteFolderRequest.fromJson({ folder, givesUpRestore: true }), request);
+    assert.deepEqual([DeleteFolderRequest.fromJson({ folder }).givesUpRestore, DeleteFolderRequest.fromJson({ folder, givesUpRestore: false }).givesUpRestore], [false, false]);
+    assert.throws(() => DeleteFolderRequest.fromJson({ folder, givesUpRestore: 1 }), new JsonException("Expected a boolean.", "DeleteFolderRequest.givesUpRestore"));
+  });
+
   it("refuses JSON with another field or without its folder", () => {
     assert.throws(() => DeleteFolderRequest.fromJson({ folder: { identity: "project", path: "/" }, checkpoint: "x" }), new JsonException("The field is not part of this message, which accepts no unknown fields.", "DeleteFolderRequest.checkpoint"));
     assert.throws(() => DeleteFolderRequest.fromJson({}), new JsonException("The field is required.", "DeleteFolderRequest.folder"));
