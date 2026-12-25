@@ -201,6 +201,7 @@ Every pull request into `main` must pass "Check / Linked issue" and "Build and t
   | `services/store-file.test.ts` | < 1 s | < 1 s | 1.0 s | < 1 s | Writes real store files, syncing each file and its folder, on macOS's slower file system only. |
   | `services/git-process.test.ts` | 3.9 s | < 1 s | < 1 s | < 1 s | Starts real child processes and stops them. |
   | `services/checkpoints-host.stalled.test.ts` | 2.2 s | < 1 s | not measured | 1.1 s | Runs captures, compares, previews and reads through the whole service on the build's real Git while a folder or file never answers, in a process of its own for its mocks of `node:fs/promises`. |
+  | `services/checkpoints-host.release.test.ts` | 1.0 s | < 1 s | not measured | < 1 s | Releases folders through the whole service on the build's real Git, one store per test. |
   | `services/checkpoints-host.slow-reads.test.ts` | < 1 s | < 1 s | not measured | 1.3 s | Compares and reads through the whole service on the build's real Git, in a process of its own for its `FolderFileReader.readAsync` mock. |
 
 - Coverage leaves out only the handwritten declarations, `*.d.ts`, which hold no code; test code pauses for a fixed time only in the one wait listed below, and every test runs beside the others of its file but those whose spy, mock or timers reach the whole process, which run in a process nothing concurrent shares.

@@ -121,6 +121,7 @@ export class Resources {
   public static readonly fsmonitorDaemonCommand: string = "fsmonitor--daemon";
   public static readonly fsmonitorIpcFile: string = "fsmonitor--daemon.ipc";
   public static readonly fsmonitorQueryMilliseconds: number = 5_000;
+  public static readonly fsmonitorQuitCommand: string = "quit";
   public static readonly fsmonitorStartMilliseconds: number = 50;
   public static readonly fsmonitorStartTries: number = 100;
   public static readonly fsmonitorUnknownToken: string = "builtin:none";

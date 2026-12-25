@@ -68,8 +68,7 @@ describe("RestorePlanner's preview with the folder's watch", () => {
       { path: "tool/.git", reason: "Repository" }]);
   });
 
-  // On Windows the daemon names the files a capture read, so a second capture takes those in and becomes the watch's base. The
-  // test ends the daemon itself, to read all it wrote: a stop of the service first waits 3 s there for it to end by itself.
+  // On Windows the daemon names the files a capture read, so a second capture takes those in and becomes the watch's base.
   it("keeps no ignored folder removed after the watch's base, as Git's fsmonitor daemon tells of it, as a walk of the whole folder does", async t => {
     const harness = await CheckpointsHarness.startAsync(t);
     await FileEventsFixture.requireTimelyAsync(path.join(harness.root, "file-events"));
@@ -89,10 +88,8 @@ describe("RestorePlanner's preview with the folder's watch", () => {
     const preview = (await service.previewRestoreAsync(new PreviewRequest(harness.reference, first.id, null))).toJson();
     const listedByPreview = listed.slice(start);
     const walked = (await (await harness.createServiceAsync(ServiceSeams.system)).previewRestoreAsync(new PreviewRequest(harness.reference, first.id, null))).toJson();
-    if (!Object.isUndefined(daemon)) {
-      process.kill(daemon.owned.processId);
-      await daemon.owned.exited;
-    }
+    await service.stopAsync();
+    await daemon?.owned.exited;
 
     FileEventsFixture.requireCookieSeen(daemon?.written.join("") ?? "");
     assert.deepEqual(preview, walked);
