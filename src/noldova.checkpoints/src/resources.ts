@@ -716,6 +716,10 @@ export class Resources {
     return `A restore of the folder ${identity} stopped, and rolls back: ${reason}`;
   }
 
+  public static formatRestoreWaits(identity: string, reason: string): string {
+    return `A stopped restore of the folder ${identity} waits until the folder is back, and changes nothing: ${reason}`;
+  }
+
   public static formatRevisionPath(revision: string, file: string): string {
     return `${revision}:${file}`;
   }

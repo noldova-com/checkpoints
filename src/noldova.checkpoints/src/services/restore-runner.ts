@@ -162,7 +162,23 @@ export class RestoreRunner {
     const run = new RestoreRun(store, folder, script, journal, new PathGuard(folder, script.folders), await RestoreRunner.readIndexAsync(store));
     if (!reading.records.some(t => t.type === JournalRecordType.Applying))
       return await this.discardAsync(run, identity);
+    if (!await this.isInPlaceAsync(run, identity))
+      return false;
     return (await this.finishAsync(run, identity, reading.records)).isClosed;
+  }
+
+  // Whether the folder a stopped restore was changing is there and still the same one. While it is gone, moved or on a drive that
+  // isn't connected, nothing is changed, the journal neither, so the restore goes on from where it stopped once the folder is back.
+  private async isInPlaceAsync(run: RestoreRun, identity: string): Promise<boolean> {
+    try {
+      await run.guard.checkFolderAsync("");
+      return true;
+    }
+    catch (error) {
+      this.log.write(Resources.formatRestoreWaits(identity, Failures.messageOf(error)));
+      this.heldUp.publish(new RestoreHeldUpEvent(identity, []).toJson());
+      return false;
+    }
   }
 
   // Undoing a restore puts back, from the checkpoint taken before it, only the paths it changed, as the rest is as that

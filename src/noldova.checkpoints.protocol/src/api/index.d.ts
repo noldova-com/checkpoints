@@ -3981,6 +3981,7 @@ export declare class RestoreHeldUpEvent {
 
   /**
    * The paths the module couldn't change, relative to the folder, with `/` between their names.
+   * It is empty while the folder is gone or is another one, and when the restore's journal can't be read.
    */
   public readonly paths: readonly string[];
 

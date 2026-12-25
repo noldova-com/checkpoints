@@ -659,6 +659,31 @@ describe("RestoreRunner", { concurrency: true }, () => {
     await RestoreFolder.of(harness).assertCleanAsync();
   });
 
+  const losingAsync = async (t: TestContext, loseAsync: (harness: CheckpointsHarness) => Promise<void>): Promise<AttemptedRestore> => {
+    const harness = await CheckpointsHarness.startAsync(t);
+    const { checkpoint } = await PreparedRestore.prepareAsync(harness);
+    const plan = await harness.planAsync(checkpoint);
+    const now = await harness.snapshotAsync();
+    const service = await harness.createServiceAsync(ServiceSeams.system.withJournals(file =>
+      new ScriptedJournal(file, RestoreFolder.of(harness).losingAsides(async () => await loseAsync(harness)))));
+    return new AttemptedRestore(harness, now, await harness.restoreAsync(plan, service));
+  };
+
+  it("makes again what it had moved aside, from the checkpoint taken before it, when another program removed its own folder", async t => {
+    const { harness, result, now } = await losingAsync(t, async u => await rm(path.join(u.folder, await RestoreFolder.of(u).stagingAsync()), { recursive: true }));
+
+    assert.equal(result.outcome, RestoreOutcome.RolledBack);
+    assert.deepEqual(await harness.snapshotAsync(), now);
+    await RestoreFolder.of(harness).assertCleanAsync();
+  });
+
+  it("never makes the restored folder again when it is deleted while a restore runs", async t => {
+    const { harness, result } = await losingAsync(t, async u => await rm(u.folder, { recursive: true }));
+
+    assert.equal(result.outcome, RestoreOutcome.HeldUp);
+    assert.equal(await RestoreFolder.existsAsync(harness.folder), false);
+  });
+
   it("holds up a path whose moved-aside item is gone when the checkpoint taken before the restore is gone too", async t => {
     const { harness, result } = await loseAsidesAsync(t, true);
 
