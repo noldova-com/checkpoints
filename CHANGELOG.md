@@ -4,6 +4,11 @@
 
 Each version's section is written by the pull request that changes the version, from the pull requests merged since the previous version; other pull requests don't edit this file.
 
+## 0.0.26
+
+- **A faster quit on Windows:** quitting an app that watches a folder no longer takes 3 s longer. The module asks Git's file watcher to quit when a folder's watch closes, rather than waiting until Desktop ends it. A watcher that doesn't quit is still ended after those 3 s, and one that another program runs for the same folder isn't asked (#300).
+- **The app's own databases stay closed:** a checkpoint, a compare or a restore of a folder that holds the app's databases never opens them, since on Linux and macOS that dropped SQLite's lock. They count as files that couldn't be read, with the reason `Denied`, and a restore never puts back such a database or an old `-wal`, `-shm` or `-journal` file beside one (#297).
+
 ## 0.0.25
 
 - **A delete says where files may be left:** when a stopped restore is given up and its record can't be read, `leftFolders` names the folders that may still hold what it had moved aside (#291).
