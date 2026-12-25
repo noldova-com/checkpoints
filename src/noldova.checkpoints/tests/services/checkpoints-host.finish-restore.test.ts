@@ -17,13 +17,13 @@ import "@noldova/context.core";
 import {
   DeleteFolderOutcome,
   DeleteFolderRequest,
+  DeleteFolderResult,
   FilesNotPutBack,
   FilesNotPutBackEvent,
   FinishRestoreOutcome,
   FinishRestoreRequest,
   FinishRestoreResult,
   RestoreOutcome,
-  type DeleteFolderResult,
   type StorageList
 } from "@noldova/checkpoints.protocol";
 
@@ -149,6 +149,29 @@ describe("CheckpointsHost, a stopped restore", () => {
     assert.deepEqual([await finishAsync(harness), stoppedOf(await harness.service.storageAsync())], [new FinishRestoreResult(FinishRestoreOutcome.RecordUnreadable, [], []), [true]]);
     assert.deepEqual([(await deleteAsync(harness, false)).outcome, existsSync(harness.store)], [DeleteFolderOutcome.HeldUp, true]);
     assert.deepEqual([(await deleteAsync(harness, true)).outcome, existsSync(harness.store), await harness.snapshotAsync()], [DeleteFolderOutcome.Deleted, false, now]);
+  });
+
+  it("names each folder that may be the own one of a restore whose record it can't read, when the restore is given up, and deletes nothing while the folder can't be listed", async t => {
+    const { harness } = await StoppedRun.stopAsync(t, StopPoint.afterFirst(JournalRecordType.Created));
+    const staging = await RestoreFolder.of(harness).stagingAsync();
+    await writeFile(path.join(harness.store, "restore.json"), "not a record\n");
+    await mkdir(path.join(harness.folder, ".~notes"));
+    await writeFile(path.join(harness.folder, ".~0123456789abcdef"), "a file");
+    const now = await harness.snapshotAsync();
+
+    const listing = t.mock.method(RestoreLeftovers, "ownFoldersAsync", async () => await Promise.reject(new FailureFixture("EACCES: permission denied", "EACCES")));
+    assert.deepEqual([await deleteAsync(harness, true), existsSync(harness.store)], [new DeleteFolderResult(DeleteFolderOutcome.HeldUp), true]);
+
+    listing.mock.restore();
+    assert.deepEqual([await deleteAsync(harness, true), existsSync(harness.store), await harness.snapshotAsync()], [new DeleteFolderResult(DeleteFolderOutcome.Deleted, [], [staging]), false, now]);
+  });
+
+  it("names no folder left when the restored one is gone too", async t => {
+    const { harness } = await StoppedRun.stopAsync(t, StopPoint.afterFirst(JournalRecordType.Created));
+    await writeFile(path.join(harness.store, "restore.json"), "not a record\n");
+    await rename(harness.folder, `${harness.folder}-moved`);
+
+    assert.deepEqual([await deleteAsync(harness, true), existsSync(harness.store)], [new DeleteFolderResult(DeleteFolderOutcome.Deleted), false]);
   });
 
   it("names the paths in the way, and gives the restore up only when asked, once what it had moved aside is out of its own folder", async t => {

@@ -387,6 +387,7 @@ export class Resources {
   public static readonly stagedFileMode: number = 0o666;
   public static readonly stagedMissingReason: string = "its staged file is missing";
   public static readonly stageField: string = "stage";
+  public static readonly stagingPattern: RegExp = /^\.~[0-9a-f]{16}$/;
   public static readonly stagingPrefix: string = ".~";
   public static readonly startField: string = "start";
   public static readonly stepField: string = "step";

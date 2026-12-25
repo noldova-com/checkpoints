@@ -78,6 +78,7 @@ export class Resources {
   public static readonly keptPathModel: string = "KeptPath";
   public static readonly kindField: string = "kind";
   public static readonly labelField: string = "label";
+  public static readonly leftFoldersField: string = "leftFolders";
   public static readonly limitField: string = "limit";
   public static readonly listMethod: string = "checkpoints.list";
   public static readonly listRequestModel: string = "ListRequest";
