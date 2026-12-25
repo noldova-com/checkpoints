@@ -144,8 +144,9 @@ Every pull request into `main` must pass "Check / Linked issue" and "Build and t
   |---|---|---|---|---|---|
   | `services/checkpoints-host.test.ts` | 25.8 s | 11.7 s | 123.2 s | 23.7 s | Runs the whole service on the build's real Git, one store per test: captures, compares, restores and deletes, some with 64 MiB files. |
   | `services/checkpoints-host.delete.test.ts` | 16.6 s | 8.0 s | 116.5 s | 21.9 s | Deletes stores while real Git commands and housekeeping passes run on them, and waits for each command to exit before it checks the folder. |
-  | `services/restore-runner.changed-since.test.ts` | 132.5 s | 28.2 s | 37.3 s | not measured | Stops two restores at each journal record and hard link, edits, replaces, deletes and makes files, then recovers each folder with real Git; the tests that run side by side each take a store of their own and use it again. |
-  | `services/checkpoints-host.finish-restore.test.ts` | 45.7 s | 29.7 s | not measured | 17.9 s | Stops restores through the whole service in the test's own process, then finishes, undoes or gives up each with real Git, one store per test. |
+  | `services/restore-runner.changed-since.test.ts` | 72.1 s | 42.5 s | not measured | 45.9 s | Stops two restores at each journal record and hard link, edits, replaces, deletes and makes files, then recovers each folder with real Git; the tests that run side by side each take a store of their own and use it again. |
+  | `services/checkpoints-host.finish-restore.test.ts` | 4.9 s | 3.2 s | not measured | 1.9 s | Stops restores through the whole service in the test's own process, then finishes, undoes or gives up each with real Git, one store per test. |
+  | `services/checkpoints-host.finish-held-up.test.ts` | 8.7 s | 4.1 s | not measured | 2.5 s | Holds up a stopped restore's finish or undo through the whole service on the build's real Git, one test after another, since each mocks the module's own classes for the whole process. |
   | `services/restore-runner.interrupted.test.ts` | 33.5 s | 22.7 s | 98.8 s | 19.9 s | Stops a restore in a child Node process at each journal record, then recovers the folder with real Git, one child and store per stop. |
   | `services/restore-runner.test.ts` | 28.0 s | 20.2 s | 87.3 s | 16.6 s | 38 whole restores on real Git stores and real folders, each staging, placing, checking and flushing files, links and folders, and rolling back. |
   | `services/store-housekeeping.test.ts` | 45.8 s | 12.4 s | 85.2 s | 17.2 s | Runs Git's housekeeping, its counts, repacks and prunes, on real stores filled through real captures. |
@@ -157,6 +158,7 @@ Every pull request into `main` must pass "Check / Linked issue" and "Build and t
   | `services/checkpoint-capture.paths-walk.test.ts` | 19.7 s | 2.8 s | 27.1 s | not measured | Captures, previews and restores limited to paths through the build's real Git, recording each file the module reads to show it reads no path outside them. |
   | `services/checkpoint-comparer.test.ts` | 9.7 s | 3.3 s | 26.8 s | 4.3 s | Compares checkpoints captured through real Git in a store of their own per test. |
   | `services/restore-planner.test.ts` | 8.2 s | 2.4 s | 24.0 s | 3.8 s | Plans restores of checkpoints captured through real Git. |
+  | `services/restore-planner.watched.test.ts` | 5.5 s | 2.4 s | not measured | 2.7 s | Previews restores with a watch, once through Git's own fsmonitor daemon, and checks each against a walk of the whole folder, one test after another, since each records listings with a `readdir` mock for the whole process. |
   | `services/checkpoint-lister.test.ts` | 6.7 s | 2.1 s | 22.4 s | 2.6 s | Lists checkpoints captured through real Git in a store of their own per test. |
   | `services/restore-rollback.test.ts` | 7.6 s | 1.6 s | 20.9 s | 3.4 s | Rolls back restores on real folders, staging the checkpoint's files through real Git. |
   | `services/object.reader.test.ts` | 5.6 s | 2.4 s | 18.9 s | 3.2 s | Reads objects, a large one among them, from real stores through cat-file. |
@@ -170,6 +172,7 @@ Every pull request into `main` must pass "Check / Linked issue" and "Build and t
   | `services/restore-runner.held-staging.test.ts` | 2.4 s | < 1 s | 8.5 s | 1.1 s | Fails a whole restore's stage on a real Git store with a folder another program holds in its staging folder, in a process of its own for its `BlobStager.prototype.stageAsync` mock. |
   | `services/restore-applier.test.ts` | < 1 s | < 1 s | 8.0 s | 1.0 s | Moves, places and removes real files and folders, flushing each journal record to disk. |
   | `services/restore-runner.retries.test.ts` | 3.9 s | < 1 s | 6.9 s | 1.6 s | A whole restore on a real Git store, in a process of its own for its mock timers. |
+  | `services/restore-runner.undo.test.ts` | 2.1 s | 1.4 s | not measured | 1.4 s | Runs four whole restores on real Git stores and undoes each. |
   | `services/tree-lister.test.ts` | 3.8 s | < 1 s | 6.8 s | 1.0 s | Lists checkpoint trees with diff-tree, and given paths with diff-tree and ls-tree, on real stores. |
   | `services/blob-stager.test.ts` | 2.4 s | < 1 s | 6.7 s | < 1 s | Stages a checkpoint's files from real stores through cat-file. |
   | `services/checkpoints-host.cancel-git.test.ts` | 4.5 s | 1.2 s | 6.5 s | not measured | Cancels lists, compares, reads and previews through the whole service while the build's real Git runs, in a process of its own for the cancel fixture's spies. |
