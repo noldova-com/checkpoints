@@ -71,8 +71,10 @@ export class StoreHousekeeping {
     if (record.isFullPassDue(time) || record.isComparisonLeft(time)) {
       await this.git.stopStoreAsync(store);
       times.end(Resources.stopPhase);
-      const repacked = !record.isComparisonWaiting(time) && record.hasGrown(counts.size)
-        ? await this.compareAsync(store, record, counts.size, time, signal, times)
+      const size = counts.packSize + await StoreHousekeeping.measureLooseAsync(store, signal);
+      times.end(Resources.looseSizePhase);
+      const repacked = !record.isComparisonWaiting(time) && record.hasGrown(size)
+        ? await this.compareAsync(store, record, size, time, signal, times)
         : await this.repackAsync(store, record, time, signal, times);
       await this.git.runLongAsync(store, Resources.pruneCommand, [Resources.formatPruneArgument(Resources.unreachableExpiry)], signal);
       times.end(Resources.prunePhase);
@@ -141,6 +143,22 @@ export class StoreHousekeeping {
         locks.push(path.join(entry.parentPath, entry.name));
     for (const lock of locks)
       await rm(lock, { force: true, maxRetries: Resources.removeRetries, retryDelay: Resources.retryDelayMilliseconds });
+  }
+
+  // The lengths of the loose objects' files, in KiB. Git counts the space they take on the disk instead, which is 4 KiB for the
+  // smallest one and may be more than a file just written holds, while it counts a pack by its length.
+  private static async measureLooseAsync(store: FolderStore, signal: AbortSignal): Promise<number> {
+    const objects = path.join(store.gitFolder, Resources.objectsFolder);
+    let bytes = 0;
+    for (const folder of await readdir(objects)) {
+      if (!Resources.looseFolderPattern.test(folder))
+        continue;
+      signal.throwIfAborted();
+      const files = await readdir(path.join(objects, folder));
+      const read = await Promise.all(files.filter(t => Resources.looseObjectPattern.test(t)).map(t => stat(path.join(objects, folder, t))));
+      bytes += read.reduce((sum, t) => sum + t.size, 0);
+    }
+    return Math.floor(bytes / Resources.bytesPerKibibyte);
   }
 
   private async removeCrashReportsAsync(store: FolderStore, time: number): Promise<void> {
