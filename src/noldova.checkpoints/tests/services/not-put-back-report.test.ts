@@ -49,24 +49,53 @@ describe("NotPutBackReport", { concurrency: true }, () => {
     assert.deepEqual([published, existsSync(path.join(root, "not-put-back"))], [[eventOf("project-1", "Files not put back").toJson()], false]);
   });
 
-  it("tells each listener while another is slow or fails, keeps the names until every one took them, and tells what came meanwhile after them", async t => {
+  it("tells each listener all there is while another is slow or fails, also one added meanwhile, and keeps the names until every one took them", async t => {
     const root = await createFolderAsync(t);
-    const report = reportOf(root);
+    const log = new FakeModuleLog();
+    const report = reportOf(root, [], log);
     const { promise: held, resolve: release } = Promise.withResolvers<void>();
-    const heard: FilesNotPutBackEvent[] = [];
-    report.listen(() => held);
+    const [slow, heard]: FilesNotPutBackEvent[][] = [[], []];
+    const { promise: late, resolve: hear } = Promise.withResolvers<FilesNotPutBackEvent>();
+    report.listen(async event => {
+      slow.push(event);
+      await held;
+    });
     report.listen(event => event.notPutBack.length === 1 ? Promise.reject(new Error("The first is refused.")) : undefined);
     report.listen(event => void heard.push(event));
+    const first = eventOf("project-1", "Files not put back");
+    const both = eventOf("project-1", "Files not put back 2", "Files not put back");
 
-    await report.tellAsync(eventOf("project-1", "Files not put back"));
-    await report.tellAsync(eventOf("project-1", "Files not put back 2", "Files not put back"));
-    const [early, noted] = [heard.length, JSON.parse(await readFile(noteOf(root, "project-1"), "utf8"))];
+    await report.tellAsync(first);
+    await report.tellAsync(both);
+    report.listen(hear);
+    const added = await late;
+    const whileSlow = [[...slow], [...heard], JSON.parse(await readFile(noteOf(root, "project-1"), "utf8"))];
     release();
     await goneAsync(noteOf(root, "project-1"));
 
-    const both = eventOf("project-1", "Files not put back 2", "Files not put back");
-    assert.deepEqual([early, noted], [1, both.toJson()]);
-    assert.deepEqual(heard, [eventOf("project-1", "Files not put back"), both]);
+    assert.deepEqual([added, whileSlow], [both, [[first], [first, both], both.toJson()]]);
+    assert.deepEqual([slow, heard], [[first, both], [first, both]]);
+    assert.equal(CheckpointsContext.messagesOf(log).length, 1);
+  });
+
+  it("keeps the names a listener refused until it is let go of and the others took them, and with none left for the next one", async t => {
+    const root = await createFolderAsync(t);
+    const report = reportOf(root);
+    const refusing = report.listen(() => Promise.reject(new Error("Refused.")));
+    const taking = report.listen(() => undefined);
+
+    await report.tellAsync(eventOf("project-1", "Files not put back"));
+    await report.tellAsync(eventOf("project-2", "Files not put back"));
+    await setImmediate();
+    const kept = existsSync(noteOf(root, "project-1"));
+    refusing();
+    report.handOver("project-1");
+    await goneAsync(noteOf(root, "project-1"));
+    taking();
+    report.handOver("project-2");
+    await setImmediate();
+
+    assert.deepEqual([kept, existsSync(noteOf(root, "project-2"))], [true, true]);
   });
 
   it("tells a listener what an earlier run still owed, and adds what comes to it", async t => {
