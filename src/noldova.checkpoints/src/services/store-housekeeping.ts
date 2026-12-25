@@ -146,7 +146,7 @@ export class StoreHousekeeping {
   }
 
   // The lengths of the loose objects' files, in KiB. Git counts the space they take on the disk instead, which is 4 KiB for the
-  // smallest one and may be more than a file just written holds, while it counts a pack by its length.
+  // smallest one and on macOS at times a tenth more than a large one holds, while it counts a pack by its length.
   private static async measureLooseAsync(store: FolderStore, signal: AbortSignal): Promise<number> {
     const objects = path.join(store.gitFolder, Resources.objectsFolder);
     let bytes = 0;
