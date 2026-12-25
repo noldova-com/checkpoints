@@ -45,22 +45,36 @@ export class AccessFixture {
     await (process.platform === "win32" ? AccessFixture.runAsync("icacls", [location, "/remove:d", "*S-1-1-0"]) : chmod(location, 0o755));
   }
 
+  // Keeps a folder from being removed or renamed; Windows also takes the right to from the folder above it.
   public static async denyRemovingAsync(location: string): Promise<void> {
-    await (process.platform === "win32" ? AccessFixture.runAsync("icacls", [location, "/deny", "*S-1-1-0:(OI)(CI)(DE,DC)"]) : chmod(location, 0o555));
+    if (process.platform !== "win32")
+      return await chmod(location, 0o555);
+    await AccessFixture.runAsync("icacls", [path.dirname(location), "/deny", "*S-1-1-0:(DC)"]);
+    await AccessFixture.runAsync("icacls", [location, "/deny", "*S-1-1-0:(OI)(CI)(DE,DC)"]);
   }
 
   public static async allowRemovingAsync(location: string): Promise<void> {
+    if (process.platform !== "win32")
+      return await chmod(location, 0o755);
+    await AccessFixture.runAsync("icacls", [location, "/remove:d", "*S-1-1-0"]);
+    await AccessFixture.runAsync("icacls", [path.dirname(location), "/remove:d", "*S-1-1-0"]);
+  }
+
+  public static async denyAddingAsync(location: string): Promise<void> {
+    await (process.platform === "win32" ? AccessFixture.runAsync("icacls", [location, "/deny", "*S-1-1-0:(WD,AD)"]) : chmod(location, 0o555));
+  }
+
+  public static async allowAddingAsync(location: string): Promise<void> {
     await (process.platform === "win32" ? AccessFixture.runAsync("icacls", [location, "/remove:d", "*S-1-1-0"]) : chmod(location, 0o755));
   }
 
   public static async whileReadOnlyAsync(location: string, action: () => Promise<void>): Promise<void> {
-    const isWindows = process.platform === "win32";
-    await (isWindows ? AccessFixture.runAsync("icacls", [location, "/deny", "*S-1-1-0:(WD,AD)"]) : chmod(location, 0o555));
+    await AccessFixture.denyAddingAsync(location);
     try {
       await action();
     }
     finally {
-      await (isWindows ? AccessFixture.runAsync("icacls", [location, "/remove:d", "*S-1-1-0"]) : chmod(location, 0o755));
+      await AccessFixture.allowAddingAsync(location);
     }
   }
 }

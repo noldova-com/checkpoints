@@ -7,11 +7,11 @@
  */
 
 import assert from "node:assert/strict";
-import { link, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { link, lstat, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, it, type TestContext } from "node:test";
 
-import { RestoreAction } from "@noldova/checkpoints.protocol";
+import { PathKind, RestoreAction } from "@noldova/checkpoints.protocol";
 import { FakeModuleLog } from "@noldova/desktop.runtime/testing";
 
 import { FolderStore } from "../../src/models/folder-store.ts";
@@ -23,11 +23,13 @@ import { ScriptStep } from "../../src/models/script-step.ts";
 import type { StagedBlob } from "../../src/models/staged-blob.ts";
 import { BlobStager } from "../../src/services/blob-stager.ts";
 import { EntryReader } from "../../src/services/entry.reader.ts";
+import { FolderFileReader } from "../../src/services/folder-file.reader.ts";
 import { FolderWalker } from "../../src/services/folder-walker.ts";
 import type { GitRunner } from "../../src/services/git-runner.ts";
 import { ObjectReader } from "../../src/services/object.reader.ts";
 import { PathGuard } from "../../src/services/path-guard.ts";
 import { RestoreJournal } from "../../src/services/restore-journal.ts";
+import { RestorePaths } from "../../src/services/restore-paths.ts";
 import { RestoreRollback } from "../../src/services/restore-rollback.ts";
 import { SideLoader } from "../../src/services/side-loader.ts";
 import { TreeLister } from "../../src/services/tree-lister.ts";
@@ -91,6 +93,54 @@ describe("RestoreRollback", { concurrency: true }, () => {
     assert.deepEqual(failed, ["x/a.txt"]);
     assert.deepEqual((await readdir(harness.folder)).sort(), [".~r1", "b.txt", "x"]);
     assert.deepEqual(await readdir(path.join(harness.folder, ".~r1")), ["0.old"]);
+  });
+
+  it("removes a file or a cut-off copy it put in place that holds only what it wrote, and leaves one that holds anything else", async t => {
+    const { harness, run } = await prepareAsync(t);
+    const stage = path.join(harness.folder, ".~r1", "0");
+    const placed = path.join(harness.folder, "c.txt");
+    await writeFile(stage, "put back");
+    const step = new ScriptStep(0, "c.txt", RestoreAction.Write, ".~r1/0", null, PathKind.File, await FolderFileReader.objectIdOfAsync(stage, false), null);
+    const rollback = await rollbackOfAsync(harness);
+    const undoAsync = async (content: string, isStaged: boolean): Promise<readonly [readonly string[], boolean]> => {
+      await mkdir(path.dirname(stage), { recursive: true });
+      await (isStaged ? writeFile(stage, "put back") : rm(stage, { force: true }));
+      await writeFile(placed, content);
+      const script = new RestoreScript("r1", CheckpointsHarness.unknownId, run.script.before, [step], [], [], new Map());
+      const copied = new RestoreRun(run.store, harness.folder, script, new RestoreJournal(run.store.restoreFile), new PathGuard(harness.folder, new Map()), new Map());
+      const fileId = RestorePaths.fileIdOf(await lstat(placed, { bigint: true }));
+      const failed = await rollback.rollBackAsync(copied, [JournalRecord.Applying, JournalRecord.ofFile(JournalRecordType.Placed, 0, fileId)]);
+      return [failed, (await readdir(harness.folder)).includes("c.txt")];
+    };
+
+    assert.deepEqual(await undoAsync("put back", false), [[], false]);
+    assert.deepEqual(await undoAsync("put", true), [[], false]);
+    assert.deepEqual(await undoAsync("", false), [[], false]);
+    assert.deepEqual(await undoAsync("put", false), [[], true]);
+    assert.deepEqual(await undoAsync("put back, changed", true), [[], true]);
+    assert.equal(await readFile(placed, "utf8"), "put back, changed");
+  });
+
+  it("waits with an item whose folder it couldn't move back yet, rather than take the folder's path as another's", { skip: AccessFixture.isRoot ? "root reads past any file mode" : false }, async t => {
+    const { harness, run } = await prepareAsync(t, "x/a.txt");
+    await rm(path.join(harness.folder, "x"), { recursive: true });
+    await rm(path.join(harness.folder, ".~r1", "1.old"));
+    await mkdir(path.join(harness.folder, ".~r1", "1.old"));
+    const steps = [new ScriptStep(0, "x/a.txt", RestoreAction.Delete, null, ".~r1/0.old", null, null, null), new ScriptStep(1, "x", RestoreAction.Delete, null, ".~r1/1.old", null, null, null)];
+    const script = new RestoreScript("r1", CheckpointsHarness.unknownId, run.script.before, steps, [], [], new Map());
+    const nested = new RestoreRun(run.store, harness.folder, script, new RestoreJournal(run.store.restoreFile), new PathGuard(harness.folder, new Map()), new Map());
+    const rollback = await rollbackOfAsync(harness);
+    let failed: readonly string[] = [];
+
+    await AccessFixture.whileReadOnlyAsync(harness.folder, async () => {
+      failed = await rollback.rollBackAsync(nested, records);
+    });
+
+    assert.deepEqual(failed, ["x", "x/a.txt"]);
+    assert.deepEqual((await readdir(path.join(harness.folder, ".~r1"))).sort(), ["0.old", "1.old"]);
+    assert.deepEqual(await rollback.rollBackAsync(nested, records), []);
+    assert.deepEqual((await readdir(harness.folder)).sort(), ["x"]);
+    assert.equal(await readFile(path.join(harness.folder, "x", "a.txt"), "utf8"), "a moved aside");
   });
 
   it("finishes moving back an item whose move stopped before its moved-aside name went", async t => {

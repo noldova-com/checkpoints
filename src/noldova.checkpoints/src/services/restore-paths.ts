@@ -17,6 +17,7 @@ import { RestoreStepFailedException } from "../exceptions/restore-step-failed.ex
 import { RestoreStepException } from "../exceptions/restore-step.exception.ts";
 import { Resources } from "../resources.ts";
 import { Failures } from "./failures.ts";
+import { FolderFileReader } from "./folder-file.reader.ts";
 
 export class RestorePaths {
   public static locationOf(folder: string, relativePath: string): string {
@@ -63,7 +64,7 @@ export class RestorePaths {
     const own = [...recorded];
     const made = await RestorePaths.retryAsync(relativePath, async () => {
       const earlier = await RestorePaths.lstatAsync(to);
-      if (!Object.isNull(earlier) && own.includes(RestorePaths.fileIdOf(earlier)) && RestorePaths.fileIdOf(earlier) !== RestorePaths.fileIdOf(moving))
+      if (!Object.isNull(earlier) && own.includes(RestorePaths.fileIdOf(earlier)) && await RestorePaths.isCutOffCopyAsync(to, earlier, from))
         await unlink(to);
       return await RestorePaths.makeAsync(from, moving, to, createLink, async copy => {
         own.push(RestorePaths.fileIdOf(copy));
@@ -74,6 +75,25 @@ export class RestorePaths {
     if (Object.isNull(there) || (!made && !await RestorePaths.isSameAsync(from, moving, to, there)))
       throw new taken(relativePath);
     await RestorePaths.retryAsync(relativePath, () => unlink(from));
+  }
+
+  // Whether a location holds exactly the file or link of an object id, and nothing changed it while it was read. Windows gives a
+  // link's target with its own separator.
+  public static async holdsAsync(location: string, objectId: string | null, isLink: boolean): Promise<boolean> {
+    const before = await RestorePaths.lstatAsync(location);
+    if (Object.isNull(before) || !(isLink ? before.isSymbolicLink() : before.isFile()))
+      return false;
+    const ids = isLink ? await RestorePaths.linkIdsOfAsync(location) : [await FolderFileReader.objectIdOfAsync(location, false)];
+    return ids.some(t => t === objectId) && RestorePaths.isUnchanged(before, await RestorePaths.lstatAsync(location));
+  }
+
+  // Whether a file is a copy of another that a stop may have cut off: it holds nothing, or nothing but the other's start, or all of it.
+  public static async isCutOffCopyAsync(location: string, before: BigIntStats, whole: string): Promise<boolean> {
+    const source = await RestorePaths.lstatAsync(whole);
+    if (!before.isFile() || (!Object.isNull(source) && RestorePaths.fileIdOf(source) === RestorePaths.fileIdOf(before)))
+      return false;
+    const isCutOff = before.size === 0n || (source?.isFile() === true && await FolderFileReader.isStartOfAsync(location, whole));
+    return isCutOff && RestorePaths.isUnchanged(before, await RestorePaths.lstatAsync(location));
   }
 
   public static async retryAsync<T>(relativePath: string, change: () => Promise<T>): Promise<T> {
@@ -98,8 +118,8 @@ export class RestorePaths {
   }
 
   private static async relinkAsync(from: string, to: string, created: (copy: BigIntStats) => Promise<void>): Promise<void> {
-    const target = await readlink(from);
-    const pointed = await Failures.recoverAsync(stat(path.resolve(path.dirname(to), target)), t => RestorePaths.isUnresolved(t), null);
+    const target = await readlink(from, Resources.bufferEncoding);
+    const pointed = await Failures.recoverAsync(stat(path.resolve(path.dirname(to), target.toString(Resources.utf8Encoding))), t => RestorePaths.isUnresolved(t), null);
     return await symlink(target, to, pointed?.isDirectory() === true ? Resources.folderLinkType : Resources.fileLinkType)
       .then(async () => await lstat(to, { bigint: true }))
       .then(created);
@@ -120,12 +140,14 @@ export class RestorePaths {
         throw error;
     }
     const copy = await open(to, Resources.exclusiveWriteFlag);
+    const empty = await copy.stat({ bigint: true });
     try {
-      await created(await copy.stat({ bigint: true }));
+      await created(empty);
     }
     catch (error) {
       await copy.close();
-      await unlink(to);
+      if (await RestorePaths.isCutOffCopyAsync(to, empty, from))
+        await unlink(to);
       throw error;
     }
     try {
@@ -146,7 +168,18 @@ export class RestorePaths {
   private static async isSameAsync(from: string, moving: BigIntStats, to: string, there: BigIntStats): Promise<boolean> {
     if (RestorePaths.fileIdOf(there) === RestorePaths.fileIdOf(moving))
       return true;
-    return moving.isSymbolicLink() && there.isSymbolicLink() && await readlink(to) === await readlink(from);
+    return moving.isSymbolicLink() && there.isSymbolicLink() && (await readlink(to, Resources.bufferEncoding)).equals(await readlink(from, Resources.bufferEncoding));
+  }
+
+  private static isUnchanged(before: BigIntStats, after: BigIntStats | null): boolean {
+    return !Object.isNull(after) && RestorePaths.fileIdOf(after) === RestorePaths.fileIdOf(before) && after.size === before.size &&
+      after.mtimeNs === before.mtimeNs && after.ctimeNs === before.ctimeNs;
+  }
+
+  private static async linkIdsOfAsync(location: string): Promise<readonly string[]> {
+    const target = await readlink(location, Resources.bufferEncoding);
+    const written = Buffer.from(target.toString(Resources.latin1Encoding).replaceAll(path.sep, Resources.relativePathSeparator), Resources.latin1Encoding);
+    return [target, written].map(t => FolderFileReader.linkIdOf(t));
   }
 
   private static async attemptAsync<T>(relativePath: string, change: () => Promise<T>, attempt: number): Promise<T> {

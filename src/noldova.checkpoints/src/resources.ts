@@ -275,6 +275,7 @@ export class Resources {
   public static readonly noldovaField: string = "noldova";
   public static readonly noMatchPattern: string = "(?!)";
   public static readonly noStepIndex: number = -1;
+  public static readonly notPutBackPattern: RegExp = /^Files not put back(?: \d+)?$/;
   public static readonly ntfsRepositoryPattern: RegExp = /^(?:\.git|git~1)[. ]*(?::.*)?$/i;
   public static readonly nulByte: number = 0;
   public static readonly nulCharacter: string = "\0";
@@ -389,6 +390,7 @@ export class Resources {
   public static readonly stoppedOutcome: string = "stopped";
   public static readonly sumAlgorithm: string = "sha256";
   public static readonly sumField: string = "sum";
+  public static readonly takenCodes: readonly string[] = ["EEXIST", "ENOTDIR"];
   public static readonly temporaryFilesPhase: string = "temporary files";
   public static readonly temporaryPackPrefixes: readonly string[] = ["tmp_", ".tmp-"];
   public static readonly temporarySuffix: string = ".tmp";
@@ -686,6 +688,10 @@ export class Resources {
 
   public static formatNoContentReason(path: string): string {
     return `the checkpoint taken before the restore holds no file content for ${path}`;
+  }
+
+  public static formatNotPutBack(folder: number): string {
+    return folder === 1 ? "Files not put back" : `Files not put back ${folder}`;
   }
 
   public static formatOctalEscape(code: number): string {

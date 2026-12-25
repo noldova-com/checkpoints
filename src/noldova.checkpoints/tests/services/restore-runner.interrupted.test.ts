@@ -7,11 +7,12 @@
  */
 
 import assert from "node:assert/strict";
-import { lstat } from "node:fs/promises";
+import { appendFile, lstat } from "node:fs/promises";
+import path from "node:path";
 import { describe, it, type TestContext } from "node:test";
 
 import "@noldova/context.core";
-import { RestoreOutcome } from "@noldova/checkpoints.protocol";
+import { CaptureOutcome, RestoreOutcome } from "@noldova/checkpoints.protocol";
 import { ProcessPresence } from "@noldova/desktop.runtime";
 
 import { JournalRecordType } from "../../src/models/journal-record-type.ts";
@@ -56,6 +57,25 @@ describe("RestoreRunner, interrupted", { concurrency: true }, () => {
       assert.deepEqual(await harness.snapshotAsync(), applying ? prepared.saved : now);
       await RestoreFolder.of(harness).assertCleanAsync();
     });
+  });
+
+  it("undoes a stopped restore around files changed since: they stay, and what the restore had moved aside for them goes into a new folder", async t => {
+    const { harness, now } = await StoppedRun.stopAsync(t, StopPoint.before(RECORDS.lastIndexOf(JournalRecordType.Placing)));
+    assert.equal(await harness.fileTextAsync("a.txt"), "a");
+    await appendFile(path.join(harness.folder, "a.txt"), ", changed since");
+    await harness.writeAsync("é/ü.txt", "another program's");
+    await harness.writeAsync("Files not put back/a.txt", "of an earlier restore");
+
+    assert.equal((await harness.captureAsync(null)).outcome, CaptureOutcome.Captured);
+
+    const expected = new Map<string, string | null>(now);
+    const encode = (text: string): string => Buffer.from(text).toString("base64");
+    expected.set("a.txt", encode("a, changed since")).set("é/ü.txt", encode("another program's"));
+    expected.set("Files not put back", null).set("Files not put back/a.txt", encode("of an earlier restore"));
+    expected.set("Files not put back 2", null).set("Files not put back 2/a.txt", encode("a, changed"));
+    expected.set("Files not put back 2/é", null).set("Files not put back 2/é/ü.txt", encode("ü, changed"));
+    assert.deepEqual(new Map(await harness.snapshotAsync()), expected);
+    await RestoreFolder.of(harness).assertCleanAsync();
   });
 
   it("finishes a restore interrupted at the removal of its journal when the folder is next opened", async t => {
