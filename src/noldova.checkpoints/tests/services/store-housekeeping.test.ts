@@ -121,8 +121,10 @@ describe("StoreHousekeeping", { concurrency: true }, () => {
     const fixture = await HousekeepingStore.startAsync(t);
     const housekeeping = new StoreHousekeeping(fixture.git, plentyAsync, fixture.harness.context.log, fixture.harness.clock);
     const start = fixture.harness.context.requests.length;
+    const counted: string[] = [];
     const passAsync = async (mebibytes: number): Promise<number | undefined> => {
       await fixture.growAsync(mebibytes);
+      counted.push(JSON.stringify(Object.fromEntries(await fixture.countAsync())));
       assert.equal(await housekeeping.runAsync(fixture.store, uncancelled), true);
       fixture.harness.clock.tick(week);
       return (await fixture.readRecordAsync())?.comparedSize;
@@ -135,13 +137,25 @@ describe("StoreHousekeeping", { concurrency: true }, () => {
     await fixture.writeRecordOfAsync(new HousekeepingRecord(fixture.harness.clock.now() - week, 200 * 1024, null, 0));
     const shrunk = await passAsync(1);
 
-    assert.deepEqual(fixture.comparisonsSince(start), [false, true, false, true, false]);
+    assert.equal(fixture.comparisonsSince(start).join(), "false,true,false,true,false", `The store before each pass: ${counted.join(" ")}`);
     assert.equal(small, 0);
     assert.equal(same, first);
     const counts = await fixture.countAsync();
     assert.equal(shrunk, (counts.get("size") ?? 0) + (counts.get("size-pack") ?? 0));
     assert.ok(Number(second) > Number(first));
     await fixture.checkWholeAsync();
+  });
+
+  it("counts what loose objects hold, not the space they take on the disk, before it compares the store's files", async t => {
+    const fixture = await HousekeepingStore.startAsync(t);
+    await fixture.growAsync(9);
+    await fixture.fillAsync(300, false);
+    const start = fixture.harness.context.requests.length;
+
+    assert.equal(await new StoreHousekeeping(fixture.git, plentyAsync, fixture.harness.context.log, fixture.harness.clock).runAsync(fixture.store, uncancelled), true);
+
+    assert.deepEqual(fixture.comparisonsSince(start), [false]);
+    assert.equal((await fixture.readRecordAsync())?.comparedSize, 0);
   });
 
   it("makes a full pass once a week has passed since the last, and only a light one before", async t => {
@@ -247,7 +261,7 @@ describe("StoreHousekeeping", { concurrency: true }, () => {
     assert.deepEqual(packingLinesOf(fixture), [
       "Packing the store of the folder project-1: not enough free space; stop 0 ms, temporary files 0 ms, reference locks 0 ms, count objects 0 ms, free space 7 ms.",
       "Packing the store of the folder project-1: done; stop 0 ms, temporary files 0 ms, reference locks 0 ms, count objects 0 ms, free space 3 ms, pack refs 0 ms, " +
-        "stop 0 ms, cruft repack 0 ms, prune 0 ms, crash reports 0 ms, record 0 ms."
+        "stop 0 ms, loose size 0 ms, cruft repack 0 ms, prune 0 ms, crash reports 0 ms, record 0 ms."
     ]);
   });
 

@@ -34,7 +34,8 @@ describe("StoreHousekeeping's cancel", () => {
 
     assert.equal(existsSync(fixture.store.housekeepingFile), false);
     assert.deepEqual(CheckpointsContext.messagesOf(fixture.harness.context.log).filter(u => u.startsWith("Packing the store")), [
-      "Packing the store of the folder project-1: stopped; stop 0 ms, temporary files 0 ms, reference locks 0 ms, count objects 0 ms, free space 0 ms, pack refs 0 ms, stop 0 ms."
+      "Packing the store of the folder project-1: stopped; stop 0 ms, temporary files 0 ms, reference locks 0 ms, count objects 0 ms, free space 0 ms, pack refs 0 ms, stop 0 ms, " +
+        "loose size 0 ms."
     ]);
     assert.deepEqual(fixture.harness.context.running, []);
     fixture.harness.context.watchStart = () => undefined;

@@ -256,8 +256,11 @@ export class Resources {
   public static readonly lockSuffix: string = ".lock";
   public static readonly looseCount: string = "count";
   public static readonly longestComparisonWait: number = 24 * 60 * 60 * 1000;
+  public static readonly looseFolderPattern: RegExp = /^[0-9a-f]{2}$/;
   public static readonly looseObjectLimit: number = 6_700;
+  public static readonly looseObjectPattern: RegExp = /^(?:[0-9a-f]{38}|[0-9a-f]{62})$/;
   public static readonly looseSizeCount: string = "size";
+  public static readonly looseSizePhase: string = "loose size";
   public static readonly lowDiskSpaceNotification: string = "checkpoints.lowDiskSpace";
   public static readonly lowDiskSpaceTitle: string = "Checkpoints paused";
   public static readonly macPlatform: string = "darwin";
