@@ -81,6 +81,11 @@ export class CheckpointsHarness {
     this.root = root;
   }
 
+  /** The app's data directory, which holds the module's own folder. */
+  public get dataFolder(): string {
+    return path.join(this.root, "data");
+  }
+
   public get service(): CheckpointsHost {
     return this.host;
   }
@@ -106,7 +111,7 @@ export class CheckpointsHarness {
     const clock = new ManualClock(Date.now());
     const hosts: CheckpointsHost[] = [];
     const stops: (() => Promise<void>)[] = [];
-    const context = new CheckpointsContext(t, path.join(root, "module"));
+    const context = new CheckpointsContext(t, path.join(root, "data", "modules", "checkpoints"));
     const processes = await DesktopProcesses.createAsync();
     t.after(async () => {
       for (const host of hosts)

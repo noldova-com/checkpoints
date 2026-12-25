@@ -17,7 +17,7 @@ import type { WalkedEntry } from "./walked-entry.ts";
 
 export class WalkResult {
   private readonly emptyFolderList: string[] = [];
-  private readonly entryList: WalkedEntry[] = [];
+  private entryList: WalkedEntry[] = [];
   private readonly folderIdMap: Map<string, string> = new Map();
   private readonly folderTimeMap: Map<string, bigint> = new Map();
   private readonly ignoredPathList: string[] = [];
@@ -111,6 +111,14 @@ export class WalkResult {
     if (!Object.isNull(unread))
       this.unreadPathList.push(unread);
     return !Object.isNull(unread);
+  }
+
+  // Takes the entries of these files as unread. One over the read limit stays, since nothing opens it.
+  public leaveOut(fileIds: ReadonlySet<string>, failure: ReadFailure): void {
+    const isLeftOut = (entry: WalkedEntry): boolean => !entry.isTooLarge && fileIds.has(entry.fileId);
+    for (const entry of this.entryList.filter(isLeftOut))
+      this.addFailure(entry.path, failure);
+    this.entryList = this.entryList.filter(t => !isLeftOut(t));
   }
 
   public addLink(link: LinkRecord): void {

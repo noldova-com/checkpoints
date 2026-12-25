@@ -23,6 +23,7 @@ import { WalkedChild } from "../models/walked-child.ts";
 import { WalkedEntry } from "../models/walked-entry.ts";
 import { WalkResult } from "../models/walk-result.ts";
 import { Resources } from "../resources.ts";
+import type { AppDatabases } from "./app-databases.ts";
 import { CaseProbe } from "./case-probe.ts";
 import type { CommandDeadline } from "./command-deadline.ts";
 import { Failures } from "./failures.ts";
@@ -35,10 +36,12 @@ import { RestoreScope } from "./restore-scope.ts";
 
 // Walks a folder's tree within its limit, which each entry the walk reaches starts again.
 export class FolderWalker {
+  private readonly databases: AppDatabases | null;
   private readonly limit: FolderLimit;
   private readonly platform: string;
 
-  public constructor(platform: string, limit: FolderLimit = new FolderLimit()) {
+  public constructor(platform: string, limit: FolderLimit = new FolderLimit(), databases: AppDatabases | null = null) {
+    this.databases = databases;
     this.limit = limit;
     this.platform = platform;
   }
@@ -55,6 +58,8 @@ export class FolderWalker {
     result.addFolder("", FolderWalker.idOf(root), FolderWalker.timeOf(root));
     await this.walkNamesAsync(folder, "", names, scope, result, deadline);
     result.addFolder("", FolderWalker.idOf(root), FolderWalker.timeOf(await stat(folder, { bigint: true })));
+    if (!Object.isNull(this.databases))
+      result.leaveOut(await this.databases.fileIdsAsync(), ReadFailure.Denied);
     return result;
   }
 

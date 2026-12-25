@@ -47,6 +47,7 @@ import type { HomeFolder } from "../models/home-folder.ts";
 import { NoPlan } from "../models/no-plan.ts";
 import type { WatchOpener } from "../models/watch-opener.ts";
 import { Resources } from "../resources.ts";
+import { AppDatabases } from "./app-databases.ts";
 import { BlobStager } from "./blob-stager.ts";
 import { CapturePause } from "./capture-pause.ts";
 import { ChangeDescriber } from "./change-describer.ts";
@@ -135,7 +136,8 @@ export class CheckpointsHost extends CheckpointsService {
     this.git = git;
     this.log = context.log;
     const limit = new FolderLimit(clock);
-    const walker = new FolderWalker(platform, limit);
+    const databases = new AppDatabases(context.moduleFolder);
+    const walker = new FolderWalker(platform, limit, databases);
     this.watches = new FolderWatches(Object.isNull(openWatch) ? null : async (store, folder, note, lose, signal) => await openWatch(git, store, folder, note, lose, signal),
       context.log, clock, store => this.closeIdle(store));
     const objects = new ObjectReader(git);
@@ -153,7 +155,7 @@ export class CheckpointsHost extends CheckpointsService {
     const reads = new StoreReads();
     this.deleter = new FolderDeleter(context.moduleFolder, context.log, renameFolderAsync, removeFolderAsync, reads);
     this.storage = new StorageReader(t => readdir(t, { withFileTypes: true }), statFileAsync, reads, t => this.runner.isStoppedAsync(t));
-    this.fileReader = new CheckpointFileReader(git, loader, objects, platform, limit);
+    this.fileReader = new CheckpointFileReader(git, loader, objects, platform, limit, databases);
     this.moduleFolder = context.moduleFolder;
     this.schedule = new HousekeepingSchedule(this.queue, new StoreHousekeeping(git, readFreeAsync, context.log, clock), context.log, context, clock);
     this.settings = context.settings;

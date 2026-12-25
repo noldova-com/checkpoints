@@ -1157,7 +1157,7 @@ export declare class UnreadReason {
   public static readonly Changing: UnreadReason;
 
   /**
-   * The system wouldn't let the module read the path.
+   * The system wouldn't let the module read the path, or the file is one of the app's own databases, which the module never opens.
    */
   public static readonly Denied: UnreadReason;
 

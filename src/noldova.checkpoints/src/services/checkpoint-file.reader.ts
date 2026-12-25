@@ -21,6 +21,7 @@ import { SideFile } from "../models/side-file.ts";
 import type { SideListing } from "../models/side-listing.ts";
 import { UnhashedFile } from "../models/unhashed-file.ts";
 import { Resources } from "../resources.ts";
+import type { AppDatabases } from "./app-databases.ts";
 import type { CommandDeadline } from "./command-deadline.ts";
 import { FolderFileReader } from "./folder-file.reader.ts";
 import type { FolderLimit } from "./folder-limit.ts";
@@ -33,13 +34,15 @@ import { StoreOpener } from "./store-opener.ts";
 import { TextProbe } from "./text-probe.ts";
 
 export class CheckpointFileReader {
+  private readonly databases: AppDatabases;
   private readonly git: GitRunner;
   private readonly limit: FolderLimit;
   private readonly loader: SideLoader;
   private readonly objects: ObjectReader;
   private readonly platform: string;
 
-  public constructor(git: GitRunner, loader: SideLoader, objects: ObjectReader, platform: string, limit: FolderLimit) {
+  public constructor(git: GitRunner, loader: SideLoader, objects: ObjectReader, platform: string, limit: FolderLimit, databases: AppDatabases) {
+    this.databases = databases;
     this.git = git;
     this.limit = limit;
     this.loader = loader;
@@ -111,7 +114,7 @@ export class CheckpointFileReader {
     return CheckpointFileReader.resultOfDiff(LineDiff.bodyOf(output), limit);
   }
 
-  private async fileOfAsync(location: string): Promise<FolderFile | UnhashedFile | null> {
+  private async fileOfAsync(location: string): Promise<FolderFile | UnhashedFile | ReadOutcome | null> {
     const stats = await lstat(location, { bigint: true });
     const kind = EntryKind.ofStats(this.platform, stats);
     const fileId = Resources.formatFileId(stats.dev, stats.ino);
@@ -119,7 +122,7 @@ export class CheckpointFileReader {
       return null;
     if (kind === EntryKind.Link)
       return new FolderFile(kind, FolderFileReader.linkIdOf(await readlink(location, Resources.bufferEncoding)), location, Number(stats.size), fileId);
-    return new UnhashedFile(location, fileId);
+    return (await this.databases.fileIdsAsync()).has(fileId) ? ReadOutcome.Unknown : new UnhashedFile(location, fileId);
   }
 
   private async findInFolderAsync(folder: string, relativePath: string, deadline: CommandDeadline): Promise<FolderFile | UnhashedFile | ReadOutcome | null> {
