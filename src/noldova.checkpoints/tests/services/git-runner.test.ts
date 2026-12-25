@@ -926,6 +926,51 @@ describe("GitRunner, on a manual clock", { concurrency: true }, () => {
 });
 
 describe("GitRunner's idle stop", { concurrency: true }, () => {
+  it("ends a cat-file once a store's commands are unused for 30 seconds, whatever it has read, and fast-import only once the idle delay has passed after that", async t => {
+    const clock = new ManualClock();
+    const [first, store, context, keep] = await startClockedAsync(t, clock);
+    const other = await initAsync(first, path.dirname(path.dirname(store.folder)), "project-2");
+    const git = keep(new GitRunner(context, await new GitBuildLocator(import.meta.dirname).locateAsync(process.platform, process.arch), limits, clock), context);
+    const id = (await git.runAsync(store, "hash-object", ["-w", "--stdin", "--no-filters"], "content", uncancelled)).toString("utf8").trim();
+    for (const each of [store, other])
+      await git.importAsync(each, u => u.writeAsync(commitOf("refs/probes/1")), uncancelled);
+    await git.batchAsync(store, `contents ${id}\n`, async u => [await u.readLineAsync(), await u.readLineAsync()], uncancelled);
+    const reader = context.running.find(u => u.command === "cat-file");
+    assert.ok(!Object.isUndefined(reader));
+
+    clock.tick(29_999);
+    await setImmediate();
+    const before = inputsEndedOf(context, store.folder);
+    clock.tick(1);
+    await reader.owned.exited;
+    const after = [commandsOf(context, store.folder), commandsOf(context, other.folder)];
+    clock.tick(limits.idleStopMilliseconds - 1);
+    await setImmediate();
+    const later = inputsEndedOf(context, store.folder);
+    const ended = Promise.all([endingOf(context, store.folder), endingOf(context, other.folder)]);
+    clock.tick(1);
+    await ended;
+
+    assert.deepEqual(before, [false, false]);
+    assert.deepEqual(after, [["fast-import"], ["fast-import"]]);
+    assert.deepEqual(later, [false]);
+    assert.deepEqual([commandsOf(context, store.folder), commandsOf(context, other.folder)], [[], []]);
+  });
+
+  it("starts a cat-file again for the next read after it ended unused", async t => {
+    const clock = new ManualClock();
+    const [git, store, context] = await startClockedAsync(t, clock);
+    const id = "0".repeat(40);
+    const first = await git.batchAsync(store, `info ${id}\n`, u => u.readLineAsync(), uncancelled);
+    const ended = endingOf(context, store.folder);
+    clock.tick(30_000);
+    await ended;
+
+    const second = await git.batchAsync(store, `info ${id}\n`, u => u.readLineAsync(), uncancelled);
+
+    assert.deepEqual([first, second, context.started.filter(u => u.command === "cat-file").length], [`${id} missing`, `${id} missing`, 2]);
+  });
+
   it("logs a failure of an idle stop, and still ends the store's commands", async t => {
     const clock = new ManualClock();
     const [git, store, context] = await startClockedAsync(t, clock);

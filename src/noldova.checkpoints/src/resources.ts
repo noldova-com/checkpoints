@@ -339,6 +339,7 @@ export class Resources {
   public static readonly prunePhase: string = "prune";
   public static readonly racyWindowNanoseconds: bigint = 2_000_000_000n;
   public static readonly readChunkSize: number = 64 * 1024;
+  public static readonly readerIdleDelay: number = 30_000;
   public static readonly readFlag: string = "r";
   public static readonly readPhase: string = "read";
   public static readonly readWriteFlag: string = "r+";
