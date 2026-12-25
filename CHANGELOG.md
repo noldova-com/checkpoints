@@ -4,6 +4,12 @@
 
 Each version's section is written by the pull request that changes the version, from the pull requests merged since the previous version; other pull requests don't edit this file.
 
+## 0.0.27
+
+- **Memory comes back sooner:** the process that reads a folder's checkpoints for the module ends 30 seconds after its last use, where it stayed for 10 minutes with up to about 84 MB for each folder in use. The next read starts a new one (#245).
+- **No early comparing:** a folder's checkpoints are no longer compared with each other before 10 MiB of new ones have come. The size counted the space small files take on the disk, and on macOS at times more than a file holds, so the comparison could run too early and cost time (#304).
+- **Newer packages:** the module needs Desktop 0.0.82 and Context 0.0.24 or newer.
+
 ## 0.0.26
 
 - **A faster quit on Windows:** quitting an app that watches a folder no longer takes 3 s longer. The module asks Git's file watcher to quit when a folder's watch closes, rather than waiting until Desktop ends it. A watcher that doesn't quit is still ended after those 3 s, and one that another program runs for the same folder isn't asked (#300).
