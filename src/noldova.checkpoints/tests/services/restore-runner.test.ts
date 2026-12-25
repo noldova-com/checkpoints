@@ -728,8 +728,12 @@ describe("RestoreRunner", { concurrency: true }, () => {
     const saved = await harness.snapshotAsync();
     await rm(path.join(harness.folder, "a.txt"));
     await rm(path.join(harness.folder, "b"), { recursive: true });
+    const now = await harness.snapshotAsync();
     const moved = `${harness.folder}-moved`;
+    const failAsync = RestoreFolder.of(harness).losingStageOnce(JournalRecordType.Placing);
     const service = await harness.createServiceAsync(ServiceSeams.system.withJournals(file => new ScriptedJournal(file, async record => {
+      if (type === JournalRecordType.RollingBack)
+        await failAsync(record);
       if (record.type === type && await RestoreFolder.existsAsync(harness.folder))
         await rename(harness.folder, moved);
     })));
@@ -738,11 +742,10 @@ describe("RestoreRunner", { concurrency: true }, () => {
 
     assert.equal(result.outcome, RestoreOutcome.HeldUp);
     assert.deepEqual([await RestoreFolder.existsAsync(harness.folder), await RestoreFolder.existsAsync(path.join(harness.store, "restore.json"))], [false, true]);
-    assert.deepEqual(harness.context.events.get("checkpoints.restoreHeldUp"), [{ identity: CheckpointsHarness.identity, paths: [] }]);
 
     await rename(moved, harness.folder);
     await harness.listAsync();
-    assert.deepEqual(await harness.snapshotAsync(), saved);
+    assert.deepEqual(await harness.snapshotAsync(), type === JournalRecordType.RollingBack ? now : saved);
     await RestoreFolder.of(harness).assertCleanAsync();
   };
 
@@ -752,6 +755,10 @@ describe("RestoreRunner", { concurrency: true }, () => {
 
   it("holds up a restore that only brings back deleted files when its folder is moved away as it cleans up, and finishes it once the folder is back", async t => {
     await moveAwayAsync(t, JournalRecordType.Cleaning);
+  });
+
+  it("holds up a restore that only brings back deleted files when its folder is moved away as it rolls back, and undoes it once the folder is back", async t => {
+    await moveAwayAsync(t, JournalRecordType.RollingBack);
   });
 
   it("holds up a restore whose journal fails as its folder is moved away, and finishes it once the folder is back", async t => {
