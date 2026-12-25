@@ -695,6 +695,95 @@ describe("RestoreRunner", { concurrency: true }, () => {
     await RestoreFolder.of(harness).assertCleanAsync();
   });
 
+  const losingAsync = async (t: TestContext, loseAsync: (harness: CheckpointsHarness) => Promise<void>): Promise<AttemptedRestore> => {
+    const harness = await CheckpointsHarness.startAsync(t);
+    const { checkpoint } = await PreparedRestore.prepareAsync(harness);
+    const plan = await harness.planAsync(checkpoint);
+    const now = await harness.snapshotAsync();
+    const service = await harness.createServiceAsync(ServiceSeams.system.withJournals(file =>
+      new ScriptedJournal(file, RestoreFolder.of(harness).losingAsides(async () => await loseAsync(harness)))));
+    return new AttemptedRestore(harness, now, await harness.restoreAsync(plan, service));
+  };
+
+  it("makes again what it had moved aside, from the checkpoint taken before it, when another program removed its own folder", async t => {
+    const { harness, result, now } = await losingAsync(t, async u => await rm(path.join(u.folder, await RestoreFolder.of(u).stagingAsync()), { recursive: true }));
+
+    assert.equal(result.outcome, RestoreOutcome.RolledBack);
+    assert.deepEqual(await harness.snapshotAsync(), now);
+    await RestoreFolder.of(harness).assertCleanAsync();
+  });
+
+  it("never makes the restored folder again when it is deleted while a restore runs", async t => {
+    const { harness, result } = await losingAsync(t, async u => await rm(u.folder, { recursive: true }));
+
+    assert.equal(result.outcome, RestoreOutcome.HeldUp);
+    assert.equal(await RestoreFolder.existsAsync(harness.folder), false);
+  });
+
+  const moveAwayAsync = async (t: TestContext, type: JournalRecordType): Promise<void> => {
+    const harness = await CheckpointsHarness.startAsync(t);
+    await harness.writeAsync("a.txt", "a");
+    await harness.writeAsync("b/c.txt", "c");
+    const checkpoint = await harness.checkpointAsync(null);
+    const saved = await harness.snapshotAsync();
+    await rm(path.join(harness.folder, "a.txt"));
+    await rm(path.join(harness.folder, "b"), { recursive: true });
+    const now = await harness.snapshotAsync();
+    const moved = `${harness.folder}-moved`;
+    const failAsync = RestoreFolder.of(harness).losingStageOnce(JournalRecordType.Placing);
+    const service = await harness.createServiceAsync(ServiceSeams.system.withJournals(file => new ScriptedJournal(file, async record => {
+      if (type === JournalRecordType.RollingBack)
+        await failAsync(record);
+      if (record.type === type && await RestoreFolder.existsAsync(harness.folder))
+        await rename(harness.folder, moved);
+    })));
+
+    const result = await harness.restoreAsync(await harness.planAsync(checkpoint), service);
+
+    assert.equal(result.outcome, RestoreOutcome.HeldUp);
+    assert.deepEqual([await RestoreFolder.existsAsync(harness.folder), await RestoreFolder.existsAsync(path.join(harness.store, "restore.json"))], [false, true]);
+
+    await rename(moved, harness.folder);
+    await harness.listAsync();
+    assert.deepEqual(await harness.snapshotAsync(), type === JournalRecordType.RollingBack ? now : saved);
+    await RestoreFolder.of(harness).assertCleanAsync();
+  };
+
+  it("holds up a restore that only brings back deleted files when its folder is moved away as it places them, and finishes it once the folder is back", async t => {
+    await moveAwayAsync(t, JournalRecordType.Placing);
+  });
+
+  it("holds up a restore that only brings back deleted files when its folder is moved away as it cleans up, and finishes it once the folder is back", async t => {
+    await moveAwayAsync(t, JournalRecordType.Cleaning);
+  });
+
+  it("holds up a restore that only brings back deleted files when its folder is moved away as it rolls back, and undoes it once the folder is back", async t => {
+    await moveAwayAsync(t, JournalRecordType.RollingBack);
+  });
+
+  it("holds up a restore whose journal fails as its folder is moved away, and finishes it once the folder is back", async t => {
+    const harness = await CheckpointsHarness.startAsync(t);
+    await harness.writeAsync("a.txt", "a");
+    const checkpoint = await harness.checkpointAsync(null);
+    const saved = await harness.snapshotAsync();
+    await rm(path.join(harness.folder, "a.txt"));
+    const moved = `${harness.folder}-moved`;
+    const service = await harness.createServiceAsync(ServiceSeams.system.withJournals(file => new ScriptedJournal(file, async record => {
+      if (record.type !== JournalRecordType.Applying)
+        return;
+      await rename(harness.folder, moved);
+      throw new Error("the folder's drive went away");
+    })));
+
+    const result = await harness.restoreAsync(await harness.planAsync(checkpoint), service);
+
+    assert.equal(result.outcome, RestoreOutcome.HeldUp);
+    await rename(moved, harness.folder);
+    await harness.listAsync();
+    assert.deepEqual(await harness.snapshotAsync(), saved);
+    await RestoreFolder.of(harness).assertCleanAsync();
+  });
+
   it("holds up a path whose moved-aside item is gone when the checkpoint taken before the restore is gone too", async t => {
     const { harness, result } = await loseAsidesAsync(t, true);
 
