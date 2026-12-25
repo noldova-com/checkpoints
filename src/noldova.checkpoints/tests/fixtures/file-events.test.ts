@@ -16,13 +16,14 @@ import { FileEventsFixture } from "./file-events.fixture.ts";
 describe("FileEventsFixture", () => {
   it("counts no try whose wait the test process held well past its end, and fails naming the stall rather than the machine's file events", async t => {
     const harness = await CheckpointsHarness.startAsync(t);
+    const stalled = 50;
     const stall = async (): Promise<void> => {
-      const until = performance.now() + 50 + FileEventsFixture.stallMilliseconds + 100;
+      const until = performance.now() + 50 + stalled + 20;
       while (performance.now() < until)
         await Promise.resolve();
     };
 
-    await assert.rejects(FileEventsFixture.requireTimelyAsync(path.join(harness.root, "file-events"), stall, 50, 800),
+    await assert.rejects(FileEventsFixture.requireTimelyAsync(path.join(harness.root, "file-events"), stall, 50, 200, stalled),
       (error: unknown) => error instanceof assert.AssertionError && error.message.startsWith("The test process stalled past the 50 ms the daemon waits for its cookie file in each of ")
         && error.message.endsWith("this is the test process's load, not the machine's file events or the module."));
   });
@@ -30,7 +31,7 @@ describe("FileEventsFixture", () => {
   it("fails naming the machine's file-event delay when no file's event arrives within the cookie wait", async t => {
     const harness = await CheckpointsHarness.startAsync(t);
 
-    await assert.rejects(FileEventsFixture.requireTimelyAsync(path.join(harness.root, "file-events"), async () => await Promise.resolve(), 50, 200, Number.POSITIVE_INFINITY),
+    await assert.rejects(FileEventsFixture.requireTimelyAsync(path.join(harness.root, "file-events"), async () => await Promise.resolve(), 50, 100, Number.POSITIVE_INFINITY),
       (error: unknown) => error instanceof assert.AssertionError && error.message.startsWith("This machine's file events, FSEvents on macOS, are too slow for Git's fsmonitor daemon: no 3 files in a row of ")
         && error.message.includes("within the 50 ms the daemon waits for its cookie file, and none of their events arrived.")
         && error.message.endsWith("this is the machine's file-event delay, not the module's."));

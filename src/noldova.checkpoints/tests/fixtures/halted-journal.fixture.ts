@@ -76,6 +76,7 @@ export class HaltedJournal extends RestoreJournal {
     };
     const service = await harness.createServiceAsync(ServiceSeams.system.withHardLink(linkAsync).withJournals(file => journal = journalOf(file)));
     await assert.rejects(harness.restoreAsync(plan, service), new Error(HaltedJournal.HALTED));
+    await service.stopAsync();
     harness.clock.tick(1);
   }
 
