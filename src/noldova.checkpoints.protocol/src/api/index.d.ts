@@ -4667,8 +4667,8 @@ export declare abstract class CheckpointsService {
    * Listens for what restores couldn't put in its place, as `checkpoints.filesNotPutBack` tells it, for a runtime part, which that
    * event doesn't reach. A restore that ends in its own call tells it, and so does each call that finishes or undoes one that stopped.
    * The restore ends without waiting for the listener. While there is a listener, the module keeps a note of the names until every
-   * listener took them: when one fails, which is logged, or the app stops before, all are told again at the folder's next call and
-   * once a listener is added, as when the app starts. So a listener can be told the same folder more than once.
+   * listener took them: one that fails, which is logged, is told again at the folder's next call and once another is added, and
+   * after the app stopped, all are told again once they are added, as when the app starts. So a listener can be told the same folder more than once.
    *
    * @param listener Told of each such restore, for every folder. It took the names once what it returns is fulfilled.
    * @returns Takes the listener away.

@@ -626,7 +626,7 @@ A restore, its finish at a later operation and its rollback never delete or over
   The journal records the folder, with its file id, before it moves out, so a stop in between loses neither the item nor the report; the report can then come twice.
 - A listener a runtime part gave `onFilesNotPutBack` is told the same, and never holds the folder up: the restore ends, and the folder's calls go on, while the listener works or after it failed.
   While there is one, the module first writes the names to `not-put-back/<identity>.json`, then removes the journal, and removes that note once every listener took them; each listener is told on its own, so one that hangs or fails keeps nothing from the others.
-  A listener that fails is logged; all are told again at the folder's next call, and as one is added, which an app does as it starts.
+  A listener that fails, which is logged, is told again at the folder's next call and as another is added; after the app stopped, all are told again as they are added.
   The note is outside the folder's store, since giving a restore up deletes the store.
   Without a listener no note is written, and when it can't be written, that is logged and the listener is told all the same.
 - The folder is one like any other of the person's: later checkpoints hold it, and the module never removes it but by a restore.
