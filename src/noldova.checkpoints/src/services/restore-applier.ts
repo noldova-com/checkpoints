@@ -7,7 +7,7 @@
  */
 
 import type { BigIntStats } from "node:fs";
-import { mkdir, rename, rm, rmdir, type link } from "node:fs/promises";
+import { mkdir, rename, rmdir, unlink, type link } from "node:fs/promises";
 
 import "@noldova/context.core";
 import { CaptureMode } from "@noldova/checkpoints.protocol";
@@ -17,7 +17,6 @@ import { RestorePathInTheWayException } from "../exceptions/restore-path-in-the-
 import { RestoreStepException } from "../exceptions/restore-step.exception.ts";
 import { StagedFileMissingException } from "../exceptions/staged-file-missing.exception.ts";
 import { EntryKind } from "../models/entry-kind.ts";
-import type { IndexEntry } from "../models/index-entry.ts";
 import { JournalRecordType } from "../models/journal-record-type.ts";
 import { JournalRecord } from "../models/journal-record.ts";
 import type { RestoreRun } from "../models/restore-run.ts";
@@ -26,10 +25,10 @@ import type { ScriptStep } from "../models/script-step.ts";
 import { WalkedEntry } from "../models/walked-entry.ts";
 import { Resources } from "../resources.ts";
 import { Failures } from "./failures.ts";
-import { FolderFileReader } from "./folder-file.reader.ts";
 import type { FolderWalker } from "./folder-walker.ts";
 import { RelativePath } from "./relative-path.ts";
 import { RestoreJournal } from "./restore-journal.ts";
+import { RestoreLeftovers } from "./restore-leftovers.ts";
 import { RestorePaths } from "./restore-paths.ts";
 
 export class RestoreApplier {
@@ -110,10 +109,17 @@ export class RestoreApplier {
         await RestoreJournal.syncFolderAsync(run.locationOf(folder));
   }
 
-  public static async removeAsideAsync(run: RestoreRun): Promise<void> {
-    for (const step of run.script.asideOrder)
-      await RestorePaths.retryAsync(step.path, () => rm(run.locationOf(step.readAside()), { recursive: true, force: true }));
-    await RestorePaths.retryAsync(run.script.staging, () => rm(run.locationOf(run.script.staging), { recursive: true, force: true }));
+  // Removes each file and link moved aside that is still as the checkpoint taken before the restore has it, and keeps every other.
+  public async removeAsideAsync(run: RestoreRun): Promise<void> {
+    for (const step of run.script.asideOrder) {
+      const aside = run.locationOf(step.readAside());
+      const stats = await RestorePaths.lstatAsync(aside);
+      if (!Object.isNull(stats) && !RestorePaths.isFolder(stats) && await this.isWhollyAsBeforeAsync(run, step, stats))
+        await RestorePaths.retryAsync(step.path, () => unlink(aside));
+      else
+        await RestoreLeftovers.keepAnyAsync(run, step.path, aside);
+    }
+    await RestoreLeftovers.endAsync(run, true);
   }
 
   private static stepOf(run: RestoreRun, record: JournalRecord): ScriptStep {
@@ -128,10 +134,14 @@ export class RestoreApplier {
       Number(stats.size) === entry.size && stats.mtimeNs === entry.modified && RestorePaths.fileIdOf(stats) === entry.fileId;
   }
 
-  private static async holdsAsBeforeAsync(step: ScriptStep, location: string, entry: IndexEntry): Promise<boolean> {
-    const objectId = await Failures.recoverAsync(RestorePaths.retryAsync(step.path, () => FolderFileReader.objectIdOfAsync(location, entry.kind === EntryKind.Link)),
-      t => t instanceof RestoreStepException, null);
-    return objectId === entry.objectId;
+  // Whether an item moved aside is as before, a file or link by its content too; one the system won't let the module read isn't.
+  private async isWhollyAsBeforeAsync(run: RestoreRun, step: ScriptStep, stats: BigIntStats | null): Promise<boolean> {
+    if (!this.isAsBefore(run, step, stats) || RestorePaths.isFolder(stats))
+      return this.isAsBefore(run, step, stats);
+    const entry = run.index.get(step.path);
+    return !Object.isUndefined(entry) && await Failures.recoverAsync(
+      RestorePaths.retryAsync(step.path, () => RestorePaths.holdsAsync(run.locationOf(step.readAside()), entry.objectId, entry.kind === EntryKind.Link)),
+      t => t instanceof RestoreStepException, false);
   }
 
   private async moveAsideAsync(run: RestoreRun, step: ScriptStep, isNew: boolean): Promise<void> {
@@ -146,9 +156,7 @@ export class RestoreApplier {
       await RestorePaths.retryAsync(step.path, () => rename(target, aside));
       await run.guard.checkAsync(step.path);
     }
-    const stats = await RestorePaths.lstatAsync(aside);
-    const entry = run.index.get(step.path);
-    if (!this.isAsBefore(run, step, stats) || !RestorePaths.isFolder(stats) && (Object.isUndefined(entry) || !await RestoreApplier.holdsAsBeforeAsync(step, aside, entry)))
+    if (!await this.isWhollyAsBeforeAsync(run, step, await RestorePaths.lstatAsync(aside)))
       throw new RestorePathChangedException(step.path);
   }
 

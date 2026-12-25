@@ -378,16 +378,50 @@ describe("RestoreApplier", { concurrency: true }, () => {
     assert.deepEqual((await readdir(folder)).sort(), [".~r1", "sub"]);
   });
 
-  it("removes each item moved aside and the staging folder, whether or not they are there", async t => {
+  it("removes each item moved aside that is as before, an empty folder and what the restore staged, and nothing when they are gone", async t => {
     const folder = await folderAsync(t);
-    await writeAsync(folder, ".~r1/0.old", "a");
-    await writeAsync(folder, ".~r1/2", "staged");
-    const run = runOf(folder, scriptOf([deleting(0, "a.txt"), deleting(1, "dir")]));
+    const location = await writeAsync(folder, "a.txt", "a");
+    const entry = await entryAsync(folder, "a.txt");
+    await rename(location, locationOf(folder, ".~r1/0.old"));
+    await mkdir(locationOf(folder, ".~r1/1.old/sub/deep"), { recursive: true });
+    const stage = await writeAsync(folder, ".~r1/2", "staged");
+    const staged = new ScriptStep(2, "c.txt", RestoreAction.Write, ".~r1/2", null, PathKind.File, await FolderFileReader.objectIdOfAsync(stage, false), null);
+    const run = runOf(folder, scriptOf([deleting(0, "a.txt"), deleting(1, "dir"), staged]), [entry]);
 
-    await RestoreApplier.removeAsideAsync(run);
+    await applier.removeAsideAsync(run);
 
     assert.deepEqual(await readdir(folder), []);
-    await RestoreApplier.removeAsideAsync(run);
+    await applier.removeAsideAsync(run);
     assert.deepEqual(await readdir(folder), []);
+  });
+
+  it("keeps each item moved aside or staged that another program changed, a changed file by its content alone too, under the path it had", async t => {
+    const folder = await folderAsync(t);
+    const location = await writeAsync(folder, "a.txt", "a");
+    const entry = await entryAsync(folder, "a.txt");
+    await rename(location, locationOf(folder, ".~r1/0.old"));
+    await writeAsync(folder, ".~r1/1.old/sub/y.txt", "y");
+    await writeAsync(folder, ".~r1/2", "staged, changed");
+    await writeAsync(folder, ".~r1/notes.txt", "notes");
+    const changed = new IndexEntry(entry.path, entry.kind, entry.size, entry.modified, entry.changed, entry.fileId, "0".repeat(entry.objectId.length));
+
+    await applier.removeAsideAsync(runOf(folder, scriptOf([deleting(0, "a.txt"), deleting(1, "dir"), writing(2, "c.txt")]), [changed]));
+
+    assert.deepEqual((await readdir(folder, { recursive: true, withFileTypes: true })).filter(u => u.isFile()).map(u => path.relative(folder, path.join(u.parentPath, u.name)).split(path.sep).join("/")).sort(),
+      ["a.txt", "c.txt", "dir/sub/y.txt", "notes.txt"].map(u => `Files not put back/${u}`));
+  });
+
+  it("keeps two items of one path, and one whose folder's name another has, in folders of their own, and leaves no empty one", async t => {
+    const folder = await folderAsync(t);
+    await writeAsync(folder, ".~r1/0.old", "aside, changed");
+    await writeAsync(folder, ".~r1/0", "staged, changed");
+    await writeAsync(folder, ".~r1/1", "in a folder");
+    await mkdir(locationOf(folder, ".~r1/Files not put back 4/empty"), { recursive: true });
+
+    await applier.removeAsideAsync(runOf(folder, scriptOf([replacing(0, "c"), writing(1, "c/d.txt")])));
+
+    assert.deepEqual((await readdir(folder)).sort(), ["Files not put back", "Files not put back 2", "Files not put back 3"]);
+    assert.deepEqual(await Promise.all(["Files not put back/c", "Files not put back 2/c", "Files not put back 3/c/d.txt"].map(u => readFile(locationOf(folder, u), "utf8"))),
+      ["aside, changed", "staged, changed", "in a folder"]);
   });
 });

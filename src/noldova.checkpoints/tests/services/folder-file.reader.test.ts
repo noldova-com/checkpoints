@@ -144,6 +144,22 @@ describe("FolderFileReader", { concurrency: true }, () => {
     assert.equal(await FolderFileReader.readAsync(folder, await sideAsync(location), 10), ReadFailure.Changing);
   });
 
+  it("tells a file that holds only the start of another's content, or all of it, from one that holds anything else or more", async t => {
+    const [folder] = await foldersAsync(t);
+    const whole = path.join(folder, "whole");
+    const content = Buffer.alloc(200 * 1024, "content");
+    await writeFile(whole, content);
+    const isStartAsync = async (part: Buffer): Promise<boolean> => {
+      await writeFile(path.join(folder, "part"), part);
+      return await FolderFileReader.isStartOfAsync(path.join(folder, "part"), whole);
+    };
+    const changed = Buffer.from(content.subarray(0, 100 * 1024));
+    changed.write("X", changed.length - 1);
+
+    assert.deepEqual([await isStartAsync(content), await isStartAsync(content.subarray(0, 100 * 1024)), await isStartAsync(Buffer.alloc(0))], [true, true, true]);
+    assert.deepEqual([await isStartAsync(changed), await isStartAsync(Buffer.concat([content, Buffer.from("X")]))], [false, false]);
+  });
+
   it("gives a link's object id as Git hashes its target, never what it points to", async t => {
     const [folder, outside] = await foldersAsync(t);
     const location = path.join(folder, "out");

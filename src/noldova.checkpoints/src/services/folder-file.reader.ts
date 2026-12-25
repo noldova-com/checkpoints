@@ -32,14 +32,23 @@ export class FolderFileReader {
     return isLink ? FolderFileReader.linkIdOf(await readlink(location, Resources.bufferEncoding)) : await FolderFileReader.blobIdOfAsync(location);
   }
 
-  private static async blobIdOfAsync(location: string): Promise<string> {
+  // Whether a file holds nothing but the start of another's content, or all of it.
+  public static async isStartOfAsync(location: string, whole: string): Promise<boolean> {
+    const { size } = await lstat(location, { bigint: true });
+    return size <= (await lstat(whole, { bigint: true })).size && await FolderFileReader.blobIdOfAsync(location, size) === await FolderFileReader.blobIdOfAsync(whole, size);
+  }
+
+  private static async blobIdOfAsync(location: string, limit: bigint | null = null): Promise<string> {
     const handle = await open(location, Resources.noFollowNonBlockingReadFlags);
     try {
-      const hash = createHash(Resources.objectHashAlgorithm).update(Resources.formatBlobHeader((await handle.stat({ bigint: true })).size));
+      const size = limit ?? (await handle.stat({ bigint: true })).size;
+      const hash = createHash(Resources.objectHashAlgorithm).update(Resources.formatBlobHeader(size));
       const chunk = Buffer.allocUnsafe(Resources.readChunkSize);
+      let left = Object.isNull(limit) ? Number.POSITIVE_INFINITY : Number(limit);
       let bytesRead = -1;
       while (bytesRead !== 0) {
-        bytesRead = (await handle.read(chunk, 0, chunk.length, null)).bytesRead;
+        bytesRead = (await handle.read(chunk, 0, Math.min(chunk.length, left), null)).bytesRead;
+        left -= bytesRead;
         hash.update(chunk.subarray(0, bytesRead));
       }
       return hash.digest(Resources.hexEncoding);

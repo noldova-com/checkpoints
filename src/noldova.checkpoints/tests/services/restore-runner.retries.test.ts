@@ -55,7 +55,7 @@ describe("RestoreRunner's retries", () => {
     t.mock.timers.reset();
     const result = await restoring;
 
-    assert.deepEqual([early, result.outcome, failed, await RestoreFolder.existsAsync(path.join(harness.folder, "f.txt"))], [1, RestoreOutcome.Restored, 2, false]);
+    assert.deepEqual([early, result.outcome, failed, await RestoreFolder.existsAsync(path.join(harness.folder, "f.txt"))], [1, RestoreOutcome.Restored, 3, false]);
     await RestoreFolder.of(harness).assertCleanAsync();
   });
 });

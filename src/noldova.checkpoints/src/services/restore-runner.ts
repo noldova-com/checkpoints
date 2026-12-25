@@ -7,7 +7,7 @@
  */
 
 import { randomBytes } from "node:crypto";
-import { mkdir, readFile, rm } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 
 import "@noldova/context.core";
 import {
@@ -51,7 +51,7 @@ import { RelativePath } from "./relative-path.ts";
 import { RestoreScope } from "./restore-scope.ts";
 import { RestoreApplier } from "./restore-applier.ts";
 import type { RestoreJournal } from "./restore-journal.ts";
-import { RestorePaths } from "./restore-paths.ts";
+import { RestoreLeftovers } from "./restore-leftovers.ts";
 import type { RestorePlanner } from "./restore-planner.ts";
 import type { RestoreRollback } from "./restore-rollback.ts";
 import { StoreFile } from "./store-file.ts";
@@ -241,7 +241,7 @@ export class RestoreRunner {
       }
       if (changed.length > 0)
         recovered = await this.capture.captureMovedAsync(run.store, changed, Resources.recoveredLabel, await this.keepingIdAsync(run, records));
-      await RestoreApplier.removeAsideAsync(run);
+      await this.applier.removeAsideAsync(run);
     }
     catch (error) {
       this.log.write(Resources.formatCleanupFailed(identity, Failures.messageOf(error)));
@@ -265,7 +265,7 @@ export class RestoreRunner {
 
   private async discardAsync(run: RestoreRun, identity: string): Promise<boolean> {
     try {
-      await RestorePaths.retryAsync(run.script.staging, () => rm(run.locationOf(run.script.staging), { recursive: true, force: true }));
+      await RestoreLeftovers.endAsync(run, false);
     }
     catch (error) {
       this.log.write(Resources.formatDiscardFailed(identity, Failures.messageOf(error)));

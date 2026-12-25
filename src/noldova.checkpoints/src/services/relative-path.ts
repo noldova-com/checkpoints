@@ -13,6 +13,10 @@ export class RelativePath {
     return folderPath === "" ? name : `${folderPath}${Resources.relativePathSeparator}${name}`;
   }
 
+  public static isWithin(relativePath: string, folderPath: string): boolean {
+    return relativePath === folderPath || relativePath.startsWith(`${folderPath}${Resources.relativePathSeparator}`);
+  }
+
   public static parentOf(relativePath: string): string {
     const end = relativePath.lastIndexOf(Resources.relativePathSeparator);
     return end === -1 ? "" : relativePath.slice(0, end);

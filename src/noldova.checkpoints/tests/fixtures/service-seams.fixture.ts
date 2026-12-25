@@ -59,8 +59,12 @@ export class ServiceSeams {
     return new ServiceSeams(this.journals, hasRoom, this.hardLink, this.readFree, this.renameFolder, this.removeFolder, this.statFile, this.openWatch, this.home);
   }
 
+  public withHardLink(hardLink: typeof link): ServiceSeams {
+    return new ServiceSeams(this.journals, this.hasRoom, hardLink, this.readFree, this.renameFolder, this.removeFolder, this.statFile, this.openWatch, this.home);
+  }
+
   public withoutHardLinks(): ServiceSeams {
-    return new ServiceSeams(this.journals, this.hasRoom, ServiceSeams.refuseLinkAsync, this.readFree, this.renameFolder, this.removeFolder, this.statFile, this.openWatch, this.home);
+    return this.withHardLink(ServiceSeams.refuseLinkAsync);
   }
 
   public withReadFree(readFree: typeof FreeSpace.readAsync): ServiceSeams {
