@@ -1157,7 +1157,7 @@ export declare class UnreadReason {
   public static readonly Changing: UnreadReason;
 
   /**
-   * The system wouldn't let the module read the path.
+   * The system wouldn't let the module read the path, or the file is one of the app's own databases, which the module never opens.
    */
   public static readonly Denied: UnreadReason;
 
@@ -2582,7 +2582,7 @@ export declare class KeepReason {
   public static readonly Ignored: KeepReason;
 
   /**
-   * The checkpoint couldn't read the path, so it keeps no content for it.
+   * The checkpoint couldn't read the path, so it keeps no content for it, or the path is the place of one of the app's own databases, which a restore never writes.
    */
   public static readonly Unread: KeepReason;
 

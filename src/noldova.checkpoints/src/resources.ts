@@ -39,6 +39,7 @@ export class Resources {
   public static readonly asideSuffix: string = ".old";
   public static readonly attributesFile: string = "attributes";
   public static readonly attributesText: string = "* -text -eol -filter -ident -working-tree-encoding\n";
+  public static readonly backupGuardFile: string = ".backup-guard";
   public static readonly batchCommandOption: string = "--batch-command";
   public static readonly batchFlush: string = "flush\n";
   public static readonly batchHeaderFieldCount: number = 3;
@@ -102,6 +103,9 @@ export class Resources {
   public static readonly createField: string = "create";
   public static readonly cruftRepackPhase: string = "cruft repack";
   public static readonly daemonRunArgument: string = "run";
+  public static readonly databaseExtension: string = ".sqlite";
+  public static readonly databaseFileSuffixes: readonly string[] = ["", "-wal", "-shm", "-journal"];
+  public static readonly databasePlacePattern: RegExp = /^(?:(?:ownership|desktop)\.sqlite|backups\/\.backup-guard|modules\/[^/]+\/[^/]+\.sqlite)(?:-wal|-shm|-journal)?$/iu;
   public static readonly deletedFolder: string = "deleted";
   public static readonly deletedSign: string = "-";
   public static readonly deleteStorageWork: string = "Deleting a folder's checkpoints.";

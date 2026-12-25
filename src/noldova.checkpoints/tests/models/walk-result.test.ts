@@ -90,4 +90,18 @@ describe("WalkResult", { concurrency: true }, () => {
     assert.equal(result.addFailure("gone", ReadFailure.Gone), false);
     assert.deepEqual(result.unreadPaths, []);
   });
+
+  it("takes the entries of the files to leave out as unread, but for one over the read limit, which nothing opens", () => {
+    const result = new WalkResult(null);
+    const entryOf = (name: string, size: bigint, inode: bigint): WalkedEntry =>
+      new WalkedEntry(name, `/project/${name}`, EntryKind.File, StatsFixture.of("file", 0o100644n, size, 1n, 1n, inode));
+    const kept = [entryOf("a.txt", 1n, 1n), entryOf("large.sqlite", 11n * 1024n * 1024n, 2n)];
+    for (const entry of [...kept, entryOf("small.sqlite", 1n, 3n)])
+      result.addEntry(entry);
+
+    result.leaveOut(new Set(["7:2", "7:3"]), ReadFailure.Denied);
+
+    assert.deepEqual(result.entries, kept);
+    assert.deepEqual(result.unreadPaths, [new UnreadPath("small.sqlite", UnreadReason.Denied, null)]);
+  });
 });

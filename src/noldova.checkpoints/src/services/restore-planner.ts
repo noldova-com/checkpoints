@@ -23,6 +23,7 @@ import {
 } from "@noldova/checkpoints.protocol";
 
 import type { CheckpointRecord } from "../models/checkpoint-record.ts";
+import type { DatabasePlaces } from "../models/database-places.ts";
 import type { FolderFile } from "../models/folder-file.ts";
 import type { FolderStore } from "../models/folder-store.ts";
 import { IgnoreRules } from "../models/ignore-rules.ts";
@@ -36,6 +37,7 @@ import type { SideFolder } from "../models/side-folder.ts";
 import type { SideListing } from "../models/side-listing.ts";
 import type { WalkKeeps } from "../models/walk-keeps.ts";
 import { Resources } from "../resources.ts";
+import type { AppDatabases } from "./app-databases.ts";
 import type { ChangeDescriber } from "./change-describer.ts";
 import { Failures } from "./failures.ts";
 import type { FolderLimit } from "./folder-limit.ts";
@@ -50,12 +52,14 @@ import type { SideLoader } from "./side-loader.ts";
 import { StoreOpener } from "./store-opener.ts";
 
 export class RestorePlanner {
+  private readonly databases: AppDatabases;
   private readonly describer: ChangeDescriber;
   private readonly limit: FolderLimit;
   private readonly loader: SideLoader;
   private readonly watches: FolderWatches;
 
-  public constructor(loader: SideLoader, describer: ChangeDescriber, watches: FolderWatches, limit: FolderLimit) {
+  public constructor(loader: SideLoader, describer: ChangeDescriber, watches: FolderWatches, limit: FolderLimit, databases: AppDatabases) {
+    this.databases = databases;
     this.describer = describer;
     this.limit = limit;
     this.loader = loader;
@@ -95,10 +99,11 @@ export class RestorePlanner {
     const { saved, now, walk, keeps } = sides;
     const stays = RestorePlanner.findStays(now, saved, keeps);
     const canLink = await LinkProbe.canCreateLinksAsync(store.folder);
+    const places = await this.databases.placesInAsync(folder.path);
     const scope = new RestoreScope(narrowed);
     const changes: PendingChange<FolderFile | SideFolder>[] = [];
     for (const change of ListingComparer.compare(now, saved).filter(t => scope.needs(t))) {
-      const reason = RestorePlanner.keepReasonOf(change, saved, now, keeps, canLink);
+      const reason = RestorePlanner.keepReasonOf(change, saved, now, keeps, places, canLink);
       if (Object.isNull(reason))
         changes.push(change);
       else if (!stays.has(change.path))
@@ -193,9 +198,11 @@ export class RestorePlanner {
     return false;
   }
 
-  private static keepReasonOf(change: PendingChange, saved: SideListing, now: SideListing, walk: WalkKeeps, canLink: boolean): KeepReason | null {
+  private static keepReasonOf(change: PendingChange, saved: SideListing, now: SideListing, walk: WalkKeeps, places: DatabasePlaces, canLink: boolean): KeepReason | null {
     if (change.status === ChangeStatus.Unknown)
       return [saved, now].some(t => t.unreadReasonOf(change.path) === UnreadReason.TooLarge) ? KeepReason.TooLarge : KeepReason.Unread;
+    if (places.includes(change.path))
+      return KeepReason.Unread;
     if (walk.repositoryFolders.has(change.path))
       return KeepReason.RepositoryFolder;
     if (change.path.split(Resources.relativePathSeparator).some(t => RepositoryName.matches(t)))

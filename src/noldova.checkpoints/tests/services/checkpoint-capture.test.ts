@@ -7,19 +7,23 @@
  */
 
 import assert from "node:assert/strict";
-import { appendFileSync, lutimesSync, mkdirSync, renameSync, rmSync, symlinkSync, truncateSync, unlinkSync, utimesSync } from "node:fs";
+import { appendFileSync, linkSync, lutimesSync, mkdirSync, renameSync, rmSync, symlinkSync, truncateSync, unlinkSync, utimesSync } from "node:fs";
 import { chmod, lstat, mkdir, readFile, readlink, rm, symlink, unlink, utimes, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { describe, it } from "node:test";
 
 import "@noldova/context.core";
-import { CaptureMode, CaptureOutcome, CaptureRequest, ChangeStatus, KeepReason, KeptPath, UnreadPath, UnreadReason, type CaptureResult, type Checkpoint } from "@noldova/checkpoints.protocol";
+import {
+  CaptureMode, CaptureOutcome, CaptureRequest, ChangeStatus, KeepReason, KeptPath, ReadOutcome, RestoreOutcome, UnreadPath, UnreadReason, type CaptureResult, type Checkpoint
+} from "@noldova/checkpoints.protocol";
 
 import { GitExitedException } from "../../src/api/index.ts";
 import { FolderIndex } from "../../src/models/folder-index.ts";
 import { AccessFixture } from "../fixtures/access.fixture.ts";
 import { CaseFixture } from "../fixtures/case.fixture.ts";
 import { CheckpointsHarness } from "../fixtures/checkpoints-harness.fixture.ts";
+import { DatabaseLock } from "../fixtures/database-lock.fixture.ts";
 import { JsonFixture } from "../fixtures/json.fixture.ts";
 import { ServiceSeams } from "../fixtures/service-seams.fixture.ts";
 
@@ -957,5 +961,64 @@ describe("CheckpointCapture", { concurrency: true }, () => {
 
     assert.deepEqual(JsonFixture.listOf(JsonFixture.parse((await harness.contentAsync(checkpoint, "checkpoint.json")).toString())["earlierPaths"]), ["src/c.txt"]);
     assert.deepEqual([...(await harness.treeAsync(checkpoint)).keys()].sort(), ["checkpoint.json", "files/a.txt", "files/src/b.txt", "files/src/c.txt"]);
+  });
+
+  const openDatabase = (harness: CheckpointsHarness): DatabaseSync => {
+    const folder = path.join(harness.dataFolder, "modules", "notes");
+    mkdirSync(folder, { recursive: true });
+    const database = new DatabaseSync(path.join(folder, "notes.sqlite"));
+    database.exec("PRAGMA journal_mode = WAL; CREATE TABLE notes (text TEXT) STRICT;");
+    return database;
+  };
+
+  it("leaves the lock of one of the app's databases in place through a capture, a compare, a read and a restore of a folder that holds it", { skip: DatabaseLock.skip }, async t => {
+    const harness = await CheckpointsHarness.startAsync(t);
+    using database = openDatabase(harness);
+    const location = path.join(harness.dataFolder, "modules", "notes", "notes.sqlite");
+    linkSync(location, path.join(harness.folder, "notes.sqlite"));
+    await harness.writeAsync("a.txt", "alpha");
+    const states = [DatabaseLock.stateOf(location)];
+
+    const checkpoint = await harness.checkpointAsync(null);
+    states.push(DatabaseLock.stateOf(location));
+    database.exec("PRAGMA user_version = 1;");
+    await harness.writeAsync("a.txt", "changed");
+    await harness.compareAsync(checkpoint, null);
+    states.push(DatabaseLock.stateOf(location));
+    await harness.readAsync(checkpoint, "notes.sqlite", "now");
+    states.push(DatabaseLock.stateOf(location));
+    await harness.restoreAsync(await harness.planAsync(checkpoint));
+    states.push(DatabaseLock.stateOf(location));
+
+    assert.deepEqual(states, ["held", "held", "held", "held", "held"]);
+  });
+
+  it("lists one of the app's databases among the paths it couldn't read, keeps every other file, and leaves the database as it is in a restore", async t => {
+    const harness = await CheckpointsHarness.startAsync(t);
+    await harness.writeAsync("a.txt", "alpha");
+    await harness.writeAsync("notes.sqlite", "a file of an earlier day");
+    const earlier = await harness.checkpointAsync(null);
+    using database = openDatabase(harness);
+    database.exec("INSERT INTO notes VALUES ('kept');");
+    const linked = path.join(harness.folder, "notes.sqlite");
+    unlinkSync(linked);
+    linkSync(path.join(harness.dataFolder, "modules", "notes", "notes.sqlite"), linked);
+    await harness.writeAsync("a.txt", "changed");
+
+    const checkpoint = await harness.checkpointAsync(null);
+    const compared = await harness.compareAsync(earlier, null);
+    const read = await harness.readAsync(earlier, "notes.sqlite", "now");
+    const plan = await harness.planAsync(earlier);
+    const before = await lstat(linked, { bigint: true });
+    const restored = await harness.restoreAsync(plan);
+
+    assert.deepEqual(checkpoint.unreadPaths, [new UnreadPath("notes.sqlite", UnreadReason.Denied, null)]);
+    assert.deepEqual([...(await harness.treeAsync(checkpoint)).keys()].sort(), ["checkpoint.json", "files/a.txt"]);
+    assert.deepEqual(compared.changes.map(u => [u.path, u.status]), [["a.txt", ChangeStatus.Modified], ["notes.sqlite", ChangeStatus.Unknown]]);
+    assert.equal(read.outcome, ReadOutcome.Unknown);
+    assert.deepEqual(plan.stays, [new KeptPath("notes.sqlite", KeepReason.Unread)]);
+    assert.deepEqual([restored.outcome, await harness.fileTextAsync("a.txt")], [RestoreOutcome.Restored, "alpha"]);
+    const after = await lstat(linked, { bigint: true });
+    assert.deepEqual([after.ino, after.mtimeNs, database.prepare("SELECT text FROM notes").get()?.["text"]], [before.ino, before.mtimeNs, "kept"]);
   });
 });
