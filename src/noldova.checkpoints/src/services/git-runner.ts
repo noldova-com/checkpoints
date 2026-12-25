@@ -236,7 +236,7 @@ export class GitRunner {
       if (using === 0) {
         this.using.delete(store.folder);
         if (this.live.has(store.folder))
-          this.timers.set(store.folder, this.clock.schedule(() => this.stopIdle(store.folder), this.limits.idleStopMilliseconds));
+          this.scheduleIdleStop(store.folder);
       }
       else
         this.using.set(store.folder, using);
@@ -256,17 +256,30 @@ export class GitRunner {
     return this.using.get(folder) ?? 0;
   }
 
-  private stopIdle(folder: string): void {
-    const stopping: Promise<void> = this.stopIdleAsync(folder)
+  // Git keeps up to 96 MB of the contents it unpacked for as long as a cat-file runs, so one that has read much ends soon after
+  // its last use, while one that has read little stays for the next request, since a start costs time.
+  private scheduleIdleStop(folder: string): void {
+    const read = this.live.get(folder)?.get(Resources.catFileCommand)?.bytesRead ?? 0;
+    this.timers.set(folder, read >= Resources.filledReaderBytes
+      ? this.clock.schedule(() => this.stopIdle(folder, [Resources.catFileCommand]), Resources.filledReaderIdleDelay)
+      : this.clock.schedule(() => this.stopIdle(folder, [Resources.catFileCommand, Resources.fastImportCommand]), this.limits.idleStopMilliseconds));
+  }
+
+  private stopIdle(folder: string, commands: readonly string[]): void {
+    const stopping: Promise<void> = this.stopIdleAsync(folder, commands)
       .catch((error: unknown) => this.context.log.write(Resources.formatIdleStopFailed(folder, Failures.messageOf(error))))
       .finally(() => this.idleStops.delete(stopping));
     this.idleStops.add(stopping);
   }
 
-  private async stopIdleAsync(folder: string): Promise<void> {
+  private async stopIdleAsync(folder: string, commands: readonly string[]): Promise<void> {
     this.timers.delete(folder);
-    if (!this.using.has(folder))
-      await this.stopFolderAsync(folder, [Resources.catFileCommand, Resources.fastImportCommand]);
+    if (!this.using.has(folder)) {
+      const stopping = this.stopFolderAsync(folder, commands);
+      if (this.live.has(folder))
+        this.scheduleIdleStop(folder);
+      await stopping;
+    }
   }
 
   private async stopFolderAsync(folder: string, commands: readonly string[]): Promise<void> {

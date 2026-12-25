@@ -26,6 +26,7 @@ export class GitProcess {
   private readonly output: Readable;
   private readonly program: OwnedProcess;
   private deadline: CommandDeadline | null = null;
+  private taken: number = 0;
   private unread: Buffer | undefined;
 
   public readonly command: string;
@@ -52,6 +53,10 @@ export class GitProcess {
 
   public get hasExited(): boolean {
     return this.program.hasExited;
+  }
+
+  public get bytesRead(): number {
+    return this.taken;
   }
 
   public begin(deadline: CommandDeadline | null): void {
@@ -86,6 +91,7 @@ export class GitProcess {
       const chunk: unknown = this.output.read();
       if (Buffer.isBuffer(chunk)) {
         this.deadline?.restart();
+        this.taken += chunk.length;
         return chunk;
       }
       if (this.output.readableEnded || this.output.destroyed)

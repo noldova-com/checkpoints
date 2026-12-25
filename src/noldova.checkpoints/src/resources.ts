@@ -148,6 +148,8 @@ export class Resources {
   public static readonly fileIdSeparator: string = ":";
   public static readonly fileLinkType: string = "file";
   public static readonly filesFolder: string = "files";
+  public static readonly filledReaderBytes: number = 4 * 1024 * 1024;
+  public static readonly filledReaderIdleDelay: number = 30_000;
   public static readonly folderFile: string = "folder.json";
   public static readonly folderIndexFormatVersion: number = 2;
   public static readonly folderIndexModel: string = "FolderIndex";
