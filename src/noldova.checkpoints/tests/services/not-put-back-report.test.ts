@@ -54,7 +54,8 @@ describe("NotPutBackReport", { concurrency: true }, () => {
     const log = new FakeModuleLog();
     const report = reportOf(root, [], log);
     const { promise: held, resolve: release } = Promise.withResolvers<void>();
-    const [slow, heard]: FilesNotPutBackEvent[][] = [[], []];
+    const slow: FilesNotPutBackEvent[] = [];
+    const heard: FilesNotPutBackEvent[] = [];
     const { promise: late, resolve: hear } = Promise.withResolvers<FilesNotPutBackEvent>();
     report.listen(async event => {
       slow.push(event);
