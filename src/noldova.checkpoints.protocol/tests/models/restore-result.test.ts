@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import {
-  CaptureMode, Checkpoint, InvalidSizeException, RestoreCheckpointsMismatchException, RestoreContentMismatchException, RestoreOutcome, RestorePlan, RestoreResult
+  CaptureMode, Checkpoint, FilesNotPutBack, InvalidSizeException, RestoreCheckpointsMismatchException, RestoreContentMismatchException, RestoreOutcome, RestorePlan, RestoreResult
 } from "@noldova/checkpoints.protocol";
 import { JsonException } from "@noldova/context.json";
 
@@ -37,6 +37,19 @@ describe("RestoreResult", { concurrency: true }, () => {
     assert.deepEqual(RestoreResult.fromJson({ ...json, undo: null }).undo, null);
     assert.deepEqual(RestoreResult.fromJson(json).undo, null);
     assert.deepEqual(new RestoreResult(RestoreOutcome.Restored, before, null).toJson(), json);
+  });
+
+  it("writes and reads what wasn't put back, whether it restored or rolled back, and reads a result without the field as having none", () => {
+    const kept = [new FilesNotPutBack("Files not put back", ["menu.html"])];
+    for (const outcome of [RestoreOutcome.Restored, RestoreOutcome.RolledBack]) {
+      const result = new RestoreResult(outcome, before, null, null, null, null, kept);
+      const json = { outcome: outcome.value, before: beforeJson, recovered: null, contentSize: null, contentLimit: null };
+
+      assert.deepEqual(result.toJson(), { ...json, notPutBack: [{ folder: "Files not put back", paths: ["menu.html"] }] });
+      assert.deepEqual(RestoreResult.fromJson(result.toJson()), result);
+      assert.deepEqual(RestoreResult.fromJson(json).notPutBack, []);
+      assert.deepEqual(new RestoreResult(outcome, before, null).toJson(), json);
+    }
   });
 
   it("writes and reads a rollback with the checkpoint before it, and a refusal with neither", () => {

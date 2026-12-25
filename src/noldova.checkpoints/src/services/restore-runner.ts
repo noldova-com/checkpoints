@@ -12,6 +12,7 @@ import { mkdir, readFile } from "node:fs/promises";
 import "@noldova/context.core";
 import {
   CaptureOutcome,
+  FilesNotPutBackEvent,
   PathKind,
   RestoreAction,
   RestoreHeldUpEvent,
@@ -64,6 +65,7 @@ export class RestoreRunner {
   private readonly journals: (file: string) => RestoreJournal;
   private readonly limit: FolderLimit;
   private readonly log: IModuleLog;
+  private readonly notPutBack: EventChannel;
   private readonly planner: RestorePlanner;
   private readonly restored: EventChannel;
   private readonly rollback: RestoreRollback;
@@ -77,6 +79,7 @@ export class RestoreRunner {
     rollback: RestoreRollback,
     restored: EventChannel,
     heldUp: EventChannel,
+    notPutBack: EventChannel,
     log: IModuleLog,
     journals: (file: string) => RestoreJournal,
     hasRoomAsync: typeof FreeSpace.hasRoomAsync,
@@ -88,6 +91,7 @@ export class RestoreRunner {
     this.journals = journals;
     this.limit = limit;
     this.log = log;
+    this.notPutBack = notPutBack;
     this.planner = planner;
     this.restored = restored;
     this.rollback = rollback;
@@ -133,12 +137,13 @@ export class RestoreRunner {
     }
     catch (error) {
       this.log.write(Resources.formatRestoreFailed(request.folder.identity, Failures.messageOf(error)));
-      return await this.discardAsync(run, request.folder.identity) ? new RestoreResult(RestoreOutcome.RolledBack, before, null)
+      const discarded = await this.discardAsync(run, request.folder.identity, false);
+      return discarded.isClosed ? new RestoreResult(RestoreOutcome.RolledBack, before, null, null, null, null, discarded.notPutBack)
         : new RestoreResult(RestoreOutcome.HeldUp, null, null);
     }
-    const finished = await this.finishAsync(run, request.folder.identity, journal.records);
+    const finished = await this.finishAsync(run, request.folder.identity, journal.records, false);
     const undo = request.withUndo && finished.outcome.isRestored ? await this.planUndoAsync(store, request.folder, before, planned, signal) : null;
-    return new RestoreResult(finished.outcome, finished.outcome === RestoreOutcome.HeldUp ? null : before, finished.recovered, null, null, undo);
+    return new RestoreResult(finished.outcome, finished.outcome === RestoreOutcome.HeldUp ? null : before, finished.recovered, null, null, undo, finished.notPutBack);
   }
 
   // Whether the store's journal still has a folder's files to put right, told without the folder: a restore that had begun to
@@ -163,8 +168,8 @@ export class RestoreRunner {
     if (!await this.isInPlaceAsync(run, identity))
       return false;
     if (!reading.records.some(t => t.type === JournalRecordType.Applying))
-      return await this.discardAsync(run, identity);
-    return (await this.finishAsync(run, identity, reading.records)).isClosed;
+      return (await this.discardAsync(run, identity, true)).isClosed;
+    return (await this.finishAsync(run, identity, reading.records, true)).isClosed;
   }
 
   // Whether the folder a restore is changing is there and still the same one. While it is gone, moved or on a drive that isn't
@@ -182,14 +187,19 @@ export class RestoreRunner {
   }
 
   // Removes the journal of a restore that ended, but only while its folder is there: in a folder that is gone, what a restore put
-  // there or moved aside looks removed though it isn't.
-  private async closeAsync(run: RestoreRun, identity: string, outcome: RestoreOutcome, recovered: Checkpoint | null): Promise<FinishedRestore> {
+  // there or moved aside looks removed though it isn't. The answer names what the restore couldn't put in its place. A later
+  // operation that ended it has no result to name that in, so an event tells it, before the journal goes: a stop in between tells
+  // it again.
+  private async closeAsync(run: RestoreRun, identity: string, outcome: RestoreOutcome, recovered: Checkpoint | null, isLater: boolean): Promise<FinishedRestore> {
     if (!await this.isInPlaceAsync(run, identity))
       return FinishedRestore.HeldUp;
+    const kept = await RestoreLeftovers.listAsync(run);
+    if (isLater && kept.length > 0)
+      this.notPutBack.publish(new FilesNotPutBackEvent(identity, kept).toJson());
     await run.journal.removeAsync();
     if (outcome === RestoreOutcome.Restored)
       this.restored.publish(new RestoredEvent(identity, run.script.checkpoint, run.script.before).toJson());
-    return new FinishedRestore(outcome, recovered, true);
+    return new FinishedRestore(outcome, recovered, true, kept);
   }
 
   // Undoing a restore puts back, from the checkpoint taken before it, only the paths it changed, as the rest is as that
@@ -206,7 +216,7 @@ export class RestoreRunner {
     }
   }
 
-  private async finishAsync(run: RestoreRun, identity: string, records: readonly JournalRecord[]): Promise<FinishedRestore> {
+  private async finishAsync(run: RestoreRun, identity: string, records: readonly JournalRecord[], isLater: boolean): Promise<FinishedRestore> {
     let read = records;
     if (!read.some(t => t.type === JournalRecordType.RollingBack) && !read.some(t => t.type === JournalRecordType.Cleaning)) {
       try {
@@ -222,18 +232,18 @@ export class RestoreRunner {
     if (!await this.isInPlaceAsync(run, identity))
       return FinishedRestore.HeldUp;
     if (!read.some(t => t.type === JournalRecordType.RollingBack) && read.some(t => t.type === JournalRecordType.Cleaning)) {
-      const cleaned = await this.cleanUpAsync(run, identity, read);
+      const cleaned = await this.cleanUpAsync(run, identity, read, isLater);
       if (!Object.isNull(cleaned))
         return cleaned;
     }
     const failed = await this.rollback.rollBackAsync(run, read);
     if (failed.length === 0)
-      return await this.closeAsync(run, identity, RestoreOutcome.RolledBack, null);
+      return await this.closeAsync(run, identity, RestoreOutcome.RolledBack, null, isLater);
     this.heldUp.publish(new RestoreHeldUpEvent(identity, failed).toJson());
     return FinishedRestore.HeldUp;
   }
 
-  private async cleanUpAsync(run: RestoreRun, identity: string, records: readonly JournalRecord[]): Promise<FinishedRestore | null> {
+  private async cleanUpAsync(run: RestoreRun, identity: string, records: readonly JournalRecord[], isLater: boolean): Promise<FinishedRestore | null> {
     let recovered: Checkpoint | null = null;
     try {
       const changed = await this.applier.findChangedAsync(run);
@@ -248,9 +258,9 @@ export class RestoreRunner {
     catch (error) {
       this.log.write(Resources.formatCleanupFailed(identity, Failures.messageOf(error)));
       this.heldUp.publish(new RestoreHeldUpEvent(identity, [run.script.staging]).toJson());
-      return new FinishedRestore(RestoreOutcome.Restored, recovered, false);
+      return new FinishedRestore(RestoreOutcome.Restored, recovered, false, await RestoreLeftovers.listAsync(run));
     }
-    return await this.closeAsync(run, identity, RestoreOutcome.Restored, recovered);
+    return await this.closeAsync(run, identity, RestoreOutcome.Restored, recovered, isLater);
   }
 
   private async keepingIdAsync(run: RestoreRun, records: readonly JournalRecord[]): Promise<string> {
@@ -262,16 +272,16 @@ export class RestoreRunner {
     return id;
   }
 
-  private async discardAsync(run: RestoreRun, identity: string): Promise<boolean> {
+  private async discardAsync(run: RestoreRun, identity: string, isLater: boolean): Promise<FinishedRestore> {
     try {
       await RestoreLeftovers.endAsync(run, false);
     }
     catch (error) {
       this.log.write(Resources.formatDiscardFailed(identity, Failures.messageOf(error)));
       this.heldUp.publish(new RestoreHeldUpEvent(identity, [run.script.staging]).toJson());
-      return false;
+      return FinishedRestore.HeldUp;
     }
-    return (await this.closeAsync(run, identity, RestoreOutcome.RolledBack, null)).isClosed;
+    return await this.closeAsync(run, identity, RestoreOutcome.RolledBack, null, isLater);
   }
 
   private static matchesBefore(planned: PlannedRestore, before: Checkpoint, index: ReadonlyMap<string, IndexEntry>): boolean {

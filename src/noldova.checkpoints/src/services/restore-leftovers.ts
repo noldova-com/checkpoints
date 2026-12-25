@@ -6,13 +6,16 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import { mkdir, readdir, rename, rm, rmdir, unlink } from "node:fs/promises";
+import type { Dirent } from "node:fs";
+import { lstat, mkdir, readdir, rename, rm, rmdir, unlink } from "node:fs/promises";
 import path from "node:path";
 
 import "@noldova/context.core";
-import { PathKind } from "@noldova/checkpoints.protocol";
+import { FilesNotPutBack, PathKind } from "@noldova/checkpoints.protocol";
 
 import { DepthOrder } from "../models/depth-order.ts";
+import { JournalRecordType } from "../models/journal-record-type.ts";
+import { JournalRecord } from "../models/journal-record.ts";
 import type { RestoreRun } from "../models/restore-run.ts";
 import type { ScriptStep } from "../models/script-step.ts";
 import { Resources } from "../resources.ts";
@@ -44,7 +47,17 @@ export class RestoreLeftovers {
     for (let folder = 1; !Object.isNull(await RestorePaths.lstatAsync(RestoreLeftovers.keptAt(run, folder, ""))); folder++)
       if (!Object.isNull(await RestorePaths.lstatAsync(RestoreLeftovers.keptAt(run, folder, relativePath))))
         return true;
+    for (const folder of await RestoreLeftovers.movedOutAsync(run))
+      if (!Object.isNull(await RestorePaths.lstatAsync(run.locationOf(RelativePath.join(folder, relativePath)))))
+        return true;
     return false;
+  }
+
+  // The folders of files not put back that moved out, now or before a stop, and the files in each. One that can't be listed is
+  // still named.
+  public static async listAsync(run: RestoreRun): Promise<readonly FilesNotPutBack[]> {
+    return await Promise.all((await RestoreLeftovers.movedOutAsync(run)).map(async t =>
+      new FilesNotPutBack(t, await Failures.recoverAsync(RestoreLeftovers.filesOfAsync(run.locationOf(t)), u => u instanceof Error, []))));
   }
 
   // Ends the restore's own folder: removes each staged item that is as the restore wrote it, keeps anything else, moves what is
@@ -79,11 +92,32 @@ export class RestoreLeftovers {
       t => Failures.hasCode(t, Resources.takenCodes), false);
   }
 
+  // The journal names a folder before it moves out, so the one there counts only while it is that folder.
+  private static async movedOutAsync(run: RestoreRun): Promise<readonly string[]> {
+    const moved = new Map(run.journal.records.filter(t => t.type === JournalRecordType.MovedOut).map(t => [t.readPath(), t.fileId]));
+    const there: string[] = [];
+    for (const [folder, fileId] of moved) {
+      const stats = await RestorePaths.lstatAsync(run.locationOf(folder));
+      if (!Object.isNull(stats) && RestorePaths.fileIdOf(stats) === fileId)
+        there.push(folder);
+    }
+    return there;
+  }
+
+  private static async filesOfAsync(location: string): Promise<readonly string[]> {
+    const entries = await readdir(location, { recursive: true, withFileTypes: true });
+    return entries.filter(t => !t.isDirectory()).map(t => RestoreLeftovers.pathOf(location, t)).sort();
+  }
+
+  private static pathOf(location: string, entry: Dirent): string {
+    return path.relative(location, path.join(entry.parentPath, entry.name)).split(path.sep).join(Resources.relativePathSeparator);
+  }
+
   private static async removeEmptyAsync(relativePath: string, location: string): Promise<boolean> {
     const entries = await readdir(location, { recursive: true, withFileTypes: true });
     if (entries.some(t => !t.isDirectory()))
       return false;
-    const folders = entries.map(t => path.relative(location, path.join(t.parentPath, t.name)).split(path.sep).join(Resources.relativePathSeparator));
+    const folders = entries.map(t => RestoreLeftovers.pathOf(location, t));
     for (const folder of DepthOrder.DeepestFirst.sort(folders))
       await RestorePaths.retryAsync(relativePath, () => rmdir(RestorePaths.locationOf(location, folder)));
     await RestorePaths.retryAsync(relativePath, () => rmdir(location));
@@ -110,6 +144,8 @@ export class RestoreLeftovers {
     let folder = 1;
     while (!Object.isNull(await RestorePaths.lstatAsync(run.locationOf(Resources.formatNotPutBack(folder)))))
       folder++;
+    const stats = await lstat(kept, { bigint: true });
+    await run.journal.appendAsync(JournalRecord.movedOut(Resources.formatNotPutBack(folder), RestorePaths.fileIdOf(stats)));
     await run.guard.checkAsync(Resources.formatNotPutBack(folder));
     await RestorePaths.retryAsync(Resources.formatNotPutBack(folder), () => rename(kept, run.locationOf(Resources.formatNotPutBack(folder))));
     await RestoreJournal.syncFolderAsync(run.folder);

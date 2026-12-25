@@ -28,7 +28,7 @@ const context = new CheckpointsContext(null, restore.moduleFolder);
 context.watchStart = (_command, recorded) => {
   process.stdout.write(`${StoppedRestore.recordedLine}${JSON.stringify(recorded.map(t => t.toJson()))}\n`);
 };
-const service = new CheckpointsHost(context, await new GitBuildLocator(import.meta.dirname).locateAsync(process.platform, process.arch), process.platform, nowhere(), nowhere(), nowhere(), nowhere(),
+const service = new CheckpointsHost(context, await new GitBuildLocator(import.meta.dirname).locateAsync(process.platform, process.arch), process.platform, nowhere(), nowhere(), nowhere(), nowhere(), nowhere(),
   seams.journals, seams.hasRoom, seams.hardLink, seams.readFree, seams.renameFolder, seams.removeFolder, seams.statFile, seams.openWatch, seams.home, new ManualClock(restore.time));
 const result = await service.restoreAsync(restore.request);
 process.stdout.write(`The restore ended as ${result.outcome.value}.\n`);

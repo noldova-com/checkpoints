@@ -32,7 +32,8 @@ describe("JournalRecord", { concurrency: true }, () => {
       JournalRecord.RollingBack,
       JournalRecord.ofPath(JournalRecordType.Made, "gone"),
       JournalRecord.ofFile(JournalRecordType.Made, 5, "1:11"),
-      JournalRecord.ofFile(JournalRecordType.Returned, 6, "1:12")
+      JournalRecord.ofFile(JournalRecordType.Returned, 6, "1:12"),
+      JournalRecord.movedOut("Files not put back", "1:13")
     ];
 
     for (const record of records)

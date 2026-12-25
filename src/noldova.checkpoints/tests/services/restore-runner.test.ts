@@ -16,6 +16,7 @@ import "@noldova/context.core";
 import {
   CaptureOutcome,
   ChangeStatus,
+  FilesNotPutBack,
   KeepReason,
   KeptPath,
   PreviewOutcome,
@@ -538,6 +539,7 @@ describe("RestoreRunner", { concurrency: true }, () => {
     const result = await harness.restoreAsync(plan, service);
 
     assert.equal(result.outcome, RestoreOutcome.Restored);
+    assert.deepEqual(result.notPutBack, [new FilesNotPutBack("Files not put back", ["g/new.txt"])]);
     assert.deepEqual(await harness.snapshotAsync(), notPutBack(saved, ["/g"], "g/new.txt", "written into the folder after it was moved aside"));
     assert.equal(Buffer.from((await harness.readAsync(RestoreFolder.presentOf(result.recovered), "g/new.txt", null)).content).toString("utf8"), "written into the folder after it was moved aside");
     await RestoreFolder.of(harness).assertCleanAsync();
@@ -929,6 +931,7 @@ describe("RestoreRunner", { concurrency: true }, () => {
     const result = await harness.restoreAsync(plan, service);
 
     assert.equal(result.outcome, RestoreOutcome.RolledBack);
+    assert.deepEqual(result.notPutBack.map(u => u.folder), ["Files not put back"]);
     assert.deepEqual(await harness.snapshotAsync(), notPutBack([...now.filter(([u]) => u !== "a.txt"), ["a.txt", base64("in the way")]], [], "a.txt", "a, changed"));
     assert.equal(harness.context.events.get("checkpoints.restoreHeldUp")?.length, 0);
     await RestoreFolder.of(harness).assertCleanAsync();

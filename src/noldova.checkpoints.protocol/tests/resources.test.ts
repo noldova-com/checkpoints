@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import {
-  CaptureRequest, CompareRequest, DeleteFolderRequest, DeleteStorageRequest, ListRequest, PreviewRequest, ReadRequest, ReleaseFolderRequest, RestoredEvent, RestoreHeldUpEvent,
+  CaptureRequest, CompareRequest, DeleteFolderRequest, DeleteStorageRequest, FilesNotPutBackEvent, ListRequest, PreviewRequest, ReadRequest, ReleaseFolderRequest, RestoredEvent, RestoreHeldUpEvent,
   RestoreRequest, StorageRequest, UnreadPath, UnreadReason
 } from "@noldova/checkpoints.protocol";
 
@@ -23,7 +23,7 @@ describe("Resources", { concurrency: true }, () => {
   });
 
   it("names the checkpoints events", () => {
-    assert.deepEqual([RestoredEvent.event, RestoreHeldUpEvent.event], ["checkpoints.restored", "checkpoints.restoreHeldUp"]);
+    assert.deepEqual([RestoredEvent.event, RestoreHeldUpEvent.event, FilesNotPutBackEvent.event], ["checkpoints.restored", "checkpoints.restoreHeldUp", "checkpoints.filesNotPutBack"]);
   });
 
   it("formats a relative path it refuses", () => {

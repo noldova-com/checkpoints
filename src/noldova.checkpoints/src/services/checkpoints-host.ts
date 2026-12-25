@@ -108,6 +108,7 @@ export class CheckpointsHost extends CheckpointsService {
     platform: string,
     restored: EventChannel,
     heldUp: EventChannel,
+    notPutBack: EventChannel,
     paused: EventChannel,
     resumed: EventChannel,
     journals: (file: string) => RestoreJournal,
@@ -142,7 +143,7 @@ export class CheckpointsHost extends CheckpointsService {
     this.comparer = new CheckpointComparer(loader, describer, this.watches, limit);
     this.planner = new RestorePlanner(loader, describer, this.watches, limit);
     this.runner = new RestoreRunner(this.planner, this.capture, stager, new RestoreApplier(walker, platform, hardLinkAsync), new RestoreRollback(loader, stager, context.log, hardLinkAsync), restored, heldUp,
-      context.log, journals, hasRoomAsync, limit);
+      notPutBack, context.log, journals, hasRoomAsync, limit);
     const reads = new StoreReads();
     this.deleter = new FolderDeleter(context.moduleFolder, context.log, renameFolderAsync, removeFolderAsync, reads);
     this.storage = new StorageReader(t => readdir(t, { withFileTypes: true }), statFileAsync, reads);

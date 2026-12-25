@@ -19,6 +19,7 @@ export class JournalRecordType {
   public static readonly Created: JournalRecordType = new JournalRecordType(Resources.createdRecord);
   public static readonly Keeping: JournalRecordType = new JournalRecordType(Resources.keepingRecord);
   public static readonly Made: JournalRecordType = new JournalRecordType(Resources.madeRecord);
+  public static readonly MovedOut: JournalRecordType = new JournalRecordType(Resources.movedOutRecord);
   public static readonly Placed: JournalRecordType = new JournalRecordType(Resources.placedRecord);
   public static readonly Placing: JournalRecordType = new JournalRecordType(Resources.placingRecord);
   public static readonly Removing: JournalRecordType = new JournalRecordType(Resources.removingRecord);
@@ -28,8 +29,8 @@ export class JournalRecordType {
 
   private static readonly ALL: readonly JournalRecordType[] = [
     JournalRecordType.Applying, JournalRecordType.Aside, JournalRecordType.Begin, JournalRecordType.Cleaning, JournalRecordType.Created,
-    JournalRecordType.Keeping, JournalRecordType.Made, JournalRecordType.Placed, JournalRecordType.Placing, JournalRecordType.Removing,
-    JournalRecordType.Renamed, JournalRecordType.Returned, JournalRecordType.RollingBack
+    JournalRecordType.Keeping, JournalRecordType.Made, JournalRecordType.MovedOut, JournalRecordType.Placed, JournalRecordType.Placing,
+    JournalRecordType.Removing, JournalRecordType.Renamed, JournalRecordType.Returned, JournalRecordType.RollingBack
   ];
 
   public readonly value: string;

@@ -54,6 +54,9 @@ export class Resources {
   public static readonly deleteStorageRequestModel: string = "DeleteStorageRequest";
   public static readonly diffTargetModel: string = "DiffTarget";
   public static readonly earlierPathsField: string = "earlierPaths";
+  public static readonly filesNotPutBackEvent: string = "checkpoints.filesNotPutBack";
+  public static readonly filesNotPutBackEventModel: string = "FilesNotPutBackEvent";
+  public static readonly filesNotPutBackModel: string = "FilesNotPutBack";
   public static readonly folderField: string = "folder";
   public static readonly folderReferenceModel: string = "FolderReference";
   public static readonly foldersField: string = "folders";
@@ -78,6 +81,7 @@ export class Resources {
   public static readonly minimumReadLimit: number = 1;
   public static readonly methodField: string = "method";
   public static readonly modeField: string = "mode";
+  public static readonly notPutBackField: string = "notPutBack";
   public static readonly outcomeField: string = "outcome";
   public static readonly parentFolderName: string = "..";
   public static readonly pathField: string = "path";

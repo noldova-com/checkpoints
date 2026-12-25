@@ -183,6 +183,29 @@ describe("RestoreRunner, interrupted", { concurrency: true }, () => {
     await waitForFolderAsync(t, StopPoint.afterFirst(JournalRecordType.RollingBack), "loseStageOnPlacing", false);
   });
 
+  const tellAsync = async (t: TestContext, stop: StopPoint): Promise<void> => {
+    const { harness, prepared } = await StoppedRun.stopAsync(t, stop, "writeAsideOnCleaning");
+    await harness.listAsync();
+
+    const kept = Buffer.from("written after it was moved aside").toString("base64");
+    const expected = new Map<string, string | null>([...prepared.saved, ["Files not put back", null], ["Files not put back/a.txt", kept]]);
+    assert.deepEqual(new Map(await harness.snapshotAsync()), expected);
+    assert.deepEqual(harness.context.events.get("checkpoints.filesNotPutBack"),
+      [{ identity: CheckpointsHarness.identity, notPutBack: [{ folder: "Files not put back", paths: ["a.txt"] }] }]);
+    await RestoreFolder.of(harness).assertCleanAsync();
+    await harness.listAsync();
+    assert.equal(harness.context.events.get("checkpoints.filesNotPutBack")?.length, 1);
+  };
+
+  it("tells which files a stopped restore couldn't put back, and in which folder they are, as it finishes later", async t => {
+    await tellAsync(t, StopPoint.afterFirst(JournalRecordType.Cleaning));
+  });
+
+  it("tells it too when the restore stopped just before that folder moved out, or just after", async t => {
+    await tellAsync(t, StopPoint.afterFirst(JournalRecordType.MovedOut));
+    await tellAsync(t, StopPoint.atRemoval());
+  });
+
   const stopAtCopyAsync = async (t: TestContext, type: JournalRecordType, action: string, restores: boolean): Promise<void> => {
     const run = await CheckpointsHarness.startAsync(t);
     const first = await PreparedRestore.prepareAsync(run);

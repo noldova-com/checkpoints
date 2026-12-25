@@ -6,17 +6,19 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import { RestoreOutcome, type Checkpoint } from "@noldova/checkpoints.protocol";
+import { RestoreOutcome, type Checkpoint, type FilesNotPutBack } from "@noldova/checkpoints.protocol";
 
 export class FinishedRestore {
-  public static readonly HeldUp: FinishedRestore = new FinishedRestore(RestoreOutcome.HeldUp, null, false);
+  public static readonly HeldUp: FinishedRestore = new FinishedRestore(RestoreOutcome.HeldUp, null, false, []);
 
   public readonly isClosed: boolean;
+  public readonly notPutBack: readonly FilesNotPutBack[];
   public readonly outcome: RestoreOutcome;
   public readonly recovered: Checkpoint | null;
 
-  public constructor(outcome: RestoreOutcome, recovered: Checkpoint | null, isClosed: boolean) {
+  public constructor(outcome: RestoreOutcome, recovered: Checkpoint | null, isClosed: boolean, notPutBack: readonly FilesNotPutBack[]) {
     this.isClosed = isClosed;
+    this.notPutBack = notPutBack;
     this.outcome = outcome;
     this.recovered = recovered;
   }
