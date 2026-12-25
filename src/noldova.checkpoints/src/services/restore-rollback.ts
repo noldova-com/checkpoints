@@ -14,10 +14,12 @@ import "@noldova/context.core";
 import { PathKind } from "@noldova/checkpoints.protocol";
 import type { IModuleLog } from "@noldova/desktop.runtime";
 
+import { GitExitedException } from "../exceptions/git-exited.exception.ts";
 import { RestoreFolderChangedException } from "../exceptions/restore-folder-changed.exception.ts";
 import { RestorePathChangedException } from "../exceptions/restore-path-changed.exception.ts";
 import { RestorePathOccupiedException } from "../exceptions/restore-path-occupied.exception.ts";
 import { StagedFileMissingException } from "../exceptions/staged-file-missing.exception.ts";
+import { StoreException } from "../exceptions/store.exception.ts";
 import { JournalRecordType } from "../models/journal-record-type.ts";
 import { JournalRecord } from "../models/journal-record.ts";
 import type { RestoreRun } from "../models/restore-run.ts";
@@ -65,6 +67,28 @@ export class RestoreRollback {
     if (failed.length === 0)
       await this.attemptAsync(run, run.script.staging, failed, () => RestoreLeftovers.endAsync(run, true));
     return [...new Set(failed)];
+  }
+
+  // Keeps, for a restore that is given up, each file it had moved aside that is gone since: written anew from the checkpoint taken before
+  // the restore, as that goes too. One that checkpoint can't give any more is lost. What a finished restore removed at its cleanup isn't gone.
+  public async keepMissingAsync(run: RestoreRun, records: readonly JournalRecord[]): Promise<void> {
+    if (records.some(t => t.type === JournalRecordType.Cleaning) && !records.some(t => t.type === JournalRecordType.RollingBack))
+      return;
+    for (const step of records.filter(t => t.type === JournalRecordType.Aside).map(t => run.script.stepAt(t.readStep()))) {
+      const there = await RestorePaths.lstatAsync(run.locationOf(step.path));
+      const isMoved = !Object.isNull(await RestorePaths.lstatAsync(run.locationOf(step.readAside()))) || await RestoreLeftovers.isKeptAsync(run, step.path);
+      if (isMoved || !RestoreRollback.isGone(run, step, records, there))
+        continue;
+      const staged = await this.stageMissingAsync(run, [step]).catch((error: unknown) => {
+        if (error instanceof StoreException || error instanceof GitExitedException)
+          return this.notStaged(run, error.message);
+        throw error;
+      });
+      if (!Object.isNull(staged))
+        for (const { blob } of staged)
+          if (!await RestorePaths.holdsAsync(run.locationOf(step.path), blob.objectId, blob.kind === PathKind.Link))
+            await RestoreLeftovers.keepAnyAsync(run, step.path, blob.location);
+    }
   }
 
   private async attemptAsync(run: RestoreRun, at: string, failed: string[], undo: () => Promise<void>): Promise<void> {
@@ -153,6 +177,12 @@ export class RestoreRollback {
     return records.filter(t => t.type === type && t.step === step).map(t => t.fileId);
   }
 
+  // Whether a file moved aside that isn't there any more isn't at its own path either, or only as a copy the rollback made there.
+  private static isGone(run: RestoreRun, step: ScriptStep, records: readonly JournalRecord[], there: BigIntStats | null): boolean {
+    return Object.isNull(there) ? !run.script.folders.has(step.path)
+      : RestoreRollback.copyIdsOf(records, JournalRecordType.Made, step.index).includes(RestorePaths.fileIdOf(there));
+  }
+
   private async placeBackAsync(run: RestoreRun, step: ScriptStep, from: string, type: JournalRecordType, records: readonly JournalRecord[]): Promise<void> {
     const moving = await RestorePaths.lstatAsync(from);
     if (Object.isNull(moving))
@@ -178,7 +208,7 @@ export class RestoreRollback {
         return;
       if (Object.isNull(there) && run.script.folders.has(step.path))
         await RestoreRollback.makeFolderAsync(run, step.path);
-      else if (Object.isNull(there) || RestoreRollback.copyIdsOf(records, JournalRecordType.Made, step.index).includes(RestorePaths.fileIdOf(there)))
+      else if (RestoreRollback.isGone(run, step, records, there))
         missing.push(step);
       return;
     }

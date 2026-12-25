@@ -30,6 +30,7 @@ import {
 import type { EventChannel, IModuleLog } from "@noldova/desktop.runtime";
 
 import { RestoreFolderChangedException } from "../exceptions/restore-folder-changed.exception.ts";
+import { StoreException } from "../exceptions/store.exception.ts";
 import { DepthOrder } from "../models/depth-order.ts";
 import { FinishedRestore } from "../models/finished-restore.ts";
 import { FolderIndex } from "../models/folder-index.ts";
@@ -170,11 +171,11 @@ export class RestoreRunner {
     return !Object.isNull(reading) && (Object.isNull(reading.script) || reading.records.some(t => t.type === JournalRecordType.Applying));
   }
 
-  // Whether a restore of the folder stopped partway, told without the folder. One that is running now hasn't, so it is asked for
-  // both before the journal is read and after.
+  // Whether a restore of the folder stopped partway, also before it began to change the folder, told without the folder. It is asked
+  // for outside the folder's turn, so it changes nothing. One that is running now hasn't stopped, so that is asked for both before and after.
   public async isStoppedAsync(store: FolderStore): Promise<boolean> {
     const isRunning = this.running.has(store.folder);
-    return await this.isHeldUpAsync(store) && !isRunning && !this.running.has(store.folder);
+    return await this.journals(store.restoreFile).existsAsync() && !isRunning && !this.running.has(store.folder);
   }
 
   // Finishes or undoes a stopped restore because the caller asks for it, and tells how that ended.
@@ -183,6 +184,8 @@ export class RestoreRunner {
     if (Object.isNull(reading))
       return new FinishRestoreResult(FinishRestoreOutcome.NoRestore, [], []);
     const script = reading.script;
+    if (!Object.isNull(script) && !await this.isIndexReadableAsync(store, identity))
+      return new FinishRestoreResult(FinishRestoreOutcome.RecordUnreadable, [], []);
     const finished = await this.endAsync(store, identity, folder);
     if (Object.isNull(script))
       return new FinishRestoreResult(FinishRestoreOutcome.RecordUnreadable, [], []);
@@ -194,20 +197,29 @@ export class RestoreRunner {
     return new FinishRestoreResult(isOwnFolder ? FinishRestoreOutcome.CleanupHeldUp : FinishRestoreOutcome.HeldUp, finished.paths, finished.notPutBack);
   }
 
-  // Ends a stopped restore, or gives it up when that can't be done, so its journal can go: moves what it had moved aside out beside the person's
-  // files first, and names it. The answer is null when that fails, and then the journal must stay. Its own folder may stay behind
-  // while another program uses it, as then it holds nothing of anyone's. A folder that is gone, or another one, isn't touched.
+  // Ends a stopped restore, or gives it up when that can't be done, for whatever reason, so its journal can go: moves what it had moved
+  // aside out beside the person's files first, with what is gone of it written anew, and names it. The answer is null when that fails, and
+  // then the journal must stay. Its own folder may stay behind while another program uses it, as then it holds nothing of anyone's. A folder
+  // that is gone, or another one, isn't touched.
   public async giveUpAsync(store: FolderStore, identity: string, folder: string): Promise<readonly FilesNotPutBack[] | null> {
-    const finished = await this.endAsync(store, identity, folder);
+    const finished = await this.endAsync(store, identity, folder).catch((error: unknown) => {
+      this.log.write(Resources.formatRestoreNotEnded(identity, Failures.messageOf(error)));
+      return FinishedRestore.HeldUp;
+    });
     if (finished.isClosed)
       return finished.notPutBack;
     const journal = this.journals(store.restoreFile);
     const reading = await journal.readAsync();
     if (Object.isNull(reading) || Object.isNull(reading.script))
       return [];
-    const run = new RestoreRun(store, folder, reading.script, journal, new PathGuard(folder, reading.script.folders), new Map());
+    const change = await RestoreMark.changeAsync(folder, reading.script, reading.records);
+    const script = Object.isNull(change) ? reading.script : reading.script.onDevice(change);
+    const run = new RestoreRun(store, folder, script, journal, new PathGuard(folder, script.folders), new Map());
     try {
       await run.guard.checkFolderAsync("");
+      if (!Object.isNull(change))
+        await journal.replaceAsync(reading.records.map(t => t.onDevice(change)));
+      await this.rollback.keepMissingAsync(run, journal.records);
       await RestoreLeftovers.rescueAsync(run, reading.records.some(t => t.type === JournalRecordType.Applying));
     }
     catch (error) {
@@ -376,6 +388,14 @@ export class RestoreRunner {
     }
     const isWithin = (path: string, folder: string): boolean => path === folder || path.startsWith(`${folder}${Resources.relativePathSeparator}`);
     return !before.unreadPaths.some(t => planned.changes.some(u => isWithin(u.path, t.path) || isWithin(t.path, u.path)));
+  }
+
+  // Whether the store's index can be read, which a finish compares with. A store that lost it can't finish or undo the restore.
+  private async isIndexReadableAsync(store: FolderStore, identity: string): Promise<boolean> {
+    return await Failures.recoverAsync(RestoreRunner.readFolderIndexAsync(store).then(() => true), t => {
+      this.log.write(Resources.formatRestoreNotEnded(identity, Failures.messageOf(t)));
+      return t instanceof StoreException || Failures.isAbsent(t);
+    }, false);
   }
 
   private static async readIndexAsync(store: FolderStore): Promise<ReadonlyMap<string, IndexEntry>> {

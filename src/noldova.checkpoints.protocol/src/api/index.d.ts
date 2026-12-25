@@ -3418,8 +3418,8 @@ export declare class FolderUsage {
 
   /**
    * Whether a restore of the folder stopped partway and still waits to be finished or undone, by
-   * {@link CheckpointsService.finishRestoreAsync} or by the next call that needs the folder; also when the module can't read its
-   * record of the restore. A restore running now hasn't stopped. The wire form holds the field only when it is `true`.
+   * {@link CheckpointsService.finishRestoreAsync} or by the next call that needs the folder; also when it stopped before it began to
+   * change the folder, and when the module can't read its record of the restore. A restore running now hasn't stopped. The wire form holds the field only when it is `true`.
    */
   public readonly isRestoreStopped: boolean;
 
@@ -3974,7 +3974,8 @@ export declare class FinishRestoreOutcome {
   public static readonly OtherFolder: FinishRestoreOutcome;
 
   /**
-   * The module can't read its record of the restore, so it can't finish or undo it. Nothing changed.
+   * The module can't read its record of the restore, or the list of the folder's files it compares with, so it can't finish or undo it.
+   * Nothing changed.
    */
   public static readonly RecordUnreadable: FinishRestoreOutcome;
 

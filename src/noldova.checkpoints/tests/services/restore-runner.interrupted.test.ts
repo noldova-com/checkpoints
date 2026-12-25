@@ -15,7 +15,6 @@ import "@noldova/context.core";
 import { CaptureOutcome, RestoreOutcome } from "@noldova/checkpoints.protocol";
 import { ProcessPresence } from "@noldova/desktop.runtime";
 
-import { DeviceChange } from "../../src/models/device-change.ts";
 import { JournalRecordType } from "../../src/models/journal-record-type.ts";
 import { JournalRecord } from "../../src/models/journal-record.ts";
 import { RestoreJournal } from "../../src/services/restore-journal.ts";
@@ -186,21 +185,9 @@ describe("RestoreRunner, interrupted", { concurrency: true }, () => {
     await waitForFolderAsync(t, StopPoint.afterFirst(JournalRecordType.RollingBack), "loseStageOnPlacing", false);
   });
 
-  // Writes the journal and the index as if the folder's drive had another number when the restore stopped.
-  const renumberAsync = async (harness: CheckpointsHarness): Promise<void> => {
-    const now = String((await lstat(harness.folder, { bigint: true })).dev);
-    const journal = new RestoreJournal(path.join(harness.store, "restore.json"));
-    const change = new DeviceChange(now, `${now}1`);
-    await journal.replaceAsync(RestoreFolder.presentOf(await journal.readAsync()).records.map(u => u.onDevice(change)));
-    const index = path.join(harness.store, "index");
-    const text = await readFile(index, "utf8");
-    assert.ok(text.includes(`"fileId":"${now}:`));
-    await writeFile(index, text.replaceAll(`"fileId":"${now}:`, `"fileId":"${now}1:`));
-  };
-
   const goOnAsync = async (t: TestContext, stop: StopPoint, action: string, finishes: boolean): Promise<void> => {
     const { harness, prepared, now } = await StoppedRun.stopAsync(t, stop, action);
-    await renumberAsync(harness);
+    await RestoreFolder.of(harness).renumberAsync();
     await harness.listAsync();
 
     assert.deepEqual(await harness.snapshotAsync(), finishes ? prepared.saved : now);
@@ -225,7 +212,7 @@ describe("RestoreRunner, interrupted", { concurrency: true }, () => {
 
   const waitWithoutMarkAsync = async (t: TestContext, stop: StopPoint, changeAsync: (mark: string, journal: RestoreJournal) => Promise<void>): Promise<void> => {
     const { harness } = await StoppedRun.stopAsync(t, stop);
-    await renumberAsync(harness);
+    await RestoreFolder.of(harness).renumberAsync();
     await changeAsync(RestoreFolder.of(harness).locationOf(`${await RestoreFolder.of(harness).stagingAsync()}/mark`), new RestoreJournal(path.join(harness.store, "restore.json")));
     const stopped = await harness.snapshotAsync();
     const journal = await readFile(path.join(harness.store, "restore.json"), "utf8");

@@ -8,7 +8,7 @@
 
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { mkdir, readdir, rename, writeFile } from "node:fs/promises";
+import { appendFile, lstat, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, it, type TestContext } from "node:test";
 
@@ -25,10 +25,15 @@ import {
   type StorageList
 } from "@noldova/checkpoints.protocol";
 
+import { StoreObjectMissingException } from "../../src/exceptions/store-object-missing.exception.ts";
 import { JournalRecordType } from "../../src/models/journal-record-type.ts";
+import { JournalRecord } from "../../src/models/journal-record.ts";
 import { RestoreApplier } from "../../src/services/restore-applier.ts";
+import { RestoreJournal } from "../../src/services/restore-journal.ts";
 import { RestoreLeftovers } from "../../src/services/restore-leftovers.ts";
+import { RestorePaths } from "../../src/services/restore-paths.ts";
 import { RestoreRollback } from "../../src/services/restore-rollback.ts";
+import { SideLoader } from "../../src/services/side-loader.ts";
 import { CheckpointsHarness } from "../fixtures/checkpoints-harness.fixture.ts";
 import { FailureFixture } from "../fixtures/failure.fixture.ts";
 import { PreparedRestore } from "../fixtures/prepared-restore.fixture.ts";
@@ -162,6 +167,89 @@ describe("CheckpointsHost, a stopped restore", () => {
     const deleted = await deleteAsync(harness, true);
 
     assert.deepEqual([deleted.outcome, deleted.notPutBack], [DeleteFolderOutcome.Deleted, [new FilesNotPutBack("Files not put back", ["a.txt"])]]);
+  });
+
+  it("lists a restore that stopped before it began to change the folder too, and removes what it staged on request", async t => {
+    const { harness, now } = await StoppedRun.stopAsync(t, StopPoint.before(0));
+
+    assert.deepEqual(stoppedOf(await harness.service.storageAsync()), [true]);
+    assert.deepEqual(await finishAsync(harness), new FinishRestoreResult(FinishRestoreOutcome.RolledBack, [], []));
+    assert.deepEqual([stoppedOf(await harness.service.storageAsync()), await harness.snapshotAsync()], [[false], now]);
+  });
+
+  it("lists the storage without changing the record of a restore whose last line a stop cut off", async t => {
+    const { harness, prepared } = await StoppedRun.stopAsync(t, StopPoint.after(0));
+    const journal = path.join(harness.store, "restore.json");
+    await appendFile(journal, "{\"record\":{\"type\":\"Asi");
+    const stopped = await readFile(journal, "utf8");
+
+    assert.deepEqual([stoppedOf(await harness.service.storageAsync()), await readFile(journal, "utf8")], [[true], stopped]);
+    assert.deepEqual([(await finishAsync(harness)).outcome, await harness.snapshotAsync()], [FinishRestoreOutcome.Restored, prepared.saved]);
+  });
+
+  const giveUpWithoutIndexAsync = async (t: TestContext, loseAsync: (harness: CheckpointsHarness, index: string) => Promise<void>): Promise<void> => {
+    const { harness } = await StoppedRun.stopAsync(t, StopPoint.afterFirst(JournalRecordType.Created));
+    await loseAsync(harness, path.join(harness.store, "index"));
+    const stopped = await harness.snapshotAsync();
+
+    assert.deepEqual([await finishAsync(harness), await harness.snapshotAsync()], [new FinishRestoreResult(FinishRestoreOutcome.RecordUnreadable, [], []), stopped]);
+    const deleted = await deleteAsync(harness, true);
+
+    assert.deepEqual([deleted.outcome, existsSync(harness.store), deleted.notPutBack.map(u => u.folder)], [DeleteFolderOutcome.Deleted, false, ["Files not put back"]]);
+    await RestoreFolder.of(harness).assertCleanAsync();
+  };
+
+  it("answers RecordUnreadable while the store's index is gone or damaged, and gives the restore up all the same, on a drive with another number too", async t => {
+    await giveUpWithoutIndexAsync(t, async (_, index) => await rm(index));
+    await giveUpWithoutIndexAsync(t, async (_, index) => await writeFile(index, "not an index"));
+    await giveUpWithoutIndexAsync(t, async (harness, index) => {
+      await RestoreFolder.of(harness).renumberAsync();
+      await writeFile(index, "not an index");
+    });
+  });
+
+  // A stopped restore that can't be ended, which another program took a file from that it had moved aside.
+  const loseAsideAsync = async (t: TestContext): Promise<StoppedRun> => {
+    const stopped = await StoppedRun.stopAsync(t, StopPoint.afterFirst(JournalRecordType.Created));
+    await rm(await RestoreFolder.of(stopped.harness).asideOfAsync("i.txt"));
+    holdUp(t);
+    return stopped;
+  };
+  const keptOf = (deleted: DeleteFolderResult): readonly string[] => deleted.notPutBack.flatMap(u => u.paths);
+
+  it("writes a file that is gone from what the restore had moved aside anew from the checkpoint before it, and names it, when the restore is given up", async t => {
+    const { harness } = await loseAsideAsync(t);
+
+    const deleted = await deleteAsync(harness, true);
+
+    assert.deepEqual([deleted.outcome, keptOf(deleted).includes("i.txt"), await harness.fileTextAsync("Files not put back/i.txt")], [DeleteFolderOutcome.Deleted, true, "i"]);
+    await RestoreFolder.of(harness).assertCleanAsync();
+  });
+
+  it("writes no second one of a file that the rollback already made again at its place, unless a stop cut that one off", async t => {
+    for (const [there, isKept] of [["i", false], ["", true]] as const) {
+      const { harness } = await loseAsideAsync(t);
+      await harness.writeAsync("i.txt", there);
+      const made = RestorePaths.fileIdOf(await lstat(path.join(harness.folder, "i.txt"), { bigint: true }));
+      const step = (await RestoreFolder.of(harness).scriptAsync()).steps.findIndex(u => u.path === "i.txt");
+      await new RestoreJournal(path.join(harness.store, "restore.json")).appendAsync(JournalRecord.ofFile(JournalRecordType.Made, step, made));
+
+      const deleted = await deleteAsync(harness, true);
+
+      assert.deepEqual([deleted.outcome, keptOf(deleted).includes("i.txt"), await harness.fileTextAsync("i.txt")], [DeleteFolderOutcome.Deleted, isKept, there]);
+      t.mock.restoreAll();
+    }
+  });
+
+  it("gives the restore up without a file the checkpoint before it can't give any more, and deletes nothing when writing it fails for another reason", async t => {
+    const { harness } = await loseAsideAsync(t);
+    const loading = t.mock.method(SideLoader.prototype, "loadCheckpointAsync", async () => await Promise.reject(new FailureFixture("ENOSPC: no space left on device", "ENOSPC")));
+    assert.deepEqual([(await deleteAsync(harness, true)).outcome, existsSync(harness.store)], [DeleteFolderOutcome.HeldUp, true]);
+
+    loading.mock.mockImplementation(async () => await Promise.reject(new StoreObjectMissingException("0123")));
+    const deleted = await deleteAsync(harness, true);
+
+    assert.deepEqual([deleted.outcome, keptOf(deleted).includes("i.txt"), keptOf(deleted).length > 0], [DeleteFolderOutcome.Deleted, false, true]);
   });
 
   it("lists no stopped restore while one is running", async t => {

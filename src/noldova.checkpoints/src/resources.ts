@@ -733,6 +733,10 @@ export class Resources {
     return `${inode}@${changed}`;
   }
 
+  public static formatRestoreNotEnded(identity: string, reason: string): string {
+    return `The stopped restore of the folder ${identity} can't be finished or undone: ${reason}`;
+  }
+
   public static formatRestoreFailed(identity: string, reason: string): string {
     return `A restore of the folder ${identity} stopped, and rolls back: ${reason}`;
   }

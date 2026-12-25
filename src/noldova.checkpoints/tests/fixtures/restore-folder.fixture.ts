@@ -7,11 +7,12 @@
  */
 
 import assert from "node:assert/strict";
-import { access, open, readdir, readFile, rm, utimes, writeFile } from "node:fs/promises";
+import { access, lstat, open, readdir, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import "@noldova/context.core";
 
+import { DeviceChange } from "../../src/models/device-change.ts";
 import { JournalRecordType } from "../../src/models/journal-record-type.ts";
 import type { JournalRecord } from "../../src/models/journal-record.ts";
 import { RestoreJournal } from "../../src/services/restore-journal.ts";
@@ -60,6 +61,18 @@ export class RestoreFolder {
   public async scriptAsync(): Promise<ScriptView> {
     const [first = ""] = (await readFile(this.journalFile, "utf8")).split("\n");
     return ScriptView.fromJson(JsonFixture.objectOf(JsonFixture.objectOf(JsonFixture.parse(first)["record"])["script"]));
+  }
+
+  // Writes the journal and the index as if the folder's drive had another number when the restore stopped.
+  public async renumberAsync(): Promise<void> {
+    const now = String((await lstat(this.folder, { bigint: true })).dev);
+    const journal = new RestoreJournal(this.journalFile);
+    const change = new DeviceChange(now, `${now}1`);
+    await journal.replaceAsync(RestoreFolder.presentOf(await journal.readAsync()).records.map(t => t.onDevice(change)));
+    const index = path.join(this.store, "index");
+    const text = await readFile(index, "utf8");
+    assert.ok(text.includes(`"fileId":"${now}:`));
+    await writeFile(index, text.replaceAll(`"fileId":"${now}:`, `"fileId":"${now}1:`));
   }
 
   public locationOf(relativePath: string): string {
