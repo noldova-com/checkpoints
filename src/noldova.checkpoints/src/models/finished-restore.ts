@@ -6,9 +6,11 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import type { Checkpoint, RestoreOutcome } from "@noldova/checkpoints.protocol";
+import { RestoreOutcome, type Checkpoint } from "@noldova/checkpoints.protocol";
 
 export class FinishedRestore {
+  public static readonly HeldUp: FinishedRestore = new FinishedRestore(RestoreOutcome.HeldUp, null, false);
+
   public readonly isClosed: boolean;
   public readonly outcome: RestoreOutcome;
   public readonly recovered: Checkpoint | null;

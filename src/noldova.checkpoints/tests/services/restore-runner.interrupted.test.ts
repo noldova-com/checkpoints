@@ -7,7 +7,7 @@
  */
 
 import assert from "node:assert/strict";
-import { appendFile, lstat } from "node:fs/promises";
+import { appendFile, lstat, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, it, type TestContext } from "node:test";
 
@@ -136,6 +136,51 @@ describe("RestoreRunner, interrupted", { concurrency: true }, () => {
 
   it("finishes a rollback interrupted at the journal's removal when the folder is next opened", async t => {
     await stopRollbackAsync(t, StopPoint.atRemoval());
+  });
+
+  const waitForFolderAsync = async (t: TestContext, stop: StopPoint, action: string, finishes: boolean): Promise<void> => {
+    const { harness, prepared, now } = await StoppedRun.stopAsync(t, stop, action);
+    const journal = path.join(harness.store, "restore.json");
+    const stopped = await readFile(journal, "utf8");
+    const moved = `${harness.folder}-moved`;
+    await rename(harness.folder, moved);
+
+    await harness.listAsync();
+    assert.equal((await harness.captureAsync(null)).outcome, CaptureOutcome.HeldUp);
+    assert.deepEqual([await RestoreFolder.existsAsync(harness.folder), await readFile(journal, "utf8")], [false, stopped]);
+    assert.deepEqual(harness.context.events.get("checkpoints.restoreHeldUp")?.at(-1), { identity: CheckpointsHarness.identity, paths: [] });
+
+    await mkdir(harness.folder);
+    await writeFile(path.join(harness.folder, "a.txt"), "another folder's");
+    await harness.listAsync();
+    assert.equal((await harness.captureAsync(null)).outcome, CaptureOutcome.HeldUp);
+    assert.deepEqual([await readdir(harness.folder), await harness.fileTextAsync("a.txt"), await readFile(journal, "utf8")], [["a.txt"], "another folder's", stopped]);
+
+    await rm(harness.folder, { recursive: true });
+    await rename(moved, harness.folder);
+    await harness.listAsync();
+    assert.deepEqual(await harness.snapshotAsync(), finishes ? prepared.saved : now);
+    await RestoreFolder.of(harness).assertCleanAsync();
+  };
+
+  it("changes nothing while the folder of a restore that stopped before it began is gone or another, and removes what it staged once the folder is back", async t => {
+    await waitForFolderAsync(t, StopPoint.before(0), "none", false);
+  });
+
+  it("changes nothing while the folder of a restore that stopped as it began is gone or another, and finishes it once the folder is back", async t => {
+    await waitForFolderAsync(t, StopPoint.after(0), "none", true);
+  });
+
+  it("changes nothing while the folder of a restore that stopped as it placed files is gone or another, and finishes it once the folder is back", async t => {
+    await waitForFolderAsync(t, StopPoint.before(RECORDS.lastIndexOf(JournalRecordType.Placing)), "none", true);
+  });
+
+  it("changes nothing while the folder of a restore that stopped as it cleaned up is gone or another, and finishes it once the folder is back", async t => {
+    await waitForFolderAsync(t, StopPoint.afterFirst(JournalRecordType.Cleaning), "none", true);
+  });
+
+  it("changes nothing while the folder of a restore that stopped as it rolled back is gone or another, and undoes it once the folder is back", async t => {
+    await waitForFolderAsync(t, StopPoint.afterFirst(JournalRecordType.RollingBack), "loseStageOnPlacing", false);
   });
 
   const stopAtCopyAsync = async (t: TestContext, type: JournalRecordType, action: string, restores: boolean): Promise<void> => {

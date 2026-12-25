@@ -64,10 +64,7 @@ export class RestoreRollback {
     await this.restoreMissingAsync(run, missing, records, failed);
     if (failed.length === 0)
       await this.attemptAsync(run, run.script.staging, failed, () => RestoreLeftovers.endAsync(run, true));
-    if (failed.length > 0)
-      return [...new Set(failed)];
-    await run.journal.removeAsync();
-    return [];
+    return [...new Set(failed)];
   }
 
   private async attemptAsync(run: RestoreRun, at: string, failed: string[], undo: () => Promise<void>): Promise<void> {
@@ -214,7 +211,10 @@ export class RestoreRollback {
       staged.push(new StagedStep(step, new StagedBlob(file.objectId, run.locationOf(`${step.readAside()}${Resources.temporarySuffix}`), file.kind, record.linkKindOf(step.path))));
     }
     const blobs = staged.map(t => t.blob);
-    await mkdir(run.locationOf(run.script.staging), { recursive: true });
+    if (!RestorePaths.isFolder(await RestorePaths.lstatAsync(run.locationOf(run.script.staging)))) {
+      await run.guard.checkAsync(run.script.staging);
+      await mkdir(run.locationOf(run.script.staging));
+    }
     await Promise.all(blobs.map(t => rm(t.location, { force: true })));
     await this.stager.stageAsync(run.store, blobs);
     return staged;
