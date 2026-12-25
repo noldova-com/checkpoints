@@ -17,7 +17,9 @@ import "@noldova/context.core";
 import {
   CaptureRequest,
   CompareRequest,
+  DeleteFolderRequest,
   DiffTarget,
+  FinishRestoreRequest,
   FolderReference,
   ListRequest,
   PreviewRequest,
@@ -26,6 +28,8 @@ import {
   type CaptureResult,
   type Checkpoint,
   type CompareResult,
+  type DeleteFolderResult,
+  type FinishRestoreResult,
   type PreviewResult,
   type ReadResult,
   type RestorePlan,
@@ -153,13 +157,22 @@ export class CheckpointsHarness {
   }
 
   public async createServiceAsync(seams: ServiceSeams, onNotPutBack: (event: JsonValue) => void = () => undefined): Promise<CheckpointsHost> {
-    const nowhere = (): EventChannel => new EventChannel(() => undefined, () => undefined);
-    const build = await new GitBuildLocator(import.meta.dirname).locateAsync(process.platform, process.arch);
     this.clock.tick(1);
-    const service = new CheckpointsHost(this.context, build, process.platform, nowhere(), nowhere(), new EventChannel(onNotPutBack, () => undefined), nowhere(), nowhere(), seams.journals, seams.hasRoom,
-      seams.hardLink, seams.readFree, seams.renameFolder, seams.removeFolder, seams.statFile, seams.openWatch, seams.home, this.clock);
+    const service = this.serviceOf(seams, onNotPutBack, this.clock);
     this.stops.push(async () => await service.stopAsync());
     return service;
+  }
+
+  /** Runs a service's work until the test abandons it, as a crash would: the service's clock then stands still and its Git processes end, and nothing waits for the service itself. */
+  public async abandonAsync(seams: ServiceSeams, startAsync: (service: CheckpointsHost) => Promise<void>): Promise<void> {
+    this.clock.tick(1);
+    const started = this.context.started.length;
+    await startAsync(this.serviceOf(seams, () => undefined, new ManualClock(this.clock.now())));
+    await Promise.all(this.context.started.slice(started).filter(t => t.isRunning).map(async t => {
+      await t.owned.stopAsync();
+      await t.owned.exited;
+    }));
+    this.clock.tick(1);
   }
 
   public async createGitRunnerAsync(): Promise<GitRunner> {
@@ -173,6 +186,19 @@ export class CheckpointsHarness {
     if (Object.isNull(result.checkpoint))
       throw new Error(`The capture gave ${result.outcome.value}.`);
     return result.checkpoint;
+  }
+
+  public async finishRestoreAsync(): Promise<FinishRestoreResult> {
+    return await this.service.finishRestoreAsync(new FinishRestoreRequest(this.reference));
+  }
+
+  public async deleteFolderAsync(givesUp: boolean): Promise<DeleteFolderResult> {
+    return await this.service.deleteFolderAsync(new DeleteFolderRequest(this.reference, givesUp));
+  }
+
+  /** Whether a restore stopped, for each folder the storage lists. */
+  public async stoppedAsync(): Promise<readonly boolean[]> {
+    return (await this.service.storageAsync()).folders.map(t => t.isRestoreStopped);
   }
 
   public commandsSince(start: number): readonly string[] {
@@ -298,6 +324,12 @@ export class CheckpointsHarness {
     await mkdir(path.dirname(location), { recursive: true });
     await writeFile(location, content);
     return location;
+  }
+
+  private serviceOf(seams: ServiceSeams, onNotPutBack: (event: JsonValue) => void, clock: ManualClock): CheckpointsHost {
+    const nowhere = (): EventChannel => new EventChannel(() => undefined, () => undefined);
+    return new CheckpointsHost(this.context, this.build, process.platform, nowhere(), nowhere(), new EventChannel(onNotPutBack, () => undefined), nowhere(), nowhere(), seams.journals, seams.hasRoom,
+      seams.hardLink, seams.readFree, seams.renameFolder, seams.removeFolder, seams.statFile, seams.openWatch, seams.home, clock);
   }
 
   private async runGitAsync(args: readonly string[], input: string | Uint8Array): Promise<GitRun> {
