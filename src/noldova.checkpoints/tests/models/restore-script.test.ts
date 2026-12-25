@@ -13,6 +13,7 @@ import { PathKind, RestoreAction } from "@noldova/checkpoints.protocol";
 import { JsonException } from "@noldova/context.json";
 
 import { ScriptStepMissingException, UnsupportedStoreFormatException } from "../../src/api/index.ts";
+import { DeviceChange } from "../../src/models/device-change.ts";
 import { LinkKind } from "../../src/models/link-kind.ts";
 import { RestoreScript } from "../../src/models/restore-script.ts";
 import { ScriptStep } from "../../src/models/script-step.ts";
@@ -36,6 +37,12 @@ describe("RestoreScript", { concurrency: true }, () => {
     assert.deepEqual([...read.folders], [["", "1:2"], ["gone", "1:3"]]);
     assert.equal(read.steps[1]?.linkKind, LinkKind.Folder);
     assert.equal(read.steps[2]?.kind, null);
+  });
+
+  it("gives its folders the ids they have once their drive got another number, and keeps the rest", () => {
+    const moved = script.onDevice(new DeviceChange("1", "4"));
+
+    assert.deepEqual(moved.toJson(), { ...script.toJson(), folders: { "": "4:2", gone: "4:3" } });
   });
 
   it("gives a step by its index, and fails naming one it doesn't hold", () => {

@@ -44,6 +44,19 @@ describe("RestoreJournal", { concurrency: true }, () => {
     assert.deepEqual(await readdir(path.dirname(journal.file)), ["restore.json"]);
   });
 
+  it("writes its records anew in place of the ones it had", async t => {
+    const journal = await journalAsync(t);
+    await journal.createAsync(script);
+    await journal.appendAsync(JournalRecord.Applying);
+    const records = [JournalRecord.begin(script), JournalRecord.applying("5@6"), JournalRecord.Cleaning];
+
+    await journal.replaceAsync(records);
+
+    assert.deepEqual(journal.records, records);
+    assert.deepEqual((await new RestoreJournal(journal.file).readAsync())?.records.map(u => u.toJson()), records.map(u => u.toJson()));
+    assert.deepEqual(await readdir(path.dirname(journal.file)), ["restore.json"]);
+  });
+
   it("lets through a failure to read the journal other than there being none", async () => {
     await assert.rejects(new RestoreJournal("a\0b").readAsync(), { code: "ERR_INVALID_ARG_VALUE" });
   });

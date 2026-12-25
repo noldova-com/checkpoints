@@ -53,6 +53,7 @@ import { RestoreScope } from "./restore-scope.ts";
 import { RestoreApplier } from "./restore-applier.ts";
 import type { RestoreJournal } from "./restore-journal.ts";
 import { RestoreLeftovers } from "./restore-leftovers.ts";
+import { RestoreMark } from "./restore-mark.ts";
 import type { RestorePlanner } from "./restore-planner.ts";
 import type { RestoreRollback } from "./restore-rollback.ts";
 import { StoreFile } from "./store-file.ts";
@@ -133,7 +134,7 @@ export class RestoreRunner {
       await mkdir(run.locationOf(script.staging));
       await this.stager.stageAsync(store, script.steps.filter(t => !Object.isNull(t.stage)).map(t =>
         new StagedBlob(t.readObjectId(), run.locationOf(t.readStage()), t.readKind(), t.linkKind)));
-      await journal.appendAsync(JournalRecord.Applying);
+      await journal.appendAsync(JournalRecord.applying(await RestoreMark.writeAsync(run)));
     }
     catch (error) {
       this.log.write(Resources.formatRestoreFailed(request.folder.identity, Failures.messageOf(error)));
@@ -158,18 +159,24 @@ export class RestoreRunner {
     const reading = await journal.readAsync();
     if (Object.isNull(reading))
       return true;
-    const script = reading.script;
-    if (Object.isNull(script)) {
+    if (Object.isNull(reading.script)) {
       this.log.write(Resources.formatJournalUnreadable(identity));
       this.heldUp.publish(new RestoreHeldUpEvent(identity, []).toJson());
       return false;
     }
+    const change = await RestoreMark.changeAsync(folder, reading.script, reading.records);
+    if (!Object.isNull(change)) {
+      this.log.write(Resources.formatDriveRenumbered(identity));
+      await StoreFile.writeAsync(store.indexFile, (await RestoreRunner.readFolderIndexAsync(store)).onDevice(change).toJson());
+      await journal.replaceAsync(reading.records.map(t => t.onDevice(change)));
+    }
+    const script = Object.isNull(change) ? reading.script : reading.script.onDevice(change);
     const run = new RestoreRun(store, folder, script, journal, new PathGuard(folder, script.folders), await RestoreRunner.readIndexAsync(store));
     if (!await this.isInPlaceAsync(run, identity))
       return false;
     if (!reading.records.some(t => t.type === JournalRecordType.Applying))
       return (await this.discardAsync(run, identity)).isClosed;
-    return (await this.finishAsync(run, identity, reading.records)).isClosed;
+    return (await this.finishAsync(run, identity, journal.records)).isClosed;
   }
 
   // Whether the folder a restore is changing is there and still the same one. While it is gone, moved or on a drive that isn't
@@ -297,8 +304,11 @@ export class RestoreRunner {
   }
 
   private static async readIndexAsync(store: FolderStore): Promise<ReadonlyMap<string, IndexEntry>> {
-    const index = StoreFile.parse(Resources.indexFile, await readFile(store.indexFile, Resources.utf8Encoding), t => FolderIndex.fromJson(t));
-    return new Map(index.entries.map(t => [t.path, t]));
+    return new Map((await RestoreRunner.readFolderIndexAsync(store)).entries.map(t => [t.path, t]));
+  }
+
+  private static async readFolderIndexAsync(store: FolderStore): Promise<FolderIndex> {
+    return StoreFile.parse(Resources.indexFile, await readFile(store.indexFile, Resources.utf8Encoding), t => FolderIndex.fromJson(t));
   }
 
   private static scriptOf(planned: PlannedRestore, before: Checkpoint): RestoreScript {

@@ -7,7 +7,7 @@
  */
 
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, realpath, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it, type TestContext } from "node:test";
@@ -20,11 +20,12 @@ import { RestoreScript } from "../../src/models/restore-script.ts";
 import { PathGuard } from "../../src/services/path-guard.ts";
 import { RestoreJournal } from "../../src/services/restore-journal.ts";
 import { RestoreLeftovers } from "../../src/services/restore-leftovers.ts";
+import { RestoreMark } from "../../src/services/restore-mark.ts";
 import { AccessFixture } from "../fixtures/access.fixture.ts";
 import { CheckpointsHarness } from "../fixtures/checkpoints-harness.fixture.ts";
 
 describe("RestoreLeftovers", { concurrency: true }, () => {
-  const movedOutAsync = async (t: TestContext): Promise<RestoreRun> => {
+  const runAsync = async (t: TestContext): Promise<RestoreRun> => {
     const folder = await realpath(await mkdtemp(path.join(tmpdir(), "leftovers-")));
     t.after(async () => await rm(folder, { recursive: true, force: true }));
     const store = new FolderStore(path.join(folder, "module"), CheckpointsHarness.identity);
@@ -34,9 +35,14 @@ describe("RestoreLeftovers", { concurrency: true }, () => {
     await journal.createAsync(script);
     const run = new RestoreRun(store, folder, script, journal, new PathGuard(folder, new Map()), new Map());
     await mkdir(path.join(folder, ".~r1"));
+    return run;
+  };
+
+  const movedOutAsync = async (t: TestContext): Promise<RestoreRun> => {
+    const run = await runAsync(t);
     for (const [name, relativePath] of [["1", "b/c.txt"], ["2", "a.txt"]] as const) {
-      await writeFile(path.join(folder, ".~r1", name), name);
-      await RestoreLeftovers.keepAsync(run, relativePath, path.join(folder, ".~r1", name));
+      await writeFile(run.locationOf(`.~r1/${name}`), name);
+      await RestoreLeftovers.keepAsync(run, relativePath, run.locationOf(`.~r1/${name}`));
     }
     await RestoreLeftovers.endAsync(run, true);
     return run;
@@ -56,6 +62,22 @@ describe("RestoreLeftovers", { concurrency: true }, () => {
 
     await mkdir(run.locationOf("Files not put back"));
     assert.deepEqual(await RestoreLeftovers.listAsync(run), []);
+  });
+
+  it("removes the restore's mark, whole or cut off, and keeps one that another program wrote to", async t => {
+    const whole = await runAsync(t);
+    await RestoreMark.writeAsync(whole);
+    await RestoreLeftovers.endAsync(whole, true);
+    const cutOff = await runAsync(t);
+    await writeFile(RestoreMark.locationOf(cutOff.folder, cutOff.script), "");
+    await RestoreLeftovers.endAsync(cutOff, false);
+    const changed = await runAsync(t);
+    await RestoreMark.writeAsync(changed);
+    await writeFile(RestoreMark.locationOf(changed.folder, changed.script), "another program's");
+    await RestoreLeftovers.endAsync(changed, true);
+
+    assert.deepEqual([await readdir(whole.folder), await readdir(cutOff.folder), (await readdir(changed.folder)).sort()], [["module"], ["module"], ["Files not put back", "module"]]);
+    assert.equal(await readFile(changed.locationOf("Files not put back/mark"), "utf8"), "another program's");
   });
 
   it("names a folder it can't list, without its files", { skip: AccessFixture.isRoot ? "root reads past any file mode" : false }, async t => {

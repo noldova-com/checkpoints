@@ -22,6 +22,7 @@ import { Resources } from "../resources.ts";
 import { Failures } from "./failures.ts";
 import { RelativePath } from "./relative-path.ts";
 import { RestoreJournal } from "./restore-journal.ts";
+import { RestoreMark } from "./restore-mark.ts";
 import { RestorePaths } from "./restore-paths.ts";
 
 // What a restore can't put in its place and no one may lose. Each such item waits, under the path it had, in a folder inside the
@@ -62,7 +63,7 @@ export class RestoreLeftovers {
 
   // Ends the restore's own folder: removes each staged item that is as the restore wrote it, keeps anything else, moves what is
   // kept out beside the person's files, and removes the folder, which is empty then. A restore that never began to change the
-  // folder may have stopped while it wrote a staged item, so there none is compared.
+  // folder may have stopped while it wrote a staged item, so there none is compared. Its mark goes last, just before the folder.
   public static async endAsync(run: RestoreRun, isWritten: boolean): Promise<void> {
     const staging = run.script.staging;
     if (!RestorePaths.isFolder(await RestorePaths.lstatAsync(run.locationOf(staging))))
@@ -76,10 +77,12 @@ export class RestoreLeftovers {
         await RestoreLeftovers.endStageAsync(run, step, run.locationOf(step.stage), isWritten);
     }
     const isKept = (name: string): boolean => Resources.notPutBackPattern.test(name);
-    for (const name of (await readdir(run.locationOf(staging))).filter(t => !isKept(t)))
+    const isOwnMark = !isWritten || await RestoreMark.isWholeAsync(run);
+    for (const name of (await readdir(run.locationOf(staging))).filter(t => !isKept(t) && !(isOwnMark && t === Resources.restoreMarkFile)))
       await RestoreLeftovers.keepAnyAsync(run, name, run.locationOf(RelativePath.join(staging, name)));
     for (const name of (await readdir(run.locationOf(staging))).filter(isKept))
       await RestoreLeftovers.moveOutAsync(run, run.locationOf(RelativePath.join(staging, name)));
+    await RestorePaths.retryAsync(staging, () => rm(RestoreMark.locationOf(run.folder, run.script), { force: true }));
     await RestorePaths.retryAsync(staging, () => rmdir(run.locationOf(staging)));
   }
 

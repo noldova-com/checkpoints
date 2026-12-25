@@ -15,7 +15,10 @@ import "@noldova/context.core";
 import { CaptureOutcome, RestoreOutcome } from "@noldova/checkpoints.protocol";
 import { ProcessPresence } from "@noldova/desktop.runtime";
 
+import { DeviceChange } from "../../src/models/device-change.ts";
 import { JournalRecordType } from "../../src/models/journal-record-type.ts";
+import { JournalRecord } from "../../src/models/journal-record.ts";
+import { RestoreJournal } from "../../src/services/restore-journal.ts";
 import { RestorePaths } from "../../src/services/restore-paths.ts";
 import { CheckpointsHarness } from "../fixtures/checkpoints-harness.fixture.ts";
 import { PreparedRestore } from "../fixtures/prepared-restore.fixture.ts";
@@ -181,6 +184,75 @@ describe("RestoreRunner, interrupted", { concurrency: true }, () => {
 
   it("changes nothing while the folder of a restore that stopped as it rolled back is gone or another, and undoes it once the folder is back", async t => {
     await waitForFolderAsync(t, StopPoint.afterFirst(JournalRecordType.RollingBack), "loseStageOnPlacing", false);
+  });
+
+  // Writes the journal and the index as if the folder's drive had another number when the restore stopped.
+  const renumberAsync = async (harness: CheckpointsHarness): Promise<void> => {
+    const now = String((await lstat(harness.folder, { bigint: true })).dev);
+    const journal = new RestoreJournal(path.join(harness.store, "restore.json"));
+    const change = new DeviceChange(now, `${now}1`);
+    await journal.replaceAsync(RestoreFolder.presentOf(await journal.readAsync()).records.map(u => u.onDevice(change)));
+    const index = path.join(harness.store, "index");
+    const text = await readFile(index, "utf8");
+    assert.ok(text.includes(`"fileId":"${now}:`));
+    await writeFile(index, text.replaceAll(`"fileId":"${now}:`, `"fileId":"${now}1:`));
+  };
+
+  const goOnAsync = async (t: TestContext, stop: StopPoint, action: string, finishes: boolean): Promise<void> => {
+    const { harness, prepared, now } = await StoppedRun.stopAsync(t, stop, action);
+    await renumberAsync(harness);
+    await harness.listAsync();
+
+    assert.deepEqual(await harness.snapshotAsync(), finishes ? prepared.saved : now);
+    await RestoreFolder.of(harness).assertCleanAsync();
+    assert.equal(harness.context.events.get("checkpoints.restoreHeldUp")?.length, 0);
+  };
+
+  it("removes what a restore staged that stopped before it began, when the folder's drive got another number since", async t => {
+    await goOnAsync(t, StopPoint.before(0), "none", false);
+  });
+
+  it("finishes a restore that stopped as it began, moved files aside, placed them or cleaned up, when the folder's drive got another number since", async t => {
+    await goOnAsync(t, StopPoint.after(0), "none", true);
+    await goOnAsync(t, StopPoint.before(RECORDS.lastIndexOf(JournalRecordType.Aside)), "none", true);
+    await goOnAsync(t, StopPoint.before(RECORDS.lastIndexOf(JournalRecordType.Placing)), "none", true);
+    await goOnAsync(t, StopPoint.afterFirst(JournalRecordType.Cleaning), "none", true);
+  });
+
+  it("undoes a restore that stopped as it rolled back, when the folder's drive got another number since", async t => {
+    await goOnAsync(t, StopPoint.afterFirst(JournalRecordType.RollingBack), "loseStageOnPlacing", false);
+  });
+
+  const waitWithoutMarkAsync = async (t: TestContext, stop: StopPoint, changeAsync: (mark: string, journal: RestoreJournal) => Promise<void>): Promise<void> => {
+    const { harness } = await StoppedRun.stopAsync(t, stop);
+    await renumberAsync(harness);
+    await changeAsync(RestoreFolder.of(harness).locationOf(`${await RestoreFolder.of(harness).stagingAsync()}/mark`), new RestoreJournal(path.join(harness.store, "restore.json")));
+    const stopped = await harness.snapshotAsync();
+    const journal = await readFile(path.join(harness.store, "restore.json"), "utf8");
+
+    await harness.listAsync();
+    assert.equal((await harness.captureAsync(null)).outcome, CaptureOutcome.HeldUp);
+
+    assert.deepEqual([await harness.snapshotAsync(), await readFile(path.join(harness.store, "restore.json"), "utf8")], [stopped, journal]);
+  };
+
+  it("changes nothing in a folder on a drive with another number when the restore's mark is gone, is a copy, or was never written", async t => {
+    const placing = StopPoint.before(RECORDS.lastIndexOf(JournalRecordType.Placing));
+    await waitWithoutMarkAsync(t, placing, async mark => await rm(mark));
+    await waitWithoutMarkAsync(t, placing, async mark => {
+      const text = await readFile(mark);
+      await rm(mark);
+      await writeFile(mark, text);
+    });
+    await waitWithoutMarkAsync(t, placing, async (mark, earlier) => {
+      await rm(mark);
+      const { records } = RestoreFolder.presentOf(await earlier.readAsync());
+      await earlier.replaceAsync(records.map(u => u.type === JournalRecordType.Applying ? JournalRecord.Applying : u));
+    });
+  });
+
+  it("changes nothing in another folder of the same number on a drive with another one, when the restore stopped before it began", async t => {
+    await waitWithoutMarkAsync(t, StopPoint.before(0), async mark => await rm(path.dirname(mark), { recursive: true }));
   });
 
   const tellAsync = async (t: TestContext, stop: StopPoint): Promise<void> => {

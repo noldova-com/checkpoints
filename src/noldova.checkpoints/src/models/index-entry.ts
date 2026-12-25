@@ -10,6 +10,7 @@ import type { JsonObject } from "@noldova/context.json";
 
 import { Resources } from "../resources.ts";
 import { StoreFormat } from "../services/store-format.ts";
+import type { DeviceChange } from "./device-change.ts";
 import { EntryKind } from "./entry-kind.ts";
 import type { WalkedEntry } from "./walked-entry.ts";
 
@@ -71,6 +72,10 @@ export class IndexEntry {
 
   public static of(entry: WalkedEntry, objectId: string): IndexEntry {
     return new IndexEntry(entry.path, entry.kind, entry.size, entry.modified, entry.changed, entry.fileId, objectId);
+  }
+
+  public onDevice(change: DeviceChange): IndexEntry {
+    return new IndexEntry(this.path, this.kind, this.size, this.modified, this.changed, change.apply(this.fileId), this.objectId);
   }
 
   public isRacy(racyFrom: bigint): boolean {
