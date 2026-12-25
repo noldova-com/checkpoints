@@ -39,16 +39,18 @@ export class RestoreMark {
   }
 
   // The change of the drive's number since the journal was written, when the folder is the same one under another number, and null
-  // otherwise. A restore that hadn't begun to change the folder has only its own folder there, whose name is random, so for it the
-  // folder's own number is enough.
+  // otherwise. A restore that hadn't begun to change the folder has no mark yet, so its own folder, whose name is random, tells it: the
+  // folder's own number alone doesn't, as the roots of all drives of one kind have the same.
   public static async changeAsync(folder: string, script: RestoreScript, records: readonly JournalRecord[]): Promise<DeviceChange | null> {
     const stats = await RestorePaths.lstatAsync(folder);
     if (Object.isNull(stats) || !RestorePaths.isFolder(stats))
       return null;
     const change = DeviceChange.between(script.folders.get("") ?? "", RestorePaths.fileIdOf(stats));
     const applying = records.find(t => t.type === JournalRecordType.Applying);
-    if (Object.isNull(change) || Object.isUndefined(applying))
-      return change;
+    if (Object.isNull(change))
+      return null;
+    if (Object.isUndefined(applying))
+      return RestorePaths.isFolder(await RestorePaths.lstatAsync(RestorePaths.locationOf(folder, script.staging))) ? change : null;
     const mark = await RestorePaths.lstatAsync(RestoreMark.locationOf(folder, script));
     return !Object.isNull(mark) && RestoreMark.identityOf(mark) === applying.fileId ? change : null;
   }
