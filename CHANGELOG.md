@@ -4,6 +4,11 @@
 
 Each version's section is written by the pull request that changes the version, from the pull requests merged since the previous version; other pull requests don't edit this file.
 
+## 0.0.25
+
+- **A delete says where files may be left:** when a stopped restore is given up and its record can't be read, `leftFolders` names the folders that may still hold what it had moved aside (#291).
+- **An app's runtime part hears it too:** `CheckpointsService.onFilesNotPutBack` tells which files a restore couldn't put back and in which folder they are, also when a later call finishes or undoes a stopped restore (#293).
+
 ## 0.0.24
 
 - **Your changes stay when a restore is finished or undone:** a file you edited, replaced or added since is never deleted or overwritten. A version that can't go back to its place is in the folder "Files not put back" (#272).
