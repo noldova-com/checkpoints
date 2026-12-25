@@ -78,7 +78,13 @@ export class FsmonitorWatch implements WatchHandle {
     return null;
   }
 
+  // Asks the daemon to quit, as `git fsmonitor--daemon stop` does, and stops its process at the same time: on Windows no
+  // signal reaches it, so without the question Desktop would wait its whole grace period for it and then end it. The
+  // question's answer isn't waited for: a daemon that doesn't quit is ended after the grace period. A daemon that has
+  // exited isn't asked, since another one could listen at the endpoint by then.
   public async close(): Promise<void> {
+    if (!this.isEnded)
+      void this.query(this.endpoint.path, Resources.fsmonitorQuitCommand);
     this.isEnded = true;
     await this.program.stopAsync().catch(() => undefined);
     await this.endpoint.closeAsync();

@@ -159,7 +159,7 @@ describe("FsmonitorWatch", { concurrency: true }, () => {
     assert.deepEqual([notes.reasons, daemon.asked.length, notes.noted], [["Git's fsmonitor daemon exited."], 1, []]);
   });
 
-  it("stops the daemon when closed, without telling of a loss or asking anything after", async () => {
+  it("asks the daemon to quit and stops it when closed, without telling of a loss or asking anything after", async () => {
     const daemon = new Daemon(new FsmonitorAnswer("t1", []));
     const notes = new Notes();
     const watch = await FsmonitorWatch.openAsync(daemon.start, plain, daemon.query, notes.note, notes.lose, new ManualClock(), 0);
@@ -169,7 +169,31 @@ describe("FsmonitorWatch", { concurrency: true }, () => {
     await setImmediate();
     await watch?.flushAsync();
 
-    assert.deepEqual([daemon.stops, notes.lost, daemon.asked.length], [1, 0, 1]);
+    assert.deepEqual([daemon.stops, notes.lost, daemon.asked], [1, 0, ["endpoint builtin:none", "endpoint quit"]]);
+  });
+
+  it("stops the daemon when closed though it never answers the question to quit", async () => {
+    const daemon = new Daemon(new FsmonitorAnswer("t1", []));
+    const asked: string[] = [];
+    const watch = await FsmonitorWatch.openAsync(daemon.start, plain, async (endpoint, token) => {
+      asked.push(token);
+      return token === "quit" ? await new Promise<null>(() => undefined) : await daemon.query(endpoint, token);
+    }, () => undefined, () => undefined, new ManualClock(), 0);
+
+    await watch?.close();
+
+    assert.deepEqual([asked, daemon.stops], [["builtin:none", "quit"], 1]);
+  });
+
+  it("asks no daemon to quit when closed once its own has exited, as another could listen by then", async () => {
+    const daemon = new Daemon(new FsmonitorAnswer("t1", []));
+    const watch = await FsmonitorWatch.openAsync(daemon.start, plain, daemon.query, () => undefined, () => undefined, new ManualClock(), 0);
+    daemon.exit(new ProcessExit(1, null));
+    await setImmediate();
+
+    await watch?.close();
+
+    assert.deepEqual(daemon.asked, ["endpoint builtin:none"]);
   });
 
   it("closes without a failure when stopping the daemon fails", async () => {

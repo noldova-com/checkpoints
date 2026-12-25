@@ -987,4 +987,25 @@ describe("GitRunner's fsmonitor daemon", () => {
       [["fsmonitor--daemon", "run"], store.folder, store.gitFolder, folder]);
     assert.deepEqual([started.length, (await readdir(folder)).sort(), lost, Object.isUndefined(exit)], [1, [".git", "a.txt", "sub"], 0, false]);
   });
+
+  // Nothing stops the process here, so it's the question alone that ends it, however long a loaded machine takes.
+  it("runs the shipped Git's fsmonitor daemon until it's asked to quit, which ends it by itself", async t => {
+    const [git, store] = await startAsync(t);
+    const folder = path.join(path.dirname(store.folder), "quitting");
+    await mkdir(folder);
+    const started: OwnedProcess[] = [];
+    const endpoint = await FsmonitorEndpoint.openAsync(store.gitFolder, process.platform);
+    const watch = await FsmonitorWatch.openAsync(async () => {
+      const program = await git.startDaemonAsync(store, await realpath(store.gitFolder), await realpath(folder));
+      started.push(program);
+      return program;
+    }, endpoint, async (path, token) => await FsmonitorClient.queryAsync(path, token, hangMilliseconds), () => undefined, () => undefined, Clock.system, 0,
+    hangMilliseconds / Resources.fsmonitorStartMilliseconds);
+    t.after(async () => await watch?.close());
+
+    const answer = await FsmonitorClient.queryAsync(endpoint.path, Resources.fsmonitorQuitCommand, hangMilliseconds);
+    const exit = await started[0]?.exited;
+
+    assert.deepEqual([Object.isNull(watch), answer, exit?.code, exit?.signal], [false, null, 0, null]);
+  });
 });
