@@ -4,6 +4,16 @@
 
 Each version's section is written by the pull request that changes the version, from the pull requests merged since the previous version; other pull requests don't edit this file.
 
+## 0.0.24
+
+- **Your changes stay when a restore is finished or undone:** a file you edited, replaced or added since is never deleted or overwritten. A version that can't go back to its place is in the folder "Files not put back" (#272).
+- **Files that couldn't be put back are named:** the result of a restore and the new event `checkpoints.filesNotPutBack` say which folder they are in, the event also for a restore that ends later (#281).
+- **A deleted folder stays deleted:** a stopped restore no longer makes its folder again, and goes on once the folder is back (#273).
+- **A stopped restore survives a new drive number:** it finds its folder again after a restart, or after its drive was connected again, and goes on (#284).
+- **A stopped restore can be finished on request:** the storage list says which folders have one, and `checkpoints.finishRestore` finishes or undoes it and says how that ended (#274).
+- **Checkpoints can be deleted despite a stopped restore:** only when the caller chooses it with `givesUpRestore`, and the files the restore had moved aside go to "Files not put back" first (#274).
+- The `@noldova/context.*` peers start at 0.0.21, up from 0.0.20 (#275).
+
 ## 0.0.23
 
 - The first checkpoint of a large folder is faster, and leaves nothing out. A capture stores each file whole, without comparing it with the file before it: 1,000 MiB of text took 10 s instead of 17 on Windows, 5 instead of 12 on Linux and 5 instead of 10 on macOS. The weekly clean-up compares the files in the background, with one thread and a memory limit, so files that are alike take little space again. It does that only once a store has grown by 10 MiB, or by a tenth if that's more, and one that was stopped waits before its next try. Until its first full clean-up, a new store can be larger than before. `housekeeping.json` is now at format version 2; version 1 is still read (#1).
