@@ -14,6 +14,7 @@ import { Git } from "./services/git.ts";
 import { NpmCommand } from "./services/npm-command.ts";
 import { PackageBuild } from "./services/package-build.ts";
 import { PackagePacker } from "./services/package-packer.ts";
+import { PeerPinCheck } from "./services/peer-pin-check.ts";
 import { ProcessRunner } from "./services/process-runner.ts";
 import { Release } from "./services/release.ts";
 import { WorkspaceBuild } from "./services/workspace-build.ts";
@@ -47,7 +48,8 @@ else {
       Resources.npmTimeout);
   const checkReleaseAsync = (version: string, commit: string): Promise<number> =>
     new Release(root, runner, process.env, process.stdout).runAsync([Resources.checkCommand, Resources.archivesFolder, version, commit]);
-  const checked = installed !== 0 ? installed : await new PackageBuild(layout, report).runAsync();
+  const named = installed !== 0 ? installed : await new PackageBuild(layout, report).runAsync();
+  const checked = named !== 0 ? named : await new PeerPinCheck(root, report).runAsync();
   process.exitCode = checked !== 0
     ? checked
     : await new WorkspaceBuild(root, layout, new PackagePacker(root, runner, npm, report), npm, process.env, Resources.formatHostTarget(process.platform, process.arch), report,
