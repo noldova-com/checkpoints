@@ -209,9 +209,9 @@ describe("CheckpointsHost, a stopped restore", () => {
   });
 
   // A stopped restore that can't be ended, which another program took a file from that it had moved aside.
-  const loseAsideAsync = async (t: TestContext): Promise<StoppedRun> => {
+  const loseAsideAsync = async (t: TestContext, relativePath: string = "i.txt"): Promise<StoppedRun> => {
     const stopped = await StoppedRun.stopAsync(t, StopPoint.afterFirst(JournalRecordType.Created));
-    await rm(await RestoreFolder.of(stopped.harness).asideOfAsync("i.txt"));
+    await rm(await RestoreFolder.of(stopped.harness).asideOfAsync(relativePath));
     holdUp(t);
     return stopped;
   };
@@ -224,6 +224,16 @@ describe("CheckpointsHost, a stopped restore", () => {
 
     assert.deepEqual([deleted.outcome, keptOf(deleted).includes("i.txt"), await harness.fileTextAsync("Files not put back/i.txt")], [DeleteFolderOutcome.Deleted, true, "i"]);
     await RestoreFolder.of(harness).assertCleanAsync();
+  });
+
+  it("writes such a file anew too while the version the restore put in its place is still there", async t => {
+    const { harness } = await loseAsideAsync(t, "a.txt");
+    await harness.writeAsync("a.txt", "a");
+
+    const deleted = await deleteAsync(harness, true);
+
+    assert.deepEqual([deleted.outcome, keptOf(deleted).includes("a.txt")], [DeleteFolderOutcome.Deleted, true]);
+    assert.deepEqual([await harness.fileTextAsync("a.txt"), await harness.fileTextAsync("Files not put back/a.txt")], ["a", "a, changed"]);
   });
 
   it("writes no second one of a file that the rollback already made again at its place, unless a stop cut that one off", async t => {
