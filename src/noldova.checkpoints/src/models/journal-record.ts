@@ -70,6 +70,10 @@ export class JournalRecord {
     return new JournalRecord(type, null, null, path, null, null, null);
   }
 
+  public static movedOut(path: string, fileId: string): JournalRecord {
+    return new JournalRecord(JournalRecordType.MovedOut, null, null, path, null, fileId, null);
+  }
+
   public static renamed(path: string, from: string): JournalRecord {
     return new JournalRecord(JournalRecordType.Renamed, null, null, path, from, null, null);
   }

@@ -68,6 +68,8 @@ export { DeleteFolderRequest } from "../models/delete-folder-request.ts";
 export { DeleteFolderResult } from "../models/delete-folder-result.ts";
 export { DeleteStorageRequest } from "../models/delete-storage-request.ts";
 export { DiffTarget } from "../models/diff-target.ts";
+export { FilesNotPutBackEvent } from "../models/files-not-put-back-event.ts";
+export { FilesNotPutBack } from "../models/files-not-put-back.ts";
 export { FolderReference } from "../models/folder-reference.ts";
 export { FolderUsage } from "../models/folder-usage.ts";
 export { KeepReason } from "../models/keep-reason.ts";

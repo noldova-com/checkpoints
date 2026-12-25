@@ -275,6 +275,7 @@ export class Resources {
   public static readonly noldovaField: string = "noldova";
   public static readonly noMatchPattern: string = "(?!)";
   public static readonly noStepIndex: number = -1;
+  public static readonly movedOutRecord: string = "MovedOut";
   public static readonly notPutBackPattern: RegExp = /^Files not put back(?: \d+)?$/;
   public static readonly ntfsRepositoryPattern: RegExp = /^(?:\.git|git~1)[. ]*(?::.*)?$/i;
   public static readonly nulByte: number = 0;

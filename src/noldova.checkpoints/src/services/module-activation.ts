@@ -17,6 +17,7 @@ import {
   CompareRequest,
   DeleteFolderRequest,
   DeleteStorageRequest,
+  FilesNotPutBackEvent,
   ListRequest,
   PreviewRequest,
   ReadRequest,
@@ -44,9 +45,10 @@ export class ModuleActivation {
     const build = await new GitBuildLocator(import.meta.dirname).locateAsync(process.platform, process.arch);
     const restored = context.declareEvent(RestoredEvent.event);
     const heldUp = context.declareEvent(RestoreHeldUpEvent.event);
+    const notPutBack = context.declareEvent(FilesNotPutBackEvent.event);
     const paused = context.declareEvent(CapturePausedEvent.event);
     const resumed = context.declareEvent(CaptureResumedEvent.event);
-    const service = new CheckpointsHost(context, build, process.platform, restored, heldUp, paused, resumed, t => new RestoreJournal(t), FreeSpace.hasRoomAsync, link,
+    const service = new CheckpointsHost(context, build, process.platform, restored, heldUp, notPutBack, paused, resumed, t => new RestoreJournal(t), FreeSpace.hasRoomAsync, link,
       FreeSpace.readAsync, rename, rm, lstat, openWatch, new HomeFolder(homedir()), clock);
     context.publishService(CheckpointsNames.service, service);
     context.registerMethod(CaptureRequest.method, { handleAsync: async t => (await service.captureAsync(ModuleActivation.request(() => CaptureRequest.fromJson(t.payload)), t.signal)).toJson() });

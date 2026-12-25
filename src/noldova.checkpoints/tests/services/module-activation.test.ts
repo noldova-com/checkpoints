@@ -84,7 +84,7 @@ describe("ModuleActivation", { concurrency: true }, () => {
       "checkpoints.capture", "checkpoints.compare", "checkpoints.deleteFolder", "checkpoints.deleteStorage", "checkpoints.list", "checkpoints.previewRestore", "checkpoints.read",
       "checkpoints.releaseFolder", "checkpoints.restore", "checkpoints.storage"
     ]);
-    assert.deepEqual([...harness.context.events.keys()].sort(), ["checkpoints.capturePaused", "checkpoints.captureResumed", "checkpoints.restoreHeldUp", "checkpoints.restored"]);
+    assert.deepEqual([...harness.context.events.keys()].sort(), ["checkpoints.capturePaused", "checkpoints.captureResumed", "checkpoints.filesNotPutBack", "checkpoints.restoreHeldUp", "checkpoints.restored"]);
     assert.equal(checkpoint.time.getTime(), harness.clock.now());
   });
 

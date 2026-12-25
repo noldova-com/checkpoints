@@ -3248,6 +3248,13 @@ export declare class RestoreResult {
   public readonly contentSize: number | null;
 
   /**
+   * The folders the restore made for what it couldn't put in its place, such as the earlier version of a file another program
+   * wrote meanwhile, and the files in each; empty when there are none, as nearly always. The wire form holds the field only
+   * when it isn't empty, so a caller from before it was added still reads every other result.
+   */
+  public readonly notPutBack: readonly FilesNotPutBack[];
+
+  /**
    * Whether the restore finished.
    */
   public readonly outcome: RestoreOutcome;
@@ -3273,6 +3280,7 @@ export declare class RestoreResult {
    * @param contentSize The bytes of content to write, when the outcome is {@link RestoreOutcome.TooLarge}, or `null`, the default.
    * @param contentLimit The content limit in bytes, when the outcome is {@link RestoreOutcome.TooLarge}, or `null`, the default.
    * @param undo The plan that undoes the restore, or `null`, the default.
+   * @param notPutBack The folders the restore made for what it couldn't put in its place, none by default.
    * @throws {ProtocolException} Thrown synchronously when the result holds a checkpoint before other than exactly when its outcome is
    * {@link RestoreOutcome.Restored} or {@link RestoreOutcome.RolledBack}, a recovered one or an undo when it isn't Restored, or the content size
    * and its limit other than exactly when it is TooLarge, or a size isn't a whole number of bytes.
@@ -3285,7 +3293,8 @@ export declare class RestoreResult {
    * ```
    */
   public constructor(
-    outcome: RestoreOutcome, before: Checkpoint | null, recovered: Checkpoint | null, contentSize?: number | null, contentLimit?: number | null, undo?: RestorePlan | null);
+    outcome: RestoreOutcome, before: Checkpoint | null, recovered: Checkpoint | null, contentSize?: number | null, contentLimit?: number | null, undo?: RestorePlan | null,
+    notPutBack?: readonly FilesNotPutBack[]);
 
   /**
    * Reads a result from its wire form.
@@ -3756,6 +3765,130 @@ export declare class DeleteFolderResult {
    *
    * const result = new DeleteFolderResult(DeleteFolderOutcome.Deleted);
    * console.log(JSON.stringify(result.toJson()));
+   * ```
+   */
+  public toJson(): JsonObject;
+}
+
+/**
+ * A folder a restore made in the restored folder for what it couldn't put in its place, and the files in it.
+ */
+export declare class FilesNotPutBack {
+  /**
+   * The folder's path, relative to the restored folder: `Files not put back`, or that with a number when the name was taken.
+   */
+  public readonly folder: string;
+
+  /**
+   * The files and links in the folder, each by the path it had in the restored folder, with `/` between its names, in order of
+   * their names. It is empty when the module can't list the folder.
+   */
+  public readonly paths: readonly string[];
+
+  /**
+   * @param folder The folder's path, relative to the restored folder.
+   * @param paths The path each file or link in it had, relative to the restored folder.
+   * @throws {ProtocolException} Thrown synchronously when a path isn't one inside a folder.
+   * @example
+   * ```ts
+   * import { FilesNotPutBack } from "@noldova/checkpoints.protocol";
+   *
+   * const kept = new FilesNotPutBack("Files not put back", ["menu.html"]);
+   * console.log(kept.folder, kept.paths);
+   * ```
+   */
+  public constructor(folder: string, paths: readonly string[]);
+
+  /**
+   * Reads a folder from its wire form.
+   *
+   * @param value The wire form.
+   * @returns The folder.
+   * @throws {JsonException} Thrown synchronously when the value isn't the wire form of the folder: it isn't an object, or a field is missing, of the wrong type or not one the model has.
+   * @throws {ProtocolException} Thrown synchronously when the wire form holds a value the model refuses.
+   * @example
+   * ```ts
+   * import { FilesNotPutBack } from "@noldova/checkpoints.protocol";
+   *
+   * const kept = FilesNotPutBack.fromJson({ folder: "Files not put back", paths: ["menu.html"] });
+   * console.log(kept.paths);
+   * ```
+   */
+  public static fromJson(value: unknown): FilesNotPutBack;
+
+  /**
+   * @returns The wire form.
+   * @example
+   * ```ts
+   * import { FilesNotPutBack } from "@noldova/checkpoints.protocol";
+   *
+   * const kept = new FilesNotPutBack("Files not put back", ["menu.html"]);
+   * console.log(JSON.stringify(kept.toJson()));
+   * ```
+   */
+  public toJson(): JsonObject;
+}
+
+/**
+ * The payload of `checkpoints.filesNotPutBack`, raised when a restore ends, in its own call or in a later operation that finishes or
+ * undoes it, and it left something it couldn't put in its place. A restore that ends in its own call gives the same in
+ * {@link RestoreResult.notPutBack}. After a crash or a cleanup that couldn't finish, a folder can be named again.
+ */
+export declare class FilesNotPutBackEvent {
+  /**
+   * The event's name, `"checkpoints.filesNotPutBack"`.
+   */
+  public static readonly event: string;
+
+  /**
+   * The folder's identity.
+   */
+  public readonly identity: string;
+
+  /**
+   * The folders the restore made for what it couldn't put in its place, and the files in each.
+   */
+  public readonly notPutBack: readonly FilesNotPutBack[];
+
+  /**
+   * @param identity The folder's identity, 1 to 64 lower-case letters, digits or hyphens.
+   * @param notPutBack The folders the restore made for what it couldn't put in its place.
+   * @throws {ProtocolException} Thrown synchronously when the identity isn't one.
+   * @example
+   * ```ts
+   * import { FilesNotPutBack, FilesNotPutBackEvent } from "@noldova/checkpoints.protocol";
+   *
+   * const event = new FilesNotPutBackEvent("project-1", [new FilesNotPutBack("Files not put back", ["menu.html"])]);
+   * console.log(FilesNotPutBackEvent.event, event.notPutBack.length);
+   * ```
+   */
+  public constructor(identity: string, notPutBack: readonly FilesNotPutBack[]);
+
+  /**
+   * Reads an event from its wire form.
+   *
+   * @param value The wire form.
+   * @returns The event.
+   * @throws {JsonException} Thrown synchronously when the value isn't the wire form of the event: it isn't an object, or a field is missing, of the wrong type or not one the model has.
+   * @throws {ProtocolException} Thrown synchronously when the wire form holds a value the model refuses.
+   * @example
+   * ```ts
+   * import { FilesNotPutBackEvent } from "@noldova/checkpoints.protocol";
+   *
+   * const event = FilesNotPutBackEvent.fromJson({ identity: "project-1", notPutBack: [{ folder: "Files not put back", paths: ["menu.html"] }] });
+   * console.log(event.notPutBack);
+   * ```
+   */
+  public static fromJson(value: unknown): FilesNotPutBackEvent;
+
+  /**
+   * @returns The wire form.
+   * @example
+   * ```ts
+   * import { FilesNotPutBack, FilesNotPutBackEvent } from "@noldova/checkpoints.protocol";
+   *
+   * const event = new FilesNotPutBackEvent("project-1", [new FilesNotPutBack("Files not put back", ["menu.html"])]);
+   * console.log(JSON.stringify(event.toJson()));
    * ```
    */
   public toJson(): JsonObject;
@@ -4316,6 +4449,8 @@ export declare abstract class CheckpointsService {
    * checkpoint, so a file another program wrote is never lost; it never writes through a link, never changes a `.git`, and never
    * moves, renames or removes a folder that holds one. A restore that fails rolls back; one interrupted is finished or undone when the folder is next
    * opened. It raises `checkpoints.restored` when it finishes, and `checkpoints.restoreHeldUp` when its rollback can't.
+   * A file it can't put in its place, since another program changed what is there, goes into a new folder at the folder's root,
+   * which the result names, and `checkpoints.filesNotPutBack` too, also when the restore is finished or undone later.
    *
    * @param request The folder and the plan its preview gave.
    * @param signal Stops the call until the restore starts writing its journal; none by default.
