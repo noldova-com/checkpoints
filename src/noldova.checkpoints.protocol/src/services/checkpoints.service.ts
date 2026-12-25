@@ -17,6 +17,7 @@ import type { CompareResult } from "../models/compare-result.ts";
 import type { DeleteFolderRequest } from "../models/delete-folder-request.ts";
 import type { DeleteFolderResult } from "../models/delete-folder-result.ts";
 import type { DeleteStorageRequest } from "../models/delete-storage-request.ts";
+import type { FilesNotPutBackEvent } from "../models/files-not-put-back-event.ts";
 import type { FinishRestoreRequest } from "../models/finish-restore-request.ts";
 import type { FinishRestoreResult } from "../models/finish-restore-result.ts";
 import type { ListRequest } from "../models/list-request.ts";
@@ -47,6 +48,8 @@ export abstract class CheckpointsService {
   public abstract finishRestoreAsync(request: FinishRestoreRequest, signal?: AbortSignal): Promise<FinishRestoreResult>;
 
   public abstract listAsync(request: ListRequest, signal?: AbortSignal): Promise<CheckpointList>;
+
+  public abstract onFilesNotPutBack(listener: (event: FilesNotPutBackEvent) => void | Promise<void>): () => void;
 
   public abstract previewRestoreAsync(request: PreviewRequest, signal?: AbortSignal): Promise<PreviewResult>;
 

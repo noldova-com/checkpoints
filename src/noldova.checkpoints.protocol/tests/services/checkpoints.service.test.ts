@@ -47,6 +47,10 @@ class SampleService extends CheckpointsService {
     return Promise.reject(new Error("Not used."));
   }
 
+  public onFilesNotPutBack(): () => void {
+    return () => undefined;
+  }
+
   public previewRestoreAsync(): Promise<PreviewResult> {
     return Promise.reject(new Error("Not used."));
   }

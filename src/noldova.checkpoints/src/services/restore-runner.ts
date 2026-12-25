@@ -52,6 +52,7 @@ import type { CheckpointCapture } from "./checkpoint-capture.ts";
 import { Failures } from "./failures.ts";
 import type { FolderLimit } from "./folder-limit.ts";
 import type { FreeSpace } from "./free-space.ts";
+import type { NotPutBackReport } from "./not-put-back-report.ts";
 import { PathGuard } from "./path-guard.ts";
 import { RelativePath } from "./relative-path.ts";
 import { RestoreScope } from "./restore-scope.ts";
@@ -72,7 +73,7 @@ export class RestoreRunner {
   private readonly journals: (file: string) => RestoreJournal;
   private readonly limit: FolderLimit;
   private readonly log: IModuleLog;
-  private readonly notPutBack: EventChannel;
+  private readonly notPutBack: NotPutBackReport;
   private readonly planner: RestorePlanner;
   private readonly restored: EventChannel;
   private readonly rollback: RestoreRollback;
@@ -87,7 +88,7 @@ export class RestoreRunner {
     rollback: RestoreRollback,
     restored: EventChannel,
     heldUp: EventChannel,
-    notPutBack: EventChannel,
+    notPutBack: NotPutBackReport,
     log: IModuleLog,
     journals: (file: string) => RestoreJournal,
     hasRoomAsync: typeof FreeSpace.hasRoomAsync,
@@ -291,7 +292,7 @@ export class RestoreRunner {
   private async tellAsync(run: RestoreRun, identity: string): Promise<readonly FilesNotPutBack[]> {
     const kept = await RestoreLeftovers.listAsync(run);
     if (kept.length > 0)
-      this.notPutBack.publish(new FilesNotPutBackEvent(identity, kept).toJson());
+      await this.notPutBack.tellAsync(new FilesNotPutBackEvent(identity, kept));
     return kept;
   }
 
