@@ -14,12 +14,15 @@ import "@noldova/context.core";
 import { PathKind } from "@noldova/checkpoints.protocol";
 import type { IModuleLog } from "@noldova/desktop.runtime";
 
+import { GitExitedException } from "../exceptions/git-exited.exception.ts";
 import { RestoreFolderChangedException } from "../exceptions/restore-folder-changed.exception.ts";
 import { RestorePathChangedException } from "../exceptions/restore-path-changed.exception.ts";
 import { RestorePathOccupiedException } from "../exceptions/restore-path-occupied.exception.ts";
 import { StagedFileMissingException } from "../exceptions/staged-file-missing.exception.ts";
+import { StoreException } from "../exceptions/store.exception.ts";
 import { JournalRecordType } from "../models/journal-record-type.ts";
 import { JournalRecord } from "../models/journal-record.ts";
+import type { LoadedCheckpoint } from "../models/loaded-checkpoint.ts";
 import type { RestoreRun } from "../models/restore-run.ts";
 import type { ScriptStep } from "../models/script-step.ts";
 import { SideFile } from "../models/side-file.ts";
@@ -65,6 +68,42 @@ export class RestoreRollback {
     if (failed.length === 0)
       await this.attemptAsync(run, run.script.staging, failed, () => RestoreLeftovers.endAsync(run, true));
     return [...new Set(failed)];
+  }
+
+  // Keeps, for a restore that is given up, each file it had moved aside that is gone since and isn't back at its own path either: written anew
+  // from the checkpoint taken before the restore, as that goes too. One that checkpoint can't give any more is lost. What a finished restore
+  // removed at its cleanup isn't gone, and a folder's files have steps of their own.
+  public async keepMissingAsync(run: RestoreRun, records: readonly JournalRecord[]): Promise<void> {
+    if (records.some(t => t.type === JournalRecordType.Cleaning) && !records.some(t => t.type === JournalRecordType.RollingBack))
+      return;
+    const gone: ScriptStep[] = [];
+    for (const step of records.filter(t => t.type === JournalRecordType.Aside).map(t => run.script.stepAt(t.readStep())))
+      if (!run.script.folders.has(step.path) && Object.isNull(await RestorePaths.lstatAsync(run.locationOf(step.readAside()))) && !await RestoreLeftovers.isKeptAsync(run, step.path))
+        gone.push(step);
+    if (gone.length === 0)
+      return;
+    const loaded = await this.unlessLostAsync(run, this.loadBeforeAsync(run));
+    if (Object.isNull(loaded))
+      return;
+    for (const step of gone) {
+      const blob = this.beforeOf(run, step, loaded);
+      if (Object.isNull(blob) || await RestorePaths.holdsAsync(run.locationOf(step.path), blob.objectId, blob.kind === PathKind.Link))
+        continue;
+      if (!Object.isNull(await this.unlessLostAsync(run, this.stageAsync(run, [blob]))))
+        await RestoreLeftovers.keepAnyAsync(run, step.path, blob.location);
+    }
+  }
+
+  // What a read of the checkpoint gives, or null when it isn't in the store any more, whole. Any other failure may pass, so it stays one.
+  private async unlessLostAsync<T>(run: RestoreRun, reading: Promise<T>): Promise<T | null> {
+    try {
+      return await reading;
+    }
+    catch (error) {
+      if (error instanceof StoreException || error instanceof GitExitedException)
+        return this.notStaged(run, error.message);
+      throw error;
+    }
   }
 
   private async attemptAsync(run: RestoreRun, at: string, failed: string[], undo: () => Promise<void>): Promise<void> {
@@ -199,24 +238,38 @@ export class RestoreRollback {
   }
 
   private async stageMissingAsync(run: RestoreRun, missing: readonly ScriptStep[]): Promise<readonly StagedStep[] | null> {
-    const loaded = await this.loader.loadCheckpointAsync(run.store, run.script.before, Resources.neverCancelled);
+    const loaded = await this.loadBeforeAsync(run);
     if (Object.isNull(loaded))
-      return this.notStaged(run, Resources.beforeMissingReason);
-    const { record, listing: before } = loaded;
+      return null;
     const staged: StagedStep[] = [];
     for (const step of missing) {
-      const file = before.entryOf(step.path);
-      if (!(file instanceof SideFile))
-        return this.notStaged(run, Resources.formatNoContentReason(step.path));
-      staged.push(new StagedStep(step, new StagedBlob(file.objectId, run.locationOf(`${step.readAside()}${Resources.temporarySuffix}`), file.kind, record.linkKindOf(step.path))));
+      const blob = this.beforeOf(run, step, loaded);
+      if (Object.isNull(blob))
+        return null;
+      staged.push(new StagedStep(step, blob));
     }
-    const blobs = staged.map(t => t.blob);
+    await this.stageAsync(run, staged.map(t => t.blob));
+    return staged;
+  }
+
+  private async loadBeforeAsync(run: RestoreRun): Promise<LoadedCheckpoint | null> {
+    return await this.loader.loadCheckpointAsync(run.store, run.script.before, Resources.neverCancelled) ?? this.notStaged(run, Resources.beforeMissingReason);
+  }
+
+  // A file moved aside as the checkpoint taken before the restore has it, to be staged beside its moved-aside name.
+  private beforeOf(run: RestoreRun, step: ScriptStep, { record, listing }: LoadedCheckpoint): StagedBlob | null {
+    const file = listing.entryOf(step.path);
+    return file instanceof SideFile
+      ? new StagedBlob(file.objectId, run.locationOf(`${step.readAside()}${Resources.temporarySuffix}`), file.kind, record.linkKindOf(step.path))
+      : this.notStaged(run, Resources.formatNoContentReason(step.path));
+  }
+
+  private async stageAsync(run: RestoreRun, blobs: readonly StagedBlob[]): Promise<void> {
     if (!RestorePaths.isFolder(await RestorePaths.lstatAsync(run.locationOf(run.script.staging)))) {
       await run.guard.checkAsync(run.script.staging);
       await mkdir(run.locationOf(run.script.staging));
     }
     await Promise.all(blobs.map(t => rm(t.location, { force: true })));
     await this.stager.stageAsync(run.store, blobs);
-    return staged;
   }
 }

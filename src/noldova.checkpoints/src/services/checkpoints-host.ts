@@ -27,6 +27,9 @@ import {
   type CompareRequest,
   type DeleteFolderRequest,
   type DeleteStorageRequest,
+  type FinishRestoreRequest,
+  type FinishRestoreResult,
+  type FilesNotPutBack,
   type ListRequest,
   type PreviewRequest,
   type ReadRequest,
@@ -146,7 +149,7 @@ export class CheckpointsHost extends CheckpointsService {
       notPutBack, context.log, journals, hasRoomAsync, limit);
     const reads = new StoreReads();
     this.deleter = new FolderDeleter(context.moduleFolder, context.log, renameFolderAsync, removeFolderAsync, reads);
-    this.storage = new StorageReader(t => readdir(t, { withFileTypes: true }), statFileAsync, reads);
+    this.storage = new StorageReader(t => readdir(t, { withFileTypes: true }), statFileAsync, reads, t => this.runner.isStoppedAsync(t));
     this.fileReader = new CheckpointFileReader(git, loader, objects, platform, limit);
     this.moduleFolder = context.moduleFolder;
     this.schedule = new HousekeepingSchedule(this.queue, new StoreHousekeeping(git, readFreeAsync, context.log, clock), context.log, context, clock);
@@ -191,16 +194,24 @@ export class CheckpointsHost extends CheckpointsService {
   public override async deleteFolderAsync(request: DeleteFolderRequest, signal: AbortSignal = Resources.neverCancelled): Promise<DeleteFolderResult> {
     const store = new FolderStore(this.moduleFolder, request.folder.identity);
     return await this.runAsync(store, request.folder.identity, false, Resources.formatDeleteWork(request.folder.path), async stopped => {
+      if (request.givesUpRestore)
+        return await this.giveUpAsync(store, request, stopped);
       if (!await this.runner.recoverAsync(store, request.folder.identity, request.folder.path))
         return new DeleteFolderResult(DeleteFolderOutcome.HeldUp);
-      return await this.deleteStoreAsync(store, stopped);
+      return await this.deleteStoreAsync(store, stopped, []);
     }, signal);
   }
 
   public override async deleteStorageAsync(request: DeleteStorageRequest, signal: AbortSignal = Resources.neverCancelled): Promise<DeleteFolderResult> {
     const store = new FolderStore(this.moduleFolder, request.identity);
     return await this.runAsync(store, request.identity, false, Resources.deleteStorageWork, async stopped =>
-      await this.runner.isHeldUpAsync(store) ? new DeleteFolderResult(DeleteFolderOutcome.HeldUp) : await this.deleteStoreAsync(store, stopped), signal);
+      await this.runner.isHeldUpAsync(store) ? new DeleteFolderResult(DeleteFolderOutcome.HeldUp) : await this.deleteStoreAsync(store, stopped, []), signal);
+  }
+
+  public override async finishRestoreAsync(request: FinishRestoreRequest, signal: AbortSignal = Resources.neverCancelled): Promise<FinishRestoreResult> {
+    const store = new FolderStore(this.moduleFolder, request.folder.identity);
+    return await this.runAsync(store, request.folder.identity, true, Resources.formatRestoreWork(request.folder.path), () =>
+      this.runner.finishStoppedAsync(store, request.folder.identity, request.folder.path), signal);
   }
 
   public override async listAsync(request: ListRequest, signal: AbortSignal = Resources.neverCancelled): Promise<CheckpointList> {
@@ -298,12 +309,17 @@ export class CheckpointsHost extends CheckpointsService {
     void closing.catch(() => undefined);
   }
 
-  private async deleteStoreAsync(store: FolderStore, signal: AbortSignal): Promise<DeleteFolderResult> {
+  private async giveUpAsync(store: FolderStore, request: DeleteFolderRequest, signal: AbortSignal): Promise<DeleteFolderResult> {
+    const kept = await this.runner.giveUpAsync(store, request.folder.identity, request.folder.path);
+    return Object.isNull(kept) ? new DeleteFolderResult(DeleteFolderOutcome.HeldUp) : await this.deleteStoreAsync(store, signal, kept);
+  }
+
+  private async deleteStoreAsync(store: FolderStore, signal: AbortSignal, kept: readonly FilesNotPutBack[]): Promise<DeleteFolderResult> {
     await this.git.stopStoreAsync(store);
     this.lister.forget(store);
     await this.watches.closeAsync(store);
     await this.deleter.deleteAsync(store, signal);
-    return new DeleteFolderResult(DeleteFolderOutcome.Deleted);
+    return new DeleteFolderResult(DeleteFolderOutcome.Deleted, kept);
   }
 
   private stoppedSignalOf(signal: AbortSignal): AbortSignal {

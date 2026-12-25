@@ -57,11 +57,15 @@ export class Resources {
   public static readonly filesNotPutBackEvent: string = "checkpoints.filesNotPutBack";
   public static readonly filesNotPutBackEventModel: string = "FilesNotPutBackEvent";
   public static readonly filesNotPutBackModel: string = "FilesNotPutBack";
+  public static readonly finishRestoreMethod: string = "checkpoints.finishRestore";
+  public static readonly finishRestoreRequestModel: string = "FinishRestoreRequest";
+  public static readonly finishRestoreResultModel: string = "FinishRestoreResult";
   public static readonly folderField: string = "folder";
   public static readonly folderReferenceModel: string = "FolderReference";
   public static readonly foldersField: string = "folders";
   public static readonly folderUsageModel: string = "FolderUsage";
   public static readonly fromField: string = "from";
+  public static readonly givesUpRestoreField: string = "givesUpRestore";
   public static readonly idField: string = "id";
   public static readonly identityField: string = "identity";
   public static readonly identityPattern: RegExp = /^[a-z0-9-]{1,64}$/;
@@ -69,6 +73,7 @@ export class Resources {
   public static readonly invalidIdentity: string = "A folder's identity must be 1 to 64 lower-case letters, digits or hyphens, so it names one store on every file system.";
   public static readonly invalidTime: string = "A checkpoint's time must be a valid date.";
   public static readonly isCutField: string = "isCut";
+  public static readonly isRestoreStoppedField: string = "isRestoreStopped";
   public static readonly isTextField: string = "isText";
   public static readonly keptPathModel: string = "KeptPath";
   public static readonly kindField: string = "kind";
@@ -250,6 +255,10 @@ export class Resources {
 
   public static formatUnknownDeleteFolderOutcome(value: string): string {
     return `"${value}" is not a known delete outcome.`;
+  }
+
+  public static formatUnknownFinishRestoreOutcome(value: string): string {
+    return `"${value}" is not a known outcome of finishing a restore.`;
   }
 
   public static formatUnknownKeepReason(value: string): string {

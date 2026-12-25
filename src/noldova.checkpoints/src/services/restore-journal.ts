@@ -21,6 +21,7 @@ import type { RestoreScript } from "../models/restore-script.ts";
 import { Resources } from "../resources.ts";
 import { Failures } from "./failures.ts";
 import { FolderSync } from "./folder-sync.ts";
+import { RestorePaths } from "./restore-paths.ts";
 
 export class RestoreJournal {
   private static readonly FOLDERS: FolderSync = new FolderSync(process.platform);
@@ -73,6 +74,11 @@ export class RestoreJournal {
     await rename(temporary, this.file);
     await RestoreJournal.syncFolderAsync(path.dirname(this.file));
     this.written.splice(0, this.written.length, ...records);
+  }
+
+  // Whether there is a journal, told without reading it, as a read cuts off a last record that a stop left unwhole.
+  public async existsAsync(): Promise<boolean> {
+    return !Object.isNull(await RestorePaths.lstatAsync(this.file));
   }
 
   public async readAsync(): Promise<JournalReading | null> {

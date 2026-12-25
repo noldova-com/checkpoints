@@ -15,6 +15,7 @@ import {
   CheckpointsService,
   CompareResult,
   DeleteFolderResult,
+  FinishRestoreResult,
   PreviewResult,
   ReadResult,
   RestoreResult,
@@ -35,6 +36,10 @@ class SampleService extends CheckpointsService {
   }
 
   public deleteStorageAsync(): Promise<DeleteFolderResult> {
+    return Promise.reject(new Error("Not used."));
+  }
+
+  public finishRestoreAsync(): Promise<FinishRestoreResult> {
     return Promise.reject(new Error("Not used."));
   }
 

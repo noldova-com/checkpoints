@@ -17,6 +17,8 @@ import type { CompareResult } from "../models/compare-result.ts";
 import type { DeleteFolderRequest } from "../models/delete-folder-request.ts";
 import type { DeleteFolderResult } from "../models/delete-folder-result.ts";
 import type { DeleteStorageRequest } from "../models/delete-storage-request.ts";
+import type { FinishRestoreRequest } from "../models/finish-restore-request.ts";
+import type { FinishRestoreResult } from "../models/finish-restore-result.ts";
 import type { ListRequest } from "../models/list-request.ts";
 import type { PreviewRequest } from "../models/preview-request.ts";
 import type { PreviewResult } from "../models/preview-result.ts";
@@ -41,6 +43,8 @@ export abstract class CheckpointsService {
   public abstract deleteFolderAsync(request: DeleteFolderRequest, signal?: AbortSignal): Promise<DeleteFolderResult>;
 
   public abstract deleteStorageAsync(request: DeleteStorageRequest, signal?: AbortSignal): Promise<DeleteFolderResult>;
+
+  public abstract finishRestoreAsync(request: FinishRestoreRequest, signal?: AbortSignal): Promise<FinishRestoreResult>;
 
   public abstract listAsync(request: ListRequest, signal?: AbortSignal): Promise<CheckpointList>;
 

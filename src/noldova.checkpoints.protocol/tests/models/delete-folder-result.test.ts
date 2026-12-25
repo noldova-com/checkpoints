@@ -9,7 +9,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { DeleteFolderOutcome, DeleteFolderResult, UnknownDeleteFolderOutcomeException } from "@noldova/checkpoints.protocol";
+import { DeleteFolderOutcome, DeleteFolderResult, FilesNotPutBack, UnknownDeleteFolderOutcomeException } from "@noldova/checkpoints.protocol";
 import { JsonException } from "@noldova/context.json";
 
 describe("DeleteFolderResult", { concurrency: true }, () => {
@@ -18,6 +18,15 @@ describe("DeleteFolderResult", { concurrency: true }, () => {
 
     assert.deepEqual(result.toJson(), { outcome: "HeldUp" });
     assert.deepEqual(DeleteFolderResult.fromJson({ outcome: "HeldUp" }), result);
+  });
+
+  it("names what wasn't put back only when there is some", () => {
+    const result = new DeleteFolderResult(DeleteFolderOutcome.Deleted, [new FilesNotPutBack("Files not put back", ["menu.html"])]);
+    const json = { outcome: "Deleted", notPutBack: [{ folder: "Files not put back", paths: ["menu.html"] }] };
+
+    assert.deepEqual(result.toJson(), json);
+    assert.deepEqual(DeleteFolderResult.fromJson(json), result);
+    assert.deepEqual(DeleteFolderResult.fromJson({ outcome: "Deleted" }).notPutBack, []);
   });
 
   it("refuses JSON with another field or an unknown outcome", () => {

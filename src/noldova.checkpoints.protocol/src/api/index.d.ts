@@ -784,6 +784,30 @@ export declare class UnknownDeleteFolderOutcomeException extends ProtocolExcepti
 }
 
 /**
+ * Thrown when a wire value names no outcome of finishing a restore.
+ */
+export declare class UnknownFinishRestoreOutcomeException extends ProtocolException {
+  /**
+   * The wire value, as text.
+   */
+  public readonly value: string;
+
+  /**
+   * Formats the exception's message from its facts.
+   *
+   * @param value The wire value, as text.
+   * @example
+   * ```ts
+   * import { UnknownFinishRestoreOutcomeException } from "@noldova/checkpoints.protocol";
+   *
+   * const exception = new UnknownFinishRestoreOutcomeException("Missing");
+   * console.log(exception.message, exception.value);
+   * ```
+   */
+  public constructor(value: string);
+}
+
+/**
  * Thrown when a wire value names no reason a restore keeps a path.
  */
 export declare class UnknownKeepReasonException extends ProtocolException {
@@ -3393,6 +3417,13 @@ export declare class FolderUsage {
   public readonly identity: string;
 
   /**
+   * Whether a restore of the folder stopped partway and still waits to be finished or undone, by
+   * {@link CheckpointsService.finishRestoreAsync} or by the next call that needs the folder; also when it stopped before it began to
+   * change the folder, and when the module can't read its record of the restore. A restore running now hasn't stopped. The wire form holds the field only when it is `true`.
+   */
+  public readonly isRestoreStopped: boolean;
+
+  /**
    * The folder's absolute path at its last capture, or `null` when the store can't say.
    */
   public readonly path: string | null;
@@ -3401,6 +3432,7 @@ export declare class FolderUsage {
    * @param identity The identity, 1 to 64 lower-case letters, digits and `-`.
    * @param path The folder's absolute path at its last capture, or `null`.
    * @param bytes The space used, a whole number of bytes, 0 or more.
+   * @param isRestoreStopped Whether a restore of the folder stopped partway; `false` by default.
    * @throws {ProtocolException} Thrown synchronously when the identity, the path or the size isn't valid.
    * @example
    * ```ts
@@ -3410,7 +3442,7 @@ export declare class FolderUsage {
    * console.log(usage.bytes);
    * ```
    */
-  public constructor(identity: string, path: string | null, bytes: number);
+  public constructor(identity: string, path: string | null, bytes: number, isRestoreStopped?: boolean);
 
   /**
    * Reads a folder's space used from its wire form.
@@ -3557,7 +3589,15 @@ export declare class DeleteFolderRequest {
   public readonly folder: FolderReference;
 
   /**
+   * Whether to delete the checkpoints also while a restore that stopped in the folder can't be finished or undone. The folder then
+   * stays as the restore left it, and nothing can finish or undo that restore any more. It is `false` unless the caller asks for
+   * it, and the wire form holds the field only when it is `true`.
+   */
+  public readonly givesUpRestore: boolean;
+
+  /**
    * @param folder The folder whose checkpoints to delete.
+   * @param givesUpRestore Whether to delete them also while a stopped restore can't be finished or undone; `false` by default.
    * @example
    * ```ts
    * import { DeleteFolderRequest, FolderReference } from "@noldova/checkpoints.protocol";
@@ -3567,7 +3607,7 @@ export declare class DeleteFolderRequest {
    * console.log(DeleteFolderRequest.method);
    * ```
    */
-  public constructor(folder: FolderReference);
+  public constructor(folder: FolderReference, givesUpRestore?: boolean);
 
   /**
    * Reads a request from its wire form.
@@ -3724,12 +3764,20 @@ export declare class DeleteStorageRequest {
  */
 export declare class DeleteFolderResult {
   /**
+   * The folders a stopped restore left in the restored folder for what it had moved aside and could not put in its place, and the
+   * files in each, when the delete ended or gave up that restore; empty when there are none. The wire form holds the field only
+   * when it isn't empty.
+   */
+  public readonly notPutBack: readonly FilesNotPutBack[];
+
+  /**
    * How the delete ended.
    */
   public readonly outcome: DeleteFolderOutcome;
 
   /**
    * @param outcome How the delete ended.
+   * @param notPutBack The folders a stopped restore left for what it couldn't put in its place, none by default.
    * @example
    * ```ts
    * import { DeleteFolderOutcome, DeleteFolderResult } from "@noldova/checkpoints.protocol";
@@ -3738,7 +3786,7 @@ export declare class DeleteFolderResult {
    * console.log(result.outcome.value);
    * ```
    */
-  public constructor(outcome: DeleteFolderOutcome);
+  public constructor(outcome: DeleteFolderOutcome, notPutBack?: readonly FilesNotPutBack[]);
 
   /**
    * Reads a result from its wire form.
@@ -3889,6 +3937,211 @@ export declare class FilesNotPutBackEvent {
    *
    * const event = new FilesNotPutBackEvent("project-1", [new FilesNotPutBack("Files not put back", ["menu.html"])]);
    * console.log(JSON.stringify(event.toJson()));
+   * ```
+   */
+  public toJson(): JsonObject;
+}
+
+/**
+ * How finishing a stopped restore ended.
+ */
+export declare class FinishRestoreOutcome {
+  /**
+   * Every file is in its place, restored or as before, but the restore's own folder can't be removed yet, so the restore still waits.
+   * The result's one path is that folder.
+   */
+  public static readonly CleanupHeldUp: FinishRestoreOutcome;
+
+  /**
+   * The folder isn't at its path: it was moved or deleted, or its drive isn't connected. Nothing changed, and the restore waits.
+   */
+  public static readonly FolderMissing: FinishRestoreOutcome;
+
+  /**
+   * The restore could be neither finished nor undone, for example while another program holds a file open. The result's paths are
+   * those in the way, and the restore waits.
+   */
+  public static readonly HeldUp: FinishRestoreOutcome;
+
+  /**
+   * No restore of the folder had stopped, so there was nothing to do.
+   */
+  public static readonly NoRestore: FinishRestoreOutcome;
+
+  /**
+   * Another folder is at the path than the one the restore was changing. Nothing changed, and the restore waits.
+   */
+  public static readonly OtherFolder: FinishRestoreOutcome;
+
+  /**
+   * The module can't read its record of the restore, or the list of the folder's files it compares with, so it can't finish or undo it.
+   * Nothing changed.
+   */
+  public static readonly RecordUnreadable: FinishRestoreOutcome;
+
+  /**
+   * The restore finished: every file is as its checkpoint has it, but for what other programs changed since.
+   */
+  public static readonly Restored: FinishRestoreOutcome;
+
+  /**
+   * The restore was undone: what it had changed is as it was before it, but for what other programs changed since.
+   */
+  public static readonly RolledBack: FinishRestoreOutcome;
+
+  /**
+   * The outcome's wire value.
+   */
+  public readonly value: string;
+
+  private constructor();
+
+  /**
+   * Reads an outcome from its wire value.
+   *
+   * @param value The wire value.
+   * @returns The outcome.
+   * @throws {ProtocolException} Thrown synchronously when the value names no outcome.
+   * @example
+   * ```ts
+   * import { FinishRestoreOutcome } from "@noldova/checkpoints.protocol";
+   *
+   * console.log(FinishRestoreOutcome.fromJson("Restored") === FinishRestoreOutcome.Restored);
+   * ```
+   */
+  public static fromJson(value: unknown): FinishRestoreOutcome;
+
+  /**
+   * @returns The outcome's wire value.
+   * @example
+   * ```ts
+   * import { FinishRestoreOutcome } from "@noldova/checkpoints.protocol";
+   *
+   * console.log(FinishRestoreOutcome.HeldUp.toJson());
+   * ```
+   */
+  public toJson(): string;
+}
+
+/**
+ * A request to finish or undo a restore of a folder that stopped partway, the `checkpoints.finishRestore` method.
+ */
+export declare class FinishRestoreRequest {
+  /**
+   * The method's name, `"checkpoints.finishRestore"`.
+   */
+  public static readonly method: string;
+
+  /**
+   * The folder whose restore to finish, at the path it has now.
+   */
+  public readonly folder: FolderReference;
+
+  /**
+   * @param folder The folder whose restore to finish, at the path it has now.
+   * @example
+   * ```ts
+   * import { FolderReference, FinishRestoreRequest } from "@noldova/checkpoints.protocol";
+   *
+   * const folder = new FolderReference("project-1", "/work/project");
+   * const request = new FinishRestoreRequest(folder);
+   * console.log(FinishRestoreRequest.method);
+   * ```
+   */
+  public constructor(folder: FolderReference);
+
+  /**
+   * Reads a request from its wire form.
+   *
+   * @param value The wire form.
+   * @returns The request.
+   * @throws {JsonException} Thrown synchronously when the value isn't the wire form of a request: it isn't an object, or a field is missing, of the wrong type or not one the model has.
+   * @throws {ProtocolException} Thrown synchronously when the wire form holds a value the model refuses.
+   * @example
+   * ```ts
+   * import { FinishRestoreRequest } from "@noldova/checkpoints.protocol";
+   *
+   * const folderJson = { identity: "project-1", path: "/work/project" };
+   * const request = FinishRestoreRequest.fromJson({ folder: folderJson });
+   * console.log(request.folder.identity);
+   * ```
+   */
+  public static fromJson(value: unknown): FinishRestoreRequest;
+
+  /**
+   * @returns The wire form.
+   * @example
+   * ```ts
+   * import { FolderReference, FinishRestoreRequest } from "@noldova/checkpoints.protocol";
+   *
+   * const folder = new FolderReference("project-1", "/work/project");
+   * const request = new FinishRestoreRequest(folder);
+   * console.log(JSON.stringify(request.toJson()));
+   * ```
+   */
+  public toJson(): JsonObject;
+}
+
+/**
+ * What finishing a stopped restore did, the answer to `checkpoints.finishRestore`.
+ */
+export declare class FinishRestoreResult {
+  /**
+   * The folders the restore made for what it couldn't put in its place, and the files in each; empty when there are none.
+   */
+  public readonly notPutBack: readonly FilesNotPutBack[];
+
+  /**
+   * How it ended.
+   */
+  public readonly outcome: FinishRestoreOutcome;
+
+  /**
+   * The paths in the way, relative to the folder, when the outcome is {@link FinishRestoreOutcome.HeldUp}, or the restore's own
+   * folder when it is {@link FinishRestoreOutcome.CleanupHeldUp}; otherwise empty.
+   */
+  public readonly paths: readonly string[];
+
+  /**
+   * @param outcome How it ended.
+   * @param paths The paths in the way, relative to the folder.
+   * @param notPutBack The folders the restore made for what it couldn't put in its place.
+   * @throws {ProtocolException} Thrown synchronously when a path isn't one inside a folder.
+   * @example
+   * ```ts
+   * import { FinishRestoreOutcome, FinishRestoreResult } from "@noldova/checkpoints.protocol";
+   *
+   * const result = new FinishRestoreResult(FinishRestoreOutcome.HeldUp, ["menu.html"], []);
+   * console.log(result.outcome.value, result.paths);
+   * ```
+   */
+  public constructor(outcome: FinishRestoreOutcome, paths: readonly string[], notPutBack: readonly FilesNotPutBack[]);
+
+  /**
+   * Reads a result from its wire form.
+   *
+   * @param value The wire form.
+   * @returns The result.
+   * @throws {JsonException} Thrown synchronously when the value isn't the wire form of a result: it isn't an object, or a field is missing, of the wrong type or not one the model has.
+   * @throws {ProtocolException} Thrown synchronously when the wire form holds a value the model refuses.
+   * @example
+   * ```ts
+   * import { FinishRestoreResult } from "@noldova/checkpoints.protocol";
+   *
+   * const result = FinishRestoreResult.fromJson({ outcome: "Restored", paths: [], notPutBack: [] });
+   * console.log(result.outcome.value);
+   * ```
+   */
+  public static fromJson(value: unknown): FinishRestoreResult;
+
+  /**
+   * @returns The wire form.
+   * @example
+   * ```ts
+   * import { FinishRestoreOutcome, FinishRestoreResult } from "@noldova/checkpoints.protocol";
+   *
+   * const result = new FinishRestoreResult(FinishRestoreOutcome.Restored, [], []);
+   * console.log(JSON.stringify(result.toJson()));
    * ```
    */
   public toJson(): JsonObject;
@@ -4311,10 +4564,15 @@ export declare abstract class CheckpointsService {
    * there is removed when the module next starts. The folder's next capture starts a new store. The module stopping stops the call as
    * its signal would, and waits for it.
    *
+   * A request that gives up the restore deletes the checkpoints also when the restore can't be finished or undone, once that was
+   * tried. What the restore had moved aside goes first into a new folder at the folder's root, which the result names; when that
+   * can't be done, nothing is deleted and the answer is `HeldUp`. A folder that isn't at its path, or another one there, isn't
+   * touched. When the module can't read its record of the restore, the restore's own `.~…` folder stays where it is.
+   *
    * @param request The folder.
    * @param signal Stops the call until the store is moved aside; none by default.
    * @returns The outcome `Deleted`, also for a folder that has no checkpoints, or `HeldUp` while an interrupted restore of the folder
-   *   can't finish.
+   *   can't finish and the request doesn't give it up, or while what it had moved aside can't be brought to safety.
    * @throws {Error} When the system refuses to move the store aside, after trying for about 5 s while it holds a file; the store is
    *   left whole.
    * @example
@@ -4350,6 +4608,29 @@ export declare abstract class CheckpointsService {
    * ```
    */
   public abstract deleteStorageAsync(request: DeleteStorageRequest, signal?: AbortSignal): Promise<DeleteFolderResult>;
+
+  /**
+   * Finishes a restore of the folder that stopped partway, for example when the computer lost power, or undoes it when it can't be
+   * finished. Every call that needs the folder does the same first; this one is for an app that wants to do it on purpose and to
+   * tell the person how it ended. It never changes a folder that isn't the one the restore was changing. What the restore couldn't
+   * put in its place is in the result; `checkpoints.filesNotPutBack`, `checkpoints.restored` and `checkpoints.restoreHeldUp` are
+   * raised as for any other call.
+   *
+   * @param request The folder, at the path it has now.
+   * @param signal Stops the call until it starts; none by default.
+   * @returns How it ended, the paths in the way, and what couldn't be put in its place.
+   * @throws {Error} When the system refuses the module a step of its own, such as reading its store.
+   * @example
+   * ```ts
+   * import { FinishRestoreRequest, FolderReference, type CheckpointsService } from "@noldova/checkpoints.protocol";
+   *
+   * export async function finishAsync(checkpoints: CheckpointsService): Promise<string> {
+   *   const result = await checkpoints.finishRestoreAsync(new FinishRestoreRequest(new FolderReference("project-1", "/work/project")));
+   *   return result.outcome.value;
+   * }
+   * ```
+   */
+  public abstract finishRestoreAsync(request: FinishRestoreRequest, signal?: AbortSignal): Promise<FinishRestoreResult>;
 
   /**
    * Lists a folder's checkpoints.

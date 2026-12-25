@@ -20,6 +20,8 @@ import { StorageReader } from "../../src/services/storage-reader.ts";
 import { StoreReads } from "../../src/services/store-reads.ts";
 import { FailureFixture } from "../fixtures/failure.fixture.ts";
 
+const neverStoppedAsync = async (): Promise<boolean> => await Promise.resolve(false);
+
 describe("StorageReader", { concurrency: true }, () => {
   const uncancelled: AbortSignal = new AbortController().signal;
   const failure = (code: string): FailureFixture => new FailureFixture(`${code} for the test`, code);
@@ -47,7 +49,7 @@ describe("StorageReader", { concurrency: true }, () => {
   it("gives no folders when none was ever captured", async t => {
     const module = await moduleAsync(t);
 
-    assert.deepEqual((await new StorageReader(listAsync, lstat, new StoreReads()).readAsync(module, uncancelled)).folders, []);
+    assert.deepEqual((await new StorageReader(listAsync, lstat, new StoreReads(), neverStoppedAsync).readAsync(module, uncancelled)).folders, []);
   });
 
   it("lists each folder with the sum of its store's files, the largest first and those of one size by identity, with the path folder.json keeps", async t => {
@@ -65,7 +67,7 @@ describe("StorageReader", { concurrency: true }, () => {
     const rank = (name: string): number => order.includes(name) ? order.indexOf(name) : order.length;
     const listFolderAsync = async (folder: string): Promise<Dirent[]> => (await readdir(folder, { withFileTypes: true })).sort((a, b) => rank(a.name) - rank(b.name));
 
-    const listed = await new StorageReader(listFolderAsync, lstat, new StoreReads()).readAsync(module, uncancelled);
+    const listed = await new StorageReader(listFolderAsync, lstat, new StoreReads(), neverStoppedAsync).readAsync(module, uncancelled);
 
     assert.deepEqual(listed.folders, [
       new FolderUsage("large", "/work/large", 3100 + kept),
@@ -80,7 +82,7 @@ describe("StorageReader", { concurrency: true }, () => {
     const broken = await folderFileAsync(module, "broken", "{");
     const relative = await folderFileAsync(module, "relative", JSON.stringify(new FolderRecord("work/relative").toJson()));
 
-    const listed = await new StorageReader(listAsync, lstat, new StoreReads()).readAsync(module, uncancelled);
+    const listed = await new StorageReader(listAsync, lstat, new StoreReads(), neverStoppedAsync).readAsync(module, uncancelled);
 
     assert.deepEqual(listed.folders, [new FolderUsage("relative", null, relative), new FolderUsage("broken", null, broken)]);
   });
@@ -102,7 +104,7 @@ describe("StorageReader", { concurrency: true }, () => {
       return await lstat(file);
     };
 
-    const listed = await new StorageReader(listFolderAsync, statFileAsync, new StoreReads()).readAsync(module, uncancelled);
+    const listed = await new StorageReader(listFolderAsync, statFileAsync, new StoreReads(), neverStoppedAsync).readAsync(module, uncancelled);
 
     assert.deepEqual(listed.folders, [new FolderUsage("kept", null, 10)]);
   });
@@ -111,8 +113,8 @@ describe("StorageReader", { concurrency: true }, () => {
     const module = await moduleAsync(t);
     await fileAsync(module, "a/index", 10);
 
-    await assert.rejects(new StorageReader(async () => { throw failure("EACCES"); }, lstat, new StoreReads()).readAsync(module, uncancelled), { code: "EACCES" });
-    await assert.rejects(new StorageReader(listAsync, async () => { throw failure("EIO"); }, new StoreReads()).readAsync(module, uncancelled), { code: "EIO" });
+    await assert.rejects(new StorageReader(async () => { throw failure("EACCES"); }, lstat, new StoreReads(), neverStoppedAsync).readAsync(module, uncancelled), { code: "EACCES" });
+    await assert.rejects(new StorageReader(listAsync, async () => { throw failure("EIO"); }, new StoreReads(), neverStoppedAsync).readAsync(module, uncancelled), { code: "EIO" });
   });
 
   it("stops before its next entry once its signal aborts, inside a folder too, with the signal's reason", async t => {
@@ -127,7 +129,7 @@ describe("StorageReader", { concurrency: true }, () => {
       return await lstat(file);
     };
 
-    await assert.rejects(new StorageReader(listAsync, lstat, new StoreReads()).readAsync(module, cancelled.signal), /cancelled before it starts/);
-    await assert.rejects(new StorageReader(listAsync, statFileAsync, new StoreReads()).readAsync(module, midway.signal), /cancelled after a file/);
+    await assert.rejects(new StorageReader(listAsync, lstat, new StoreReads(), neverStoppedAsync).readAsync(module, cancelled.signal), /cancelled before it starts/);
+    await assert.rejects(new StorageReader(listAsync, statFileAsync, new StoreReads(), neverStoppedAsync).readAsync(module, midway.signal), /cancelled after a file/);
   });
 });

@@ -27,6 +27,14 @@ describe("FolderUsage", { concurrency: true }, () => {
     assert.deepEqual(FolderUsage.fromJson(usage.toJson()), usage);
   });
 
+  it("says that a restore stopped only when one did", () => {
+    const json = { identity: "a", path: "/", bytes: 1, isRestoreStopped: true };
+
+    assert.deepEqual(new FolderUsage("a", "/", 1, true).toJson(), json);
+    assert.deepEqual(FolderUsage.fromJson(json), new FolderUsage("a", "/", 1, true));
+    assert.equal(FolderUsage.fromJson({ identity: "a", path: "/", bytes: 1 }).isRestoreStopped, false);
+  });
+
   it("refuses an identity, a path or a size that isn't valid", () => {
     assert.throws(() => new FolderUsage("a_b", "/", 0), new InvalidIdentityException("a_b"));
     assert.throws(() => new FolderUsage("a", "project", 0), new InvalidFolderPathException("project"));

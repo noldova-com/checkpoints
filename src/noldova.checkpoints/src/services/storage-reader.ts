@@ -21,11 +21,14 @@ import { StoreFile } from "./store-file.ts";
 import type { StoreReads } from "./store-reads.ts";
 
 export class StorageReader {
+  private readonly isStoppedAsync: (store: FolderStore) => Promise<boolean>;
   private readonly listFolderAsync: (folder: string) => Promise<Dirent[]>;
   private readonly reads: StoreReads;
   private readonly statFileAsync: (file: string) => Promise<{ readonly size: number }>;
 
-  public constructor(listFolderAsync: (folder: string) => Promise<Dirent[]>, statFileAsync: (file: string) => Promise<{ readonly size: number }>, reads: StoreReads) {
+  public constructor(listFolderAsync: (folder: string) => Promise<Dirent[]>, statFileAsync: (file: string) => Promise<{ readonly size: number }>, reads: StoreReads,
+    isStoppedAsync: (store: FolderStore) => Promise<boolean>) {
+    this.isStoppedAsync = isStoppedAsync;
     this.listFolderAsync = listFolderAsync;
     this.reads = reads;
     this.statFileAsync = statFileAsync;
@@ -49,7 +52,7 @@ export class StorageReader {
   private async readFolderAsync(moduleFolder: string, identity: string, signal: AbortSignal): Promise<FolderUsage | null> {
     const store = new FolderStore(moduleFolder, identity);
     const bytes = await this.sumAsync(store.folder, signal);
-    return Object.isNull(bytes) ? null : new FolderUsage(identity, await StorageReader.readPathAsync(store), bytes);
+    return Object.isNull(bytes) ? null : new FolderUsage(identity, await StorageReader.readPathAsync(store), bytes, await this.isStoppedAsync(store));
   }
 
   private async listAsync(folder: string): Promise<Dirent[] | null> {
