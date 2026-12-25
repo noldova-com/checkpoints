@@ -137,11 +137,11 @@ export class RestoreRunner {
     }
     catch (error) {
       this.log.write(Resources.formatRestoreFailed(request.folder.identity, Failures.messageOf(error)));
-      const discarded = await this.discardAsync(run, request.folder.identity, false);
+      const discarded = await this.discardAsync(run, request.folder.identity);
       return discarded.isClosed ? new RestoreResult(RestoreOutcome.RolledBack, before, null, null, null, null, discarded.notPutBack)
         : new RestoreResult(RestoreOutcome.HeldUp, null, null);
     }
-    const finished = await this.finishAsync(run, request.folder.identity, journal.records, false);
+    const finished = await this.finishAsync(run, request.folder.identity, journal.records);
     const undo = request.withUndo && finished.outcome.isRestored ? await this.planUndoAsync(store, request.folder, before, planned, signal) : null;
     return new RestoreResult(finished.outcome, finished.outcome === RestoreOutcome.HeldUp ? null : before, finished.recovered, null, null, undo, finished.notPutBack);
   }
@@ -168,8 +168,8 @@ export class RestoreRunner {
     if (!await this.isInPlaceAsync(run, identity))
       return false;
     if (!reading.records.some(t => t.type === JournalRecordType.Applying))
-      return (await this.discardAsync(run, identity, true)).isClosed;
-    return (await this.finishAsync(run, identity, reading.records, true)).isClosed;
+      return (await this.discardAsync(run, identity)).isClosed;
+    return (await this.finishAsync(run, identity, reading.records)).isClosed;
   }
 
   // Whether the folder a restore is changing is there and still the same one. While it is gone, moved or on a drive that isn't
@@ -187,14 +187,13 @@ export class RestoreRunner {
   }
 
   // Removes the journal of a restore that ended, but only while its folder is there: in a folder that is gone, what a restore put
-  // there or moved aside looks removed though it isn't. The answer names what the restore couldn't put in its place. A later
-  // operation that ended it has no result to name that in, so an event tells it, before the journal goes: a stop in between tells
-  // it again.
-  private async closeAsync(run: RestoreRun, identity: string, outcome: RestoreOutcome, recovered: Checkpoint | null, isLater: boolean): Promise<FinishedRestore> {
+  // there or moved aside looks removed though it isn't. The answer names what the restore couldn't put in its place, and an
+  // event tells the same before the journal goes, as a stop could keep the answer from its caller: a stop in between tells it again.
+  private async closeAsync(run: RestoreRun, identity: string, outcome: RestoreOutcome, recovered: Checkpoint | null): Promise<FinishedRestore> {
     if (!await this.isInPlaceAsync(run, identity))
       return FinishedRestore.HeldUp;
     const kept = await RestoreLeftovers.listAsync(run);
-    if (isLater && kept.length > 0)
+    if (kept.length > 0)
       this.notPutBack.publish(new FilesNotPutBackEvent(identity, kept).toJson());
     await run.journal.removeAsync();
     if (outcome === RestoreOutcome.Restored)
@@ -216,7 +215,7 @@ export class RestoreRunner {
     }
   }
 
-  private async finishAsync(run: RestoreRun, identity: string, records: readonly JournalRecord[], isLater: boolean): Promise<FinishedRestore> {
+  private async finishAsync(run: RestoreRun, identity: string, records: readonly JournalRecord[]): Promise<FinishedRestore> {
     let read = records;
     if (!read.some(t => t.type === JournalRecordType.RollingBack) && !read.some(t => t.type === JournalRecordType.Cleaning)) {
       try {
@@ -232,18 +231,18 @@ export class RestoreRunner {
     if (!await this.isInPlaceAsync(run, identity))
       return FinishedRestore.HeldUp;
     if (!read.some(t => t.type === JournalRecordType.RollingBack) && read.some(t => t.type === JournalRecordType.Cleaning)) {
-      const cleaned = await this.cleanUpAsync(run, identity, read, isLater);
+      const cleaned = await this.cleanUpAsync(run, identity, read);
       if (!Object.isNull(cleaned))
         return cleaned;
     }
     const failed = await this.rollback.rollBackAsync(run, read);
     if (failed.length === 0)
-      return await this.closeAsync(run, identity, RestoreOutcome.RolledBack, null, isLater);
+      return await this.closeAsync(run, identity, RestoreOutcome.RolledBack, null);
     this.heldUp.publish(new RestoreHeldUpEvent(identity, failed).toJson());
     return FinishedRestore.HeldUp;
   }
 
-  private async cleanUpAsync(run: RestoreRun, identity: string, records: readonly JournalRecord[], isLater: boolean): Promise<FinishedRestore | null> {
+  private async cleanUpAsync(run: RestoreRun, identity: string, records: readonly JournalRecord[]): Promise<FinishedRestore | null> {
     let recovered: Checkpoint | null = null;
     try {
       const changed = await this.applier.findChangedAsync(run);
@@ -260,7 +259,7 @@ export class RestoreRunner {
       this.heldUp.publish(new RestoreHeldUpEvent(identity, [run.script.staging]).toJson());
       return new FinishedRestore(RestoreOutcome.Restored, recovered, false, await RestoreLeftovers.listAsync(run));
     }
-    return await this.closeAsync(run, identity, RestoreOutcome.Restored, recovered, isLater);
+    return await this.closeAsync(run, identity, RestoreOutcome.Restored, recovered);
   }
 
   private async keepingIdAsync(run: RestoreRun, records: readonly JournalRecord[]): Promise<string> {
@@ -272,7 +271,7 @@ export class RestoreRunner {
     return id;
   }
 
-  private async discardAsync(run: RestoreRun, identity: string, isLater: boolean): Promise<FinishedRestore> {
+  private async discardAsync(run: RestoreRun, identity: string): Promise<FinishedRestore> {
     try {
       await RestoreLeftovers.endAsync(run, false);
     }
@@ -281,7 +280,7 @@ export class RestoreRunner {
       this.heldUp.publish(new RestoreHeldUpEvent(identity, [run.script.staging]).toJson());
       return FinishedRestore.HeldUp;
     }
-    return await this.closeAsync(run, identity, RestoreOutcome.RolledBack, null, isLater);
+    return await this.closeAsync(run, identity, RestoreOutcome.RolledBack, null);
   }
 
   private static matchesBefore(planned: PlannedRestore, before: Checkpoint, index: ReadonlyMap<string, IndexEntry>): boolean {

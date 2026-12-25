@@ -3830,9 +3830,9 @@ export declare class FilesNotPutBack {
 }
 
 /**
- * The payload of `checkpoints.filesNotPutBack`, raised when a later operation on a folder finishes or undoes a restore that had
- * stopped, and it left something it couldn't put in its place. A restore that ends in its own call gives the same in
- * {@link RestoreResult.notPutBack} instead. After a crash or a cleanup that couldn't finish, a folder can be named again.
+ * The payload of `checkpoints.filesNotPutBack`, raised when a restore ends, in its own call or in a later operation that finishes or
+ * undoes it, and it left something it couldn't put in its place. A restore that ends in its own call gives the same in
+ * {@link RestoreResult.notPutBack}. After a crash or a cleanup that couldn't finish, a folder can be named again.
  */
 export declare class FilesNotPutBackEvent {
   /**
@@ -4450,7 +4450,7 @@ export declare abstract class CheckpointsService {
    * moves, renames or removes a folder that holds one. A restore that fails rolls back; one interrupted is finished or undone when the folder is next
    * opened. It raises `checkpoints.restored` when it finishes, and `checkpoints.restoreHeldUp` when its rollback can't.
    * A file it can't put in its place, since another program changed what is there, goes into a new folder at the folder's root,
-   * which the result names; one finished or undone later raises `checkpoints.filesNotPutBack` with it instead.
+   * which the result names, and `checkpoints.filesNotPutBack` too, also when the restore is finished or undone later.
    *
    * @param request The folder and the plan its preview gave.
    * @param signal Stops the call until the restore starts writing its journal; none by default.

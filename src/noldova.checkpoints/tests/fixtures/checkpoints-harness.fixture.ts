@@ -31,6 +31,7 @@ import {
   type RestorePlan,
   type RestoreResult
 } from "@noldova/checkpoints.protocol";
+import type { JsonValue } from "@noldova/context.json";
 import { EventChannel, ProcessRequest } from "@noldova/desktop.runtime";
 
 import { CheckpointRecord } from "../../src/models/checkpoint-record.ts";
@@ -146,11 +147,11 @@ export class CheckpointsHarness {
     return await this.service.captureAsync(new CaptureRequest(new FolderReference(CheckpointsHarness.identity, this.folder), label, asOf, paths));
   }
 
-  public async createServiceAsync(seams: ServiceSeams): Promise<CheckpointsHost> {
+  public async createServiceAsync(seams: ServiceSeams, onNotPutBack: (event: JsonValue) => void = () => undefined): Promise<CheckpointsHost> {
     const nowhere = (): EventChannel => new EventChannel(() => undefined, () => undefined);
     const build = await new GitBuildLocator(import.meta.dirname).locateAsync(process.platform, process.arch);
     this.clock.tick(1);
-    const service = new CheckpointsHost(this.context, build, process.platform, nowhere(), nowhere(), nowhere(), nowhere(), nowhere(), seams.journals, seams.hasRoom,
+    const service = new CheckpointsHost(this.context, build, process.platform, nowhere(), nowhere(), new EventChannel(onNotPutBack, () => undefined), nowhere(), nowhere(), seams.journals, seams.hasRoom,
       seams.hardLink, seams.readFree, seams.renameFolder, seams.removeFolder, seams.statFile, seams.openWatch, seams.home, this.clock);
     this.stops.push(async () => await service.stopAsync());
     return service;

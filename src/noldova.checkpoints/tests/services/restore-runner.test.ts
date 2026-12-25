@@ -7,7 +7,7 @@
  */
 
 import assert from "node:assert/strict";
-import { appendFileSync, truncateSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, truncateSync, writeFileSync } from "node:fs";
 import { chmod, lstat, mkdir, readdir, readFile, readlink, rename, rm, symlink, utimes, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, it, type TestContext } from "node:test";
@@ -26,6 +26,7 @@ import {
   UnreadPath,
   UnreadReason
 } from "@noldova/checkpoints.protocol";
+import type { JsonValue } from "@noldova/context.json";
 
 import { FolderWalkStalledException } from "../../src/api/index.ts";
 import { JournalRecordType } from "../../src/models/journal-record-type.ts";
@@ -467,6 +468,24 @@ describe("RestoreRunner", { concurrency: true }, () => {
     assert.deepEqual(recorded, [JournalRecordType.Applying, JournalRecordType.Aside]);
     assert.equal(await readFile(path.join(harness.folder, "f.txt"), "utf8"), "bbbb");
     await RestoreFolder.of(harness).assertCleanAsync();
+  });
+
+  it("tells which files it couldn't put back before its journal goes, in the event as in its result", async t => {
+    const harness = await CheckpointsHarness.startAsync(t);
+    const { checkpoint } = await PreparedRestore.prepareAsync(harness);
+    const plan = await harness.planAsync(checkpoint);
+    const journal = path.join(harness.store, "restore.json");
+    const told: (readonly [JsonValue, boolean])[] = [];
+    const service = await harness.createServiceAsync(ServiceSeams.system.withJournals(file => new ScriptedJournal(file, async record => {
+      if (record.type === JournalRecordType.Cleaning)
+        await writeFile(await asideOfAsync(harness, "a.txt"), "written after it was moved aside");
+    })), event => void told.push([event, existsSync(journal)]));
+
+    const result = await harness.restoreAsync(plan, service);
+
+    assert.deepEqual(result.notPutBack, [new FilesNotPutBack("Files not put back", ["a.txt"])]);
+    assert.deepEqual(told, [[{ identity: CheckpointsHarness.identity, notPutBack: result.notPutBack.map(u => u.toJson()) }, true]]);
+    assert.equal(existsSync(journal), false);
   });
 
   it("keeps in a checkpoint what another program wrote to a file after the restore moved it aside", async t => {
