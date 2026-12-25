@@ -6,12 +6,13 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import { readdir, stat } from "node:fs/promises";
+import { readdir, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 
 import "@noldova/context.core";
 import { DataDirectory } from "@noldova/desktop.runtime";
 
+import { DatabasePlaces } from "../models/database-places.ts";
 import { ReadFailure } from "../models/read-failure.ts";
 import { Resources } from "../resources.ts";
 
@@ -30,6 +31,10 @@ export class AppDatabases {
     return new Set(ids.filter(t => !Object.isNull(t)));
   }
 
+  public async placesInAsync(folder: string): Promise<DatabasePlaces> {
+    return new DatabasePlaces(await AppDatabases.resolveAsync(this.directory.root), await AppDatabases.resolveAsync(folder));
+  }
+
   private static async fileIdOfAsync(location: string): Promise<string | null> {
     const found = await stat(location, { bigint: true }).catch((t: unknown) => ReadFailure.of(t));
     return found instanceof ReadFailure ? null : Resources.formatFileId(found.dev, found.ino);
@@ -38,6 +43,11 @@ export class AppDatabases {
   private static async namesInAsync(folder: string): Promise<readonly string[]> {
     const names = await readdir(folder).catch((t: unknown) => ReadFailure.of(t));
     return names instanceof ReadFailure ? [] : names;
+  }
+
+  private static async resolveAsync(folder: string): Promise<string> {
+    const found = await realpath(folder).catch((t: unknown) => ReadFailure.of(t));
+    return found instanceof ReadFailure ? folder : found;
   }
 
   private async locationsAsync(): Promise<readonly string[]> {

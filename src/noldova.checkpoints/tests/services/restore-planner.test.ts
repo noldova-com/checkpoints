@@ -12,7 +12,9 @@ import path from "node:path";
 import { describe, it } from "node:test";
 
 import "@noldova/context.core";
-import { ChangeSide, KeepReason, KeptPath, PathKind, PreviewOutcome, RestoreAction, RestoreStep, type RestorePlan } from "@noldova/checkpoints.protocol";
+import {
+  CaptureRequest, ChangeSide, FolderReference, KeepReason, KeptPath, PathKind, PreviewOutcome, PreviewRequest, RestoreAction, RestoreOutcome, RestoreRequest, RestoreStep, type RestorePlan
+} from "@noldova/checkpoints.protocol";
 
 import { AccessFixture } from "../fixtures/access.fixture.ts";
 import { CheckpointsHarness } from "../fixtures/checkpoints-harness.fixture.ts";
@@ -237,5 +239,26 @@ describe("RestorePlanner", { concurrency: true }, () => {
       [PreviewOutcome.CheckpointMissing, null], [PreviewOutcome.CheckpointMissing, null], [PreviewOutcome.FolderMissing, null],
       [PreviewOutcome.FolderMissing, null], [PreviewOutcome.HeldUp, null]
     ]);
+  });
+
+  it("never puts back the file SQLite kept beside one of the app's databases when the checkpoint was taken, and names it among the paths that stay", async t => {
+    const harness = await CheckpointsHarness.startAsync(t);
+    const notes = path.join(harness.dataFolder, "modules", "notes");
+    const reference = new FolderReference("notes", notes);
+    await mkdir(notes, { recursive: true });
+    await writeFile(path.join(notes, "a.txt"), "alpha");
+    await writeFile(path.join(notes, "notes.sqlite-wal"), "earlier changes");
+    const { checkpoint } = await harness.service.captureAsync(new CaptureRequest(reference, null));
+    await rm(path.join(notes, "notes.sqlite-wal"));
+    await writeFile(path.join(notes, "notes.sqlite"), "a newer database");
+    await writeFile(path.join(notes, "a.txt"), "changed");
+
+    const plan = planOf((await harness.service.previewRestoreAsync(new PreviewRequest(reference, checkpoint?.id ?? CheckpointsHarness.unknownId, null))).plan);
+    const restored = await harness.service.restoreAsync(new RestoreRequest(reference, plan));
+
+    assert.deepEqual(plan.stays, [new KeptPath("notes.sqlite", KeepReason.Unread), new KeptPath("notes.sqlite-wal", KeepReason.Unread)]);
+    assert.deepEqual(plan.steps.map(u => u.path), ["a.txt"]);
+    assert.equal(restored.outcome, RestoreOutcome.Restored);
+    assert.deepEqual([(await readdir(notes)).sort(), await readFile(path.join(notes, "a.txt"), "utf8")], [["a.txt", "notes.sqlite"], "alpha"]);
   });
 });

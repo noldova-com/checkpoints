@@ -47,7 +47,9 @@ describe("AppDatabases", { concurrency: true }, () => {
 
   it("finds none in a data directory that isn't there", async t => {
     const root = await rootAsync(t);
+    const databases = new AppDatabases(path.join(root, "gone", "modules", "checkpoints"));
 
-    assert.deepEqual([...await new AppDatabases(path.join(root, "gone", "modules", "checkpoints")).fileIdsAsync()], []);
+    assert.deepEqual([...await databases.fileIdsAsync()], []);
+    assert.equal((await databases.placesInAsync(path.join(root, "gone"))).includes("modules/notes/notes.sqlite"), true);
   });
 });

@@ -148,7 +148,7 @@ export class CheckpointsHost extends CheckpointsService {
     const stager = new BlobStager(git);
     const describer = new ChangeDescriber(objects, limit);
     this.comparer = new CheckpointComparer(loader, describer, this.watches, limit);
-    this.planner = new RestorePlanner(loader, describer, this.watches, limit);
+    this.planner = new RestorePlanner(loader, describer, this.watches, limit, databases);
     this.notPutBack = new NotPutBackReport(notPutBack, context.moduleFolder, context.log);
     this.runner = new RestoreRunner(this.planner, this.capture, stager, new RestoreApplier(walker, platform, hardLinkAsync), new RestoreRollback(loader, stager, context.log, hardLinkAsync), restored, heldUp,
       this.notPutBack, context.log, journals, hasRoomAsync, limit);

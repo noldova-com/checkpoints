@@ -2582,7 +2582,7 @@ export declare class KeepReason {
   public static readonly Ignored: KeepReason;
 
   /**
-   * The checkpoint couldn't read the path, so it keeps no content for it.
+   * The checkpoint couldn't read the path, so it keeps no content for it, or the path is the place of one of the app's own databases, which a restore never writes.
    */
   public static readonly Unread: KeepReason;
 

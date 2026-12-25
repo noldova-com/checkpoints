@@ -105,6 +105,7 @@ export class Resources {
   public static readonly daemonRunArgument: string = "run";
   public static readonly databaseExtension: string = ".sqlite";
   public static readonly databaseFileSuffixes: readonly string[] = ["", "-wal", "-shm", "-journal"];
+  public static readonly databasePlacePattern: RegExp = /^(?:(?:ownership|desktop)\.sqlite|backups\/\.backup-guard|modules\/[^/]+\/[^/]+\.sqlite)(?:-wal|-shm|-journal)?$/iu;
   public static readonly deletedFolder: string = "deleted";
   public static readonly deletedSign: string = "-";
   public static readonly deleteStorageWork: string = "Deleting a folder's checkpoints.";
