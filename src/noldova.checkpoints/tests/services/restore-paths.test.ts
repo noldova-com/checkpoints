@@ -15,6 +15,7 @@ import { describe, it, type TestContext } from "node:test";
 
 import { RestorePathInTheWayException } from "../../src/exceptions/restore-path-in-the-way.exception.ts";
 import { RestoreStepFailedException } from "../../src/exceptions/restore-step-failed.exception.ts";
+import { FolderFileReader } from "../../src/services/folder-file.reader.ts";
 import { RestorePaths } from "../../src/services/restore-paths.ts";
 import { AccessFixture } from "../fixtures/access.fixture.ts";
 import { FailureFixture } from "../fixtures/failure.fixture.ts";
@@ -161,6 +162,76 @@ describe("RestorePaths", { concurrency: true }, () => {
     await RestorePaths.placeAsync("part.txt", path.join(folder, "staged"), staged, path.join(folder, "part.txt"), taken, noRecordAsync, noHardLinksAsync, [RestorePaths.fileIdOf(staged), part]);
     assert.deepEqual((await readdir(folder)).sort(), ["part.txt", "same-bytes.txt", "same-size.txt"]);
     assert.equal(await readFile(path.join(folder, "part.txt"), "utf8"), "new");
+  });
+
+  it("never removes a copy the journal recorded that holds more than the start of the item", async t => {
+    const folder = await folderAsync(t);
+    await writeFile(path.join(folder, "staged"), "new");
+    await writeFile(path.join(folder, "a.txt"), "new, changed since");
+    const staged = await lstat(path.join(folder, "staged"), { bigint: true });
+    const copy = RestorePaths.fileIdOf(await lstat(path.join(folder, "a.txt"), { bigint: true }));
+
+    await assert.rejects(RestorePaths.placeAsync("a.txt", path.join(folder, "staged"), staged, path.join(folder, "a.txt"), taken, noRecordAsync, noHardLinksAsync, [copy]),
+      (error: unknown) => error instanceof RestorePathInTheWayException);
+    assert.deepEqual([await readFile(path.join(folder, "a.txt"), "utf8"), await readFile(path.join(folder, "staged"), "utf8")], ["new, changed since", "new"]);
+  });
+
+  it("leaves a copy whose record fails when another program wrote to it meanwhile", async t => {
+    const folder = await folderAsync(t);
+    await writeFile(path.join(folder, "staged"), "new");
+    const staged = await lstat(path.join(folder, "staged"), { bigint: true });
+    const failAsync = async (): Promise<void> => {
+      await writeFile(path.join(folder, "a.txt"), "another program's");
+      throw new FailureFixture("ENOSPC: no space left on device", "ENOSPC");
+    };
+
+    await assert.rejects(RestorePaths.placeAsync("a.txt", path.join(folder, "staged"), staged, path.join(folder, "a.txt"), taken, failAsync, noHardLinksAsync, []));
+
+    assert.deepEqual([await readFile(path.join(folder, "a.txt"), "utf8"), await readFile(path.join(folder, "staged"), "utf8")], ["another program's", "new"]);
+  });
+
+  it("tells a file or link that holds exactly what an object id names from another kind, another content, and nothing", { skip: withoutLinks }, async t => {
+    const folder = await folderAsync(t);
+    const location = path.join(folder, "item");
+    const id = FolderFileReader.linkIdOf(Buffer.from("to/there"));
+
+    assert.equal(await RestorePaths.holdsAsync(location, id, false), false);
+    await writeFile(location, "to/there");
+    assert.deepEqual([await RestorePaths.holdsAsync(location, id, false), await RestorePaths.holdsAsync(location, id, true)], [true, false]);
+    await writeFile(location, "to/here!");
+    assert.equal(await RestorePaths.holdsAsync(location, id, false), false);
+    await rm(location);
+    await symlink("to/there", location, "file");
+    assert.deepEqual([await RestorePaths.holdsAsync(location, id, true), await RestorePaths.holdsAsync(location, id, false)], [true, false]);
+    await rm(location);
+    await symlink("to/here!", location, "file");
+    assert.equal(await RestorePaths.holdsAsync(location, id, true), false);
+  });
+
+  it("places a link by the bytes of its target, also when they aren't UTF-8, and tells such targets apart", { skip: process.platform === "linux" ? false : "only Linux keeps a target that isn't UTF-8" }, async t => {
+    const folder = await folderAsync(t);
+    const target = Buffer.from([0x63, 0x61, 0x66, 0xe9]);
+    await symlink(target, path.join(folder, "staged"));
+    const staged = await lstat(path.join(folder, "staged"), { bigint: true });
+
+    await symlink(Buffer.from([0x63, 0x61, 0x66, 0xe8]), path.join(folder, "other"));
+    await assert.rejects(RestorePaths.placeAsync("other", path.join(folder, "staged"), staged, path.join(folder, "other"), taken, noRecordAsync, link, []),
+      (error: unknown) => error instanceof RestorePathInTheWayException);
+    await RestorePaths.placeAsync("n", path.join(folder, "staged"), staged, path.join(folder, "n"), taken, noRecordAsync, link, []);
+
+    assert.deepEqual(await readlink(path.join(folder, "n"), "buffer"), target);
+  });
+
+  it("never takes an empty file for a link the journal recorded, though it has the link's file id", { skip: withoutLinks }, async t => {
+    const folder = await folderAsync(t);
+    await LinkFixture.symlinkAsync("target", path.join(folder, "staged"), "file");
+    await writeFile(path.join(folder, "link"), "");
+    const fileId = RestorePaths.fileIdOf(await lstat(path.join(folder, "link"), { bigint: true }));
+
+    await assert.rejects(RestorePaths.placeAsync("link", path.join(folder, "staged"), await lstat(path.join(folder, "staged"), { bigint: true }), path.join(folder, "link"),
+      taken, noRecordAsync, link, [fileId]), (error: unknown) => error instanceof RestorePathInTheWayException);
+
+    assert.equal((await lstat(path.join(folder, "link"))).isFile(), true);
   });
 
   it("fails a file whose new name is on another volume, as a rename there would", async t => {

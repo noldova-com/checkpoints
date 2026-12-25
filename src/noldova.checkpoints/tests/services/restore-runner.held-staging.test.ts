@@ -47,7 +47,8 @@ describe("RestoreRunner, staging held", () => {
 
         await AccessFixture.allowRemovingAsync(held);
         assert.equal((await harness.captureAsync(null)).outcome, CaptureOutcome.Captured);
-        assert.deepEqual(await harness.snapshotAsync(), now);
+        const kept = [["Files not put back", null], ["Files not put back/held", null], ["Files not put back/held/x.txt", Buffer.from("held by another program").toString("base64")]] as const;
+        assert.deepEqual(new Map(await harness.snapshotAsync()), new Map([...now, ...kept]));
         await RestoreFolder.of(harness).assertCleanAsync();
       }
       finally {

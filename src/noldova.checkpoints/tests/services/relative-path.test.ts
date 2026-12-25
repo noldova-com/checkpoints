@@ -21,4 +21,8 @@ describe("RelativePath", { concurrency: true }, () => {
     assert.equal(RelativePath.parentOf("src/lib/a.txt"), "src/lib");
     assert.equal(RelativePath.parentOf("a.txt"), "");
   });
+
+  it("tells the folder itself and what is in it from the rest, a longer name too", () => {
+    assert.deepEqual(["src", "src/lib/a.txt", "src2/a.txt", "a.txt"].map(t => RelativePath.isWithin(t, "src")), [true, true, false, false]);
+  });
 });

@@ -8,7 +8,7 @@
 
 import assert from "node:assert/strict";
 import { appendFileSync, truncateSync, writeFileSync } from "node:fs";
-import { chmod, lstat, mkdir, readdir, readFile, rename, rm, symlink, utimes, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdir, readdir, readFile, readlink, rename, rm, symlink, utimes, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, it, type TestContext } from "node:test";
 
@@ -64,6 +64,8 @@ const releaseAsync = async (held: string): Promise<void> => {
 const sorted = (entries: readonly (readonly [string, string | null])[]): readonly (readonly [string, string | null])[] =>
   [...entries].sort(([t], [u]) => Buffer.compare(Buffer.from(t), Buffer.from(u)));
 const base64 = (text: string): string => Buffer.from(text).toString("base64");
+const notPutBack = (entries: readonly (readonly [string, string | null])[], folders: readonly string[], file: string, text: string): readonly (readonly [string, string | null])[] =>
+  sorted([...entries, ...["", ...folders].map(t => [`Files not put back${t}`, null] as const), [`Files not put back/${file}`, base64(text)]]);
 
 const rewritingInPlace = (harness: CheckpointsHarness, relativePath: string, text: string, time: number): (record: JournalRecord) => Promise<void> =>
   RestoreFolder.of(harness).rewritingInPlace(relativePath, text, time);
@@ -480,6 +482,7 @@ describe("RestoreRunner", { concurrency: true }, () => {
     assert.equal(result.outcome, RestoreOutcome.Restored);
     assert.equal(result.recovered?.label, "Recovered after restore");
     assert.equal(await readFile(path.join(harness.folder, "a.txt"), "utf8"), "a");
+    assert.equal(await harness.fileTextAsync("Files not put back/a.txt"), "written after it was moved aside");
     assert.equal(Buffer.from((await harness.readAsync(RestoreFolder.presentOf(result.recovered), "a.txt", null)).content).toString("utf8"), "written after it was moved aside");
     await RestoreFolder.of(harness).assertCleanAsync();
   });
@@ -535,12 +538,12 @@ describe("RestoreRunner", { concurrency: true }, () => {
     const result = await harness.restoreAsync(plan, service);
 
     assert.equal(result.outcome, RestoreOutcome.Restored);
-    assert.deepEqual(await harness.snapshotAsync(), saved);
+    assert.deepEqual(await harness.snapshotAsync(), notPutBack(saved, ["/g"], "g/new.txt", "written into the folder after it was moved aside"));
     assert.equal(Buffer.from((await harness.readAsync(RestoreFolder.presentOf(result.recovered), "g/new.txt", null)).content).toString("utf8"), "written into the folder after it was moved aside");
     await RestoreFolder.of(harness).assertCleanAsync();
   });
 
-  it("lists in that checkpoint a moved-aside file that changes each time it is read as Changing", async t => {
+  it("lists in that checkpoint a moved-aside file that changes each time it is read as Changing, and keeps the file itself", async t => {
     const harness = await CheckpointsHarness.startAsync(t);
     const { checkpoint, saved } = await PreparedRestore.prepareAsync(harness);
     const plan = await harness.planAsync(checkpoint);
@@ -559,7 +562,40 @@ describe("RestoreRunner", { concurrency: true }, () => {
 
     assert.equal(result.outcome, RestoreOutcome.Restored);
     assert.deepEqual(result.recovered?.unreadPaths, [new UnreadPath("a.txt", UnreadReason.Changing, null)]);
-    assert.deepEqual(await harness.snapshotAsync(), saved);
+    assert.deepEqual(await harness.snapshotAsync(), notPutBack(saved, [], "a.txt", "written after it was moved asidezzz"));
+  });
+
+  it("restores a link by the bytes of its target when they aren't UTF-8", { skip: process.platform === "linux" ? false : "only Linux keeps a target that isn't UTF-8" }, async t => {
+    const harness = await CheckpointsHarness.startAsync(t);
+    const link = path.join(harness.folder, "link");
+    const target = Buffer.from([0x63, 0x61, 0x66, 0xe9]);
+    await symlink(target, link);
+    const checkpoint = await harness.checkpointAsync(null);
+    await rm(link);
+    await symlink("other", link);
+
+    const result = await harness.restoreAsync(await harness.planAsync(checkpoint));
+
+    assert.equal(result.outcome, RestoreOutcome.Restored);
+    assert.deepEqual(await readlink(link, "buffer"), target);
+  });
+
+  it("puts back a link by the bytes of its target, when they aren't UTF-8, as it rolls back", { skip: process.platform === "linux" ? false : "only Linux keeps a target that isn't UTF-8" }, async t => {
+    const harness = await CheckpointsHarness.startAsync(t);
+    const link = path.join(harness.folder, "link");
+    const target = Buffer.from([0x63, 0x61, 0x66, 0xe9]);
+    await symlink("other", link);
+    const checkpoint = await harness.checkpointAsync(null);
+    await rm(link);
+    await symlink(target, link);
+    const plan = await harness.planAsync(checkpoint);
+    const service = await harness.createServiceAsync(ServiceSeams.system.withJournals(file => new ScriptedJournal(file, RestoreFolder.of(harness).losingStageOnce(JournalRecordType.Placing))));
+
+    const result = await harness.restoreAsync(plan, service);
+
+    assert.equal(result.outcome, RestoreOutcome.RolledBack);
+    assert.deepEqual(await readlink(link, "buffer"), target);
+    await RestoreFolder.of(harness).assertCleanAsync();
   });
 
   it("restores where another program removed a target after the checkpoint taken before the restore, and stages nothing for a plan that only deletes", async t => {
@@ -791,27 +827,51 @@ describe("RestoreRunner", { concurrency: true }, () => {
     assert.equal((await harness.restoreAsync(plan, service)).outcome, RestoreOutcome.FolderMissing);
   });
 
-  it("refuses captures and restores while its rollback can't finish, raises the held-up event, and finishes the rollback once it can", async t => {
+  it("rolls back around a file another program put where a moved-aside one goes back: it stays, and the moved-aside one goes into a folder of its own", async t => {
     const harness = await CheckpointsHarness.startAsync(t);
     const { checkpoint } = await PreparedRestore.prepareAsync(harness);
     const plan = await harness.planAsync(checkpoint);
     const now = await harness.snapshotAsync();
-    const blocker = path.join(harness.folder, "a.txt");
-    const restore = await harness.createServiceAsync(ServiceSeams.system.withJournals(file => new ScriptedJournal(file, async record => {
+    const service = await harness.createServiceAsync(ServiceSeams.system.withJournals(file => new ScriptedJournal(file, async record => {
       if (record.type === JournalRecordType.Placing)
-        await writeFile(blocker, "in the way");
+        await harness.writeAsync("a.txt", "in the way");
     })));
 
-    const result = await harness.restoreAsync(plan, restore);
+    const result = await harness.restoreAsync(plan, service);
 
-    assert.equal(result.outcome, RestoreOutcome.HeldUp);
-    assert.equal((await harness.captureAsync(null)).outcome, CaptureOutcome.HeldUp);
-    assert.equal((await harness.previewAsync(checkpoint)).outcome, PreviewOutcome.HeldUp);
-    assert.equal((await harness.restoreAsync(plan)).outcome, RestoreOutcome.HeldUp);
-    assert.deepEqual(harness.context.events.get("checkpoints.restoreHeldUp")?.at(-1), { identity: CheckpointsHarness.identity, paths: ["a.txt"] });
-    assert.equal(await readFile(blocker, "utf8"), "in the way");
+    assert.equal(result.outcome, RestoreOutcome.RolledBack);
+    assert.deepEqual(await harness.snapshotAsync(), notPutBack([...now.filter(([u]) => u !== "a.txt"), ["a.txt", base64("in the way")]], [], "a.txt", "a, changed"));
+    assert.equal(harness.context.events.get("checkpoints.restoreHeldUp")?.length, 0);
+    await RestoreFolder.of(harness).assertCleanAsync();
+  });
 
-    await rm(blocker);
+  it("refuses captures and restores while its rollback can't finish, raises the held-up event, and finishes the rollback once it can", { skip: AccessFixture.isRoot ? "root reads past any file mode" : false }, async t => {
+    const harness = await CheckpointsHarness.startAsync(t);
+    const { checkpoint } = await PreparedRestore.prepareAsync(harness);
+    const plan = await harness.planAsync(checkpoint);
+    const now = await harness.snapshotAsync();
+    const folder = path.join(harness.folder, "k");
+    let failed = false;
+    const service = await harness.createServiceAsync(ServiceSeams.system.withJournals(file => new ScriptedJournal(file, async record => {
+      if (record.type !== JournalRecordType.Placing || failed)
+        return;
+      failed = true;
+      await rm(await stageOfAsync(harness, RestoreFolder.presentOf(record.step)));
+      await AccessFixture.denyAddingAsync(folder);
+    })));
+
+    try {
+      const result = await harness.restoreAsync(plan, service);
+
+      assert.equal(result.outcome, RestoreOutcome.HeldUp);
+      assert.equal((await harness.captureAsync(null)).outcome, CaptureOutcome.HeldUp);
+      assert.equal((await harness.previewAsync(checkpoint)).outcome, PreviewOutcome.HeldUp);
+      assert.equal((await harness.restoreAsync(plan)).outcome, RestoreOutcome.HeldUp);
+      assert.deepEqual(harness.context.events.get("checkpoints.restoreHeldUp")?.at(-1), { identity: CheckpointsHarness.identity, paths: ["k/l.txt"] });
+    }
+    finally {
+      await AccessFixture.allowAddingAsync(folder);
+    }
     assert.equal((await harness.captureAsync(null)).outcome, CaptureOutcome.Captured);
     assert.deepEqual(await harness.snapshotAsync(), now);
     await RestoreFolder.of(harness).assertCleanAsync();
@@ -842,7 +902,7 @@ describe("RestoreRunner", { concurrency: true }, () => {
 
       await AccessFixture.allowRemovingAsync(held);
       assert.equal((await harness.captureAsync(null)).outcome, CaptureOutcome.Captured);
-      assert.deepEqual(await harness.snapshotAsync(), saved);
+      assert.deepEqual(await harness.snapshotAsync(), notPutBack(saved, ["/g"], "g/x.txt", "written after it was moved aside"));
       assert.deepEqual((await harness.listAsync()).filter(u => u.label === "Recovered after restore").map(u => u.id), [result.recovered?.id]);
       assert.equal(harness.context.events.get("checkpoints.restored")?.length, 1);
       await RestoreFolder.of(harness).assertCleanAsync();
@@ -862,7 +922,7 @@ describe("RestoreRunner", { concurrency: true }, () => {
 
     assert.equal(recovered.length, 1);
     assert.equal(Buffer.from((await harness.readAsync(RestoreFolder.presentOf(recovered[0] ?? null), "a.txt", null)).content).toString("utf8"), "written after it was moved aside");
-    assert.deepEqual(await harness.snapshotAsync(), saved);
+    assert.deepEqual(await harness.snapshotAsync(), notPutBack(saved, [], "a.txt", "written after it was moved aside"));
     await RestoreFolder.of(harness).assertCleanAsync();
   });
 
@@ -891,7 +951,7 @@ describe("RestoreRunner", { concurrency: true }, () => {
 
       await AccessFixture.allowRemovingAsync(held);
       assert.equal((await harness.captureAsync(null)).outcome, CaptureOutcome.Captured);
-      assert.deepEqual(await harness.snapshotAsync(), now);
+      assert.deepEqual(await harness.snapshotAsync(), notPutBack(now, ["/held"], "held/x.txt", "held by another program"));
       await RestoreFolder.of(harness).assertCleanAsync();
     }
     finally {

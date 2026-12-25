@@ -148,7 +148,7 @@ describe("CheckpointCapture with the folder's watch", { concurrency: true }, () 
     const walked = await watched.walkAsync();
 
     assert.equal(restored.recovered?.label, "Recovered after restore");
-    assert.deepEqual(watched.methods().slice(-2), ["walk, 6", "walk, 6"]);
+    assert.deepEqual(watched.methods().slice(-2), ["walk, 7", "walk, 7"]);
     assert.equal(await watched.holdingsAsync(afterRecovery), await watched.holdingsAsync(walked));
   });
 
