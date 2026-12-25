@@ -926,57 +926,49 @@ describe("GitRunner, on a manual clock", { concurrency: true }, () => {
 });
 
 describe("GitRunner's idle stop", { concurrency: true }, () => {
-  it("ends a cat-file that has read 4 MiB once it's unused for 30 seconds, and leaves one that has read less, and fast-import, until the idle delay", async t => {
+  it("ends a cat-file once a store's commands are unused for 30 seconds, whatever it has read, and fast-import only once the idle delay has passed after that", async t => {
     const clock = new ManualClock();
     const [first, store, context, keep] = await startClockedAsync(t, clock);
     const other = await initAsync(first, path.dirname(path.dirname(store.folder)), "project-2");
     const git = keep(new GitRunner(context, await new GitBuildLocator(import.meta.dirname).locateAsync(process.platform, process.arch), limits, clock), context);
-    const filled = 4 * 1024 * 1024;
-    const answerExtra = `${"0".repeat(40)} blob ${filled}\n\n`.length;
-    const readAsync = async (from: FolderStore, answer: number): Promise<void> => {
-      const id = (await git.runAsync(from, "hash-object", ["-w", "--stdin", "--no-filters"], Buffer.alloc(answer - answerExtra), uncancelled)).toString("utf8").trim();
-      await git.batchAsync(from, `contents ${id}\n`, async u => {
-        for (let read = 0; read < answer;)
-          read += (await u.nextChunkAsync()).length;
-      }, uncancelled);
-    };
+    const id = (await git.runAsync(store, "hash-object", ["-w", "--stdin", "--no-filters"], "content", uncancelled)).toString("utf8").trim();
     for (const each of [store, other])
       await git.importAsync(each, u => u.writeAsync(commitOf("refs/probes/1")), uncancelled);
-    await readAsync(store, filled);
-    await readAsync(other, filled - 1);
-    const reader = context.running.find(u => u.command === "cat-file" && u.request.workingFolder === store.folder);
+    await git.batchAsync(store, `contents ${id}\n`, async u => [await u.readLineAsync(), await u.readLineAsync()], uncancelled);
+    const reader = context.running.find(u => u.command === "cat-file");
     assert.ok(!Object.isUndefined(reader));
 
     clock.tick(29_999);
     await setImmediate();
-    const before = [...inputsEndedOf(context, store.folder), ...inputsEndedOf(context, other.folder)];
+    const before = inputsEndedOf(context, store.folder);
     clock.tick(1);
     await reader.owned.exited;
     const after = [commandsOf(context, store.folder), commandsOf(context, other.folder)];
+    clock.tick(limits.idleStopMilliseconds - 1);
+    await setImmediate();
+    const later = inputsEndedOf(context, store.folder);
     const ended = Promise.all([endingOf(context, store.folder), endingOf(context, other.folder)]);
-    clock.tick(limits.idleStopMilliseconds);
+    clock.tick(1);
     await ended;
 
-    assert.deepEqual(before, [false, false, false, false]);
-    assert.deepEqual(after, [["fast-import"], ["cat-file", "fast-import"]]);
+    assert.deepEqual(before, [false, false]);
+    assert.deepEqual(after, [["fast-import"], ["fast-import"]]);
+    assert.deepEqual(later, [false]);
     assert.deepEqual([commandsOf(context, store.folder), commandsOf(context, other.folder)], [[], []]);
   });
 
-  it("starts a cat-file again for the next read after it ended for what it had read", async t => {
+  it("starts a cat-file again for the next read after it ended unused", async t => {
     const clock = new ManualClock();
     const [git, store, context] = await startClockedAsync(t, clock);
-    const id = (await git.runAsync(store, "hash-object", ["-w", "--stdin", "--no-filters"], Buffer.alloc(5 * 1024 * 1024), uncancelled)).toString("utf8").trim();
-    await git.batchAsync(store, `contents ${id}\n`, async u => {
-      for (let read = 0; read < 5 * 1024 * 1024;)
-        read += (await u.nextChunkAsync()).length;
-    }, uncancelled);
+    const id = "0".repeat(40);
+    const first = await git.batchAsync(store, `info ${id}\n`, u => u.readLineAsync(), uncancelled);
     const ended = endingOf(context, store.folder);
     clock.tick(30_000);
     await ended;
 
-    const line = await git.batchAsync(store, `info ${id}\n`, u => u.readLineAsync(), uncancelled);
+    const second = await git.batchAsync(store, `info ${id}\n`, u => u.readLineAsync(), uncancelled);
 
-    assert.deepEqual([line, context.started.filter(u => u.command === "cat-file").length], [`${id} blob ${5 * 1024 * 1024}`, 2]);
+    assert.deepEqual([first, second, context.started.filter(u => u.command === "cat-file").length], [`${id} missing`, `${id} missing`, 2]);
   });
 
   it("logs a failure of an idle stop, and still ends the store's commands", async t => {

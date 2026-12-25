@@ -256,13 +256,13 @@ export class GitRunner {
     return this.using.get(folder) ?? 0;
   }
 
-  // Git keeps up to 96 MB of the contents it unpacked for as long as a cat-file runs, so one that has read much ends soon after
-  // its last use, while one that has read little stays for the next request, since a start costs time.
+  // Git keeps up to 96 MB of the contents it unpacked for as long as a cat-file runs, also after one small read of a file stored
+  // as many differences, so any cat-file ends soon after its last use, while fast-import, which holds little, stays for longer.
   private scheduleIdleStop(folder: string): void {
-    const read = this.live.get(folder)?.get(Resources.catFileCommand)?.bytesRead ?? 0;
-    this.timers.set(folder, read >= Resources.filledReaderBytes
-      ? this.clock.schedule(() => this.stopIdle(folder, [Resources.catFileCommand]), Resources.filledReaderIdleDelay)
-      : this.clock.schedule(() => this.stopIdle(folder, [Resources.catFileCommand, Resources.fastImportCommand]), this.limits.idleStopMilliseconds));
+    const idle = this.limits.idleStopMilliseconds;
+    const delay = this.live.get(folder)?.has(Resources.catFileCommand) ? Math.min(Resources.readerIdleDelay, idle) : idle;
+    const commands = delay < idle ? [Resources.catFileCommand] : [Resources.catFileCommand, Resources.fastImportCommand];
+    this.timers.set(folder, this.clock.schedule(() => this.stopIdle(folder, commands), delay));
   }
 
   private stopIdle(folder: string, commands: readonly string[]): void {
