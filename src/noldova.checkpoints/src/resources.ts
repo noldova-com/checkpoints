@@ -140,6 +140,7 @@ export class Resources {
   public static readonly fastImportOptions: readonly string[] = ["--quiet", "--done", "--depth=0"];
   public static readonly fileGitMode: string = "100644";
   public static readonly fileIdField: string = "fileId";
+  public static readonly fileIdSeparator: string = ":";
   public static readonly fileLinkType: string = "file";
   public static readonly filesFolder: string = "files";
   public static readonly folderFile: string = "folder.json";
@@ -359,6 +360,7 @@ export class Resources {
   public static readonly restoreFile: string = "restore.json";
   public static readonly restoreIdBytes: number = 8;
   public static readonly restoreIdField: string = "restoreId";
+  public static readonly restoreMarkFile: string = "mark";
   public static readonly restoreScriptModel: string = "RestoreScript";
   public static readonly retriedCodes: readonly string[] = ["EBUSY", "EPERM", "EACCES"];
   public static readonly retryDelayMilliseconds: number = 100;
@@ -506,6 +508,10 @@ export class Resources {
     return `${name}-${id}`;
   }
 
+  public static formatDriveRenumbered(identity: string): string {
+    return `The drive of the folder ${identity} has another number than when its restore stopped, and the restore goes on.`;
+  }
+
   public static formatDiscardFailed(identity: string, reason: string): string {
     return `A restore of the folder ${identity} changed nothing, but what it staged stays until the folder is next opened: ${reason}`;
   }
@@ -560,7 +566,7 @@ export class Resources {
   }
 
   public static formatFileId(device: bigint, inode: bigint): string {
-    return `${device}:${inode}`;
+    return `${device}${Resources.fileIdSeparator}${inode}`;
   }
 
   public static formatFolderChanged(folder: string): string {
@@ -717,6 +723,10 @@ export class Resources {
 
   public static formatUndoNotPlanned(identity: string, reason: string): string {
     return `The restore of the folder ${identity} finished, but the plan that undoes it couldn't be made: ${reason}`;
+  }
+
+  public static formatRestoreMark(inode: bigint, changed: bigint): string {
+    return `${inode}@${changed}`;
   }
 
   public static formatRestoreFailed(identity: string, reason: string): string {

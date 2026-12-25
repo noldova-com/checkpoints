@@ -13,6 +13,7 @@ import type { JsonObject } from "@noldova/context.json";
 import { ScriptStepMissingException } from "../exceptions/script-step-missing.exception.ts";
 import { Resources } from "../resources.ts";
 import { StoreFormat } from "../services/store-format.ts";
+import type { DeviceChange } from "./device-change.ts";
 import { ScriptStep } from "./script-step.ts";
 
 export class RestoreScript {
@@ -66,6 +67,11 @@ export class RestoreScript {
       reader.readStringArray(Resources.createField),
       reader.readStringArray(Resources.removeField),
       new Map(Object.keys(folders.toJson()).map(t => [t, folders.readString(t)])));
+  }
+
+  public onDevice(change: DeviceChange): RestoreScript {
+    return new RestoreScript(this.restoreId, this.checkpoint, this.before, this.steps, this.create, this.remove,
+      new Map([...this.folders].map(([path, fileId]) => [path, change.apply(fileId)])));
   }
 
   public stepAt(index: number): ScriptStep {

@@ -12,6 +12,7 @@ import { describe, it } from "node:test";
 import { JsonException } from "@noldova/context.json";
 
 import { UnknownEntryKindException } from "../../src/api/index.ts";
+import { DeviceChange } from "../../src/models/device-change.ts";
 import { EntryKind } from "../../src/models/entry-kind.ts";
 import { IndexEntry } from "../../src/models/index-entry.ts";
 import { WalkedEntry } from "../../src/models/walked-entry.ts";
@@ -45,6 +46,10 @@ describe("IndexEntry", { concurrency: true }, () => {
     const entry = IndexEntry.of(walked(5n, 10n, 20n, 42n), objectId);
 
     assert.deepEqual(entry.toJson(), { path: "a.txt", kind: "File", size: "5", modified: "10", changed: "20", fileId: "7:42", objectId });
+  });
+
+  it("has the id its file has once its drive got another number, and keeps the rest", () => {
+    assert.deepEqual(IndexEntry.fromJson(json).onDevice(new DeviceChange("7", "8")).toJson(), { ...json, fileId: "8:42" });
   });
 
   it("matches an entry the walk found as it left it, before the racy window", () => {

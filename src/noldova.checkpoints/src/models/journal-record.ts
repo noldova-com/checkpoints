@@ -12,6 +12,7 @@ import type { JsonObject } from "@noldova/context.json";
 import { JournalFieldMissingException } from "../exceptions/journal-field-missing.exception.ts";
 import { Resources } from "../resources.ts";
 import { StoreFormat } from "../services/store-format.ts";
+import type { DeviceChange } from "./device-change.ts";
 import { JournalRecordType } from "./journal-record-type.ts";
 import { RestoreScript } from "./restore-script.ts";
 
@@ -48,6 +49,11 @@ export class JournalRecord {
     this.script = script;
     this.step = step;
     this.type = type;
+  }
+
+  // The record that a restore begins to change the folder, with what tells its mark there from any other file.
+  public static applying(mark: string): JournalRecord {
+    return new JournalRecord(JournalRecordType.Applying, null, null, null, null, mark, null);
   }
 
   public static begin(script: RestoreScript): JournalRecord {
@@ -89,6 +95,12 @@ export class JournalRecord {
 
   public isSameAs(other: JournalRecord): boolean {
     return this.type === other.type && this.step === other.step && this.path === other.path;
+  }
+
+  // The record with the ids its files have after their drive got another number. A mark holds no drive's number.
+  public onDevice(change: DeviceChange): JournalRecord {
+    const fileId = Object.isNull(this.fileId) || this.type === JournalRecordType.Applying ? this.fileId : change.apply(this.fileId);
+    return new JournalRecord(this.type, this.script?.onDevice(change) ?? null, this.step, this.path, this.from, fileId, this.checkpoint);
   }
 
   public readCheckpoint(): string {

@@ -56,11 +56,15 @@ export class RestoreJournal {
   }
 
   public async createAsync(script: RestoreScript): Promise<void> {
+    await this.replaceAsync([JournalRecord.begin(script)]);
+  }
+
+  // Writes the journal anew with these records in one rename, so a stop leaves the old one or the new one, whole.
+  public async replaceAsync(records: readonly JournalRecord[]): Promise<void> {
     const temporary = `${this.file}${Resources.temporarySuffix}`;
-    const begin = JournalRecord.begin(script);
     const handle = await open(temporary, Resources.writeFlag);
     try {
-      await RestoreJournal.writeWholeAsync(handle, RestoreJournal.lineOf(begin));
+      await RestoreJournal.writeWholeAsync(handle, records.map(t => RestoreJournal.lineOf(t)).join(""));
       await handle.sync();
     }
     finally {
@@ -68,7 +72,7 @@ export class RestoreJournal {
     }
     await rename(temporary, this.file);
     await RestoreJournal.syncFolderAsync(path.dirname(this.file));
-    this.written.splice(0, this.written.length, begin);
+    this.written.splice(0, this.written.length, ...records);
   }
 
   public async readAsync(): Promise<JournalReading | null> {

@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { JournalFieldMissingException, UnknownJournalRecordException } from "../../src/api/index.ts";
+import { DeviceChange } from "../../src/models/device-change.ts";
 import { JournalRecordType } from "../../src/models/journal-record-type.ts";
 import { JournalRecord } from "../../src/models/journal-record.ts";
 import { RestoreScript } from "../../src/models/restore-script.ts";
@@ -21,6 +22,7 @@ describe("JournalRecord", { concurrency: true }, () => {
     const records = [
       JournalRecord.begin(script),
       JournalRecord.Applying,
+      JournalRecord.applying("42@1760000000"),
       JournalRecord.ofStep(JournalRecordType.Aside, 3),
       JournalRecord.ofPath(JournalRecordType.Created, "dir"),
       JournalRecord.renamed("docs", "Docs"),
@@ -58,6 +60,17 @@ describe("JournalRecord", { concurrency: true }, () => {
     assert.throws(() => aside.readFrom(), new JournalFieldMissingException("JournalRecord", "from"));
     assert.throws(() => renamed.readStep(), new JournalFieldMissingException("JournalRecord", "step"));
     assert.throws(() => renamed.readCheckpoint(), new JournalFieldMissingException("JournalRecord", "checkpoint"));
+  });
+
+  it("gives its files the ids they have once their drive got another number, and leaves a mark, which holds no drive's number", () => {
+    const change = new DeviceChange("1", "2");
+    const begun = new RestoreScript("r1", "01890a5d-ac96-774b-bcce-b302099a8057", "01890a5d-ac96-774b-bcce-b302099a8058", [], [], [], new Map([["", "1:5"]]));
+
+    const moved = [JournalRecord.ofFile(JournalRecordType.Placing, 4, "1:9"), JournalRecord.applying("1:9"), JournalRecord.Cleaning, JournalRecord.movedOut("kept", "1:3")].map(t => t.onDevice(change));
+
+    assert.deepEqual(moved.map(t => [t.type, t.step, t.path, t.fileId]),
+      [[JournalRecordType.Placing, 4, null, "2:9"], [JournalRecordType.Applying, null, null, "1:9"], [JournalRecordType.Cleaning, null, null, null], [JournalRecordType.MovedOut, null, "kept", "2:3"]]);
+    assert.deepEqual([...JournalRecord.begin(begun).onDevice(change).script?.folders ?? []], [["", "2:5"]]);
   });
 
   it("refuses a record of a type it doesn't know", () => {

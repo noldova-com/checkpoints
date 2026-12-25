@@ -11,6 +11,7 @@ import type { JsonObject } from "@noldova/context.json";
 
 import { Resources } from "../resources.ts";
 import { StoreFormat } from "../services/store-format.ts";
+import type { DeviceChange } from "./device-change.ts";
 import { IndexEntry } from "./index-entry.ts";
 import type { WalkedEntry } from "./walked-entry.ts";
 
@@ -61,6 +62,10 @@ export class FolderIndex {
   public findUnchanged(entry: WalkedEntry): IndexEntry | null {
     const known = this.byPath.get(entry.path);
     return !Object.isUndefined(known) && known.matches(entry, this.start - Resources.racyWindowNanoseconds) ? known : null;
+  }
+
+  public onDevice(change: DeviceChange): FolderIndex {
+    return new FolderIndex(this.start, this.entries.map(t => t.onDevice(change)), this.checkpoint);
   }
 
   public toJson(): JsonObject {
