@@ -61,6 +61,12 @@ export class RestoreLeftovers {
       new FilesNotPutBack(t, await Failures.recoverAsync(RestoreLeftovers.filesOfAsync(run.locationOf(t)), u => u instanceof Error, []))));
   }
 
+  // The folders at a folder's root that may be a restore's own, told by their names, for when no journal says which one is.
+  public static async ownFoldersAsync(folder: string): Promise<readonly string[]> {
+    const entries = await Failures.recoverAsync(readdir(folder, { withFileTypes: true }), t => Failures.isAbsent(t), []);
+    return entries.filter(t => t.isDirectory() && Resources.stagingPattern.test(t.name)).map(t => t.name);
+  }
+
   // Ends the restore's own folder: removes each staged item that is as the restore wrote it, keeps anything else, moves what is
   // kept out beside the person's files, and removes the folder, which is empty then. A restore that never began to change the
   // folder may have stopped while it wrote a staged item, so there none is compared. Its mark goes last, just before the folder.

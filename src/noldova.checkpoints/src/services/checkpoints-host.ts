@@ -29,7 +29,6 @@ import {
   type DeleteStorageRequest,
   type FinishRestoreRequest,
   type FinishRestoreResult,
-  type FilesNotPutBack,
   type ListRequest,
   type PreviewRequest,
   type ReadRequest,
@@ -198,14 +197,14 @@ export class CheckpointsHost extends CheckpointsService {
         return await this.giveUpAsync(store, request, stopped);
       if (!await this.runner.recoverAsync(store, request.folder.identity, request.folder.path))
         return new DeleteFolderResult(DeleteFolderOutcome.HeldUp);
-      return await this.deleteStoreAsync(store, stopped, []);
+      return await this.deleteStoreAsync(store, stopped);
     }, signal);
   }
 
   public override async deleteStorageAsync(request: DeleteStorageRequest, signal: AbortSignal = Resources.neverCancelled): Promise<DeleteFolderResult> {
     const store = new FolderStore(this.moduleFolder, request.identity);
     return await this.runAsync(store, request.identity, false, Resources.deleteStorageWork, async stopped =>
-      await this.runner.isHeldUpAsync(store) ? new DeleteFolderResult(DeleteFolderOutcome.HeldUp) : await this.deleteStoreAsync(store, stopped, []), signal);
+      await this.runner.isHeldUpAsync(store) ? new DeleteFolderResult(DeleteFolderOutcome.HeldUp) : await this.deleteStoreAsync(store, stopped), signal);
   }
 
   public override async finishRestoreAsync(request: FinishRestoreRequest, signal: AbortSignal = Resources.neverCancelled): Promise<FinishRestoreResult> {
@@ -310,16 +309,18 @@ export class CheckpointsHost extends CheckpointsService {
   }
 
   private async giveUpAsync(store: FolderStore, request: DeleteFolderRequest, signal: AbortSignal): Promise<DeleteFolderResult> {
-    const kept = await this.runner.giveUpAsync(store, request.folder.identity, request.folder.path);
-    return Object.isNull(kept) ? new DeleteFolderResult(DeleteFolderOutcome.HeldUp) : await this.deleteStoreAsync(store, signal, kept);
+    const given = await this.runner.giveUpAsync(store, request.folder.identity, request.folder.path);
+    if (given.outcome === DeleteFolderOutcome.Deleted)
+      await this.deleteStoreAsync(store, signal);
+    return given;
   }
 
-  private async deleteStoreAsync(store: FolderStore, signal: AbortSignal, kept: readonly FilesNotPutBack[]): Promise<DeleteFolderResult> {
+  private async deleteStoreAsync(store: FolderStore, signal: AbortSignal): Promise<DeleteFolderResult> {
     await this.git.stopStoreAsync(store);
     this.lister.forget(store);
     await this.watches.closeAsync(store);
     await this.deleter.deleteAsync(store, signal);
-    return new DeleteFolderResult(DeleteFolderOutcome.Deleted, kept);
+    return new DeleteFolderResult(DeleteFolderOutcome.Deleted);
   }
 
   private stoppedSignalOf(signal: AbortSignal): AbortSignal {

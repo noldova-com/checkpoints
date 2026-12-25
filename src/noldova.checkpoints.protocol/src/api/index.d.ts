@@ -3764,6 +3764,13 @@ export declare class DeleteStorageRequest {
  */
 export declare class DeleteFolderResult {
   /**
+   * The folders in the restored folder that may be the own `.~…` folder of a stopped restore whose record can't be read, with what it
+   * had moved aside still in them, when the delete gave up that restore; empty when there are none. The wire form holds the field
+   * only when it isn't empty.
+   */
+  public readonly leftFolders: readonly string[];
+
+  /**
    * The folders a stopped restore left in the restored folder for what it had moved aside and could not put in its place, and the
    * files in each, when the delete ended or gave up that restore; empty when there are none. The wire form holds the field only
    * when it isn't empty.
@@ -3778,6 +3785,7 @@ export declare class DeleteFolderResult {
   /**
    * @param outcome How the delete ended.
    * @param notPutBack The folders a stopped restore left for what it couldn't put in its place, none by default.
+   * @param leftFolders The folders that may be the own one of a stopped restore whose record can't be read, none by default.
    * @example
    * ```ts
    * import { DeleteFolderOutcome, DeleteFolderResult } from "@noldova/checkpoints.protocol";
@@ -3786,7 +3794,7 @@ export declare class DeleteFolderResult {
    * console.log(result.outcome.value);
    * ```
    */
-  public constructor(outcome: DeleteFolderOutcome, notPutBack?: readonly FilesNotPutBack[]);
+  public constructor(outcome: DeleteFolderOutcome, notPutBack?: readonly FilesNotPutBack[], leftFolders?: readonly string[]);
 
   /**
    * Reads a result from its wire form.
@@ -4567,7 +4575,8 @@ export declare abstract class CheckpointsService {
    * A request that gives up the restore deletes the checkpoints also when the restore can't be finished or undone, once that was
    * tried. What the restore had moved aside goes first into a new folder at the folder's root, which the result names; when that
    * can't be done, nothing is deleted and the answer is `HeldUp`. A folder that isn't at its path, or another one there, isn't
-   * touched. When the module can't read its record of the restore, the restore's own `.~…` folder stays where it is.
+   * touched. When the module can't read its record of the restore, the restore's own `.~…` folder stays where it is, and
+   * the result names every folder there that may be it.
    *
    * @param request The folder.
    * @param signal Stops the call until the store is moved aside; none by default.

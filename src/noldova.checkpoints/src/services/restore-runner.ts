@@ -12,6 +12,8 @@ import { mkdir, readFile } from "node:fs/promises";
 import "@noldova/context.core";
 import {
   CaptureOutcome,
+  DeleteFolderOutcome,
+  DeleteFolderResult,
   FilesNotPutBackEvent,
   FinishRestoreOutcome,
   FinishRestoreResult,
@@ -198,20 +200,21 @@ export class RestoreRunner {
   }
 
   // Ends a stopped restore, or gives it up when that can't be done, for whatever reason, so its journal can go: moves what it had moved
-  // aside out beside the person's files first, with what is gone of it written anew, and names it. The answer is null when that fails, and
-  // then the journal must stay. Its own folder may stay behind while another program uses it, as then it holds nothing of anyone's. A folder
-  // that is gone, or another one, isn't touched.
-  public async giveUpAsync(store: FolderStore, identity: string, folder: string): Promise<readonly FilesNotPutBack[] | null> {
+  // aside out beside the person's files first, with what is gone of it written anew, and names it. The answer is what the delete tells
+  // once the store is gone, or HeldUp when that fails, and then the journal must stay. When the journal can't be read, nothing is moved,
+  // and the answer names each folder that may be the restore's own. Its own folder may stay behind while another program uses it, as
+  // then it holds nothing of anyone's. A folder that is gone, or another one, isn't touched.
+  public async giveUpAsync(store: FolderStore, identity: string, folder: string): Promise<DeleteFolderResult> {
     const finished = await this.endAsync(store, identity, folder).catch((error: unknown) => {
       this.log.write(Resources.formatRestoreNotEnded(identity, Failures.messageOf(error)));
       return FinishedRestore.HeldUp;
     });
     if (finished.isClosed)
-      return finished.notPutBack;
+      return new DeleteFolderResult(DeleteFolderOutcome.Deleted, finished.notPutBack);
     const journal = this.journals(store.restoreFile);
     const reading = await journal.readAsync();
     if (Object.isNull(reading) || Object.isNull(reading.script))
-      return [];
+      return await this.nameOwnFoldersAsync(identity, folder);
     const change = await RestoreMark.changeAsync(folder, reading.script, reading.records);
     const script = Object.isNull(change) ? reading.script : reading.script.onDevice(change);
     const run = new RestoreRun(store, folder, script, journal, new PathGuard(folder, script.folders), new Map());
@@ -224,12 +227,22 @@ export class RestoreRunner {
     }
     catch (error) {
       if (error instanceof RestoreFolderChangedException && error.folder === "")
-        return [];
+        return new DeleteFolderResult(DeleteFolderOutcome.Deleted);
       this.log.write(Resources.formatRescueFailed(identity, Failures.messageOf(error)));
-      return null;
+      return new DeleteFolderResult(DeleteFolderOutcome.HeldUp);
     }
     await RestoreLeftovers.removeOwnAsync(run).catch((error: unknown) => this.log.write(Resources.formatCleanupFailed(identity, Failures.messageOf(error))));
-    return await this.tellAsync(run, identity);
+    return new DeleteFolderResult(DeleteFolderOutcome.Deleted, await this.tellAsync(run, identity));
+  }
+
+  private async nameOwnFoldersAsync(identity: string, folder: string): Promise<DeleteFolderResult> {
+    try {
+      return new DeleteFolderResult(DeleteFolderOutcome.Deleted, [], await RestoreLeftovers.ownFoldersAsync(folder));
+    }
+    catch (error) {
+      this.log.write(Resources.formatRescueFailed(identity, Failures.messageOf(error)));
+      return new DeleteFolderResult(DeleteFolderOutcome.HeldUp);
+    }
   }
 
   public async recoverAsync(store: FolderStore, identity: string, folder: string): Promise<boolean> {
