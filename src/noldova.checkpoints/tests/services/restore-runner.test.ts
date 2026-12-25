@@ -8,7 +8,7 @@
 
 import assert from "node:assert/strict";
 import { appendFileSync, truncateSync, writeFileSync } from "node:fs";
-import { chmod, lstat, mkdir, readdir, readFile, rename, rm, symlink, utimes, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdir, readdir, readFile, readlink, rename, rm, symlink, utimes, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, it, type TestContext } from "node:test";
 
@@ -563,6 +563,39 @@ describe("RestoreRunner", { concurrency: true }, () => {
     assert.equal(result.outcome, RestoreOutcome.Restored);
     assert.deepEqual(result.recovered?.unreadPaths, [new UnreadPath("a.txt", UnreadReason.Changing, null)]);
     assert.deepEqual(await harness.snapshotAsync(), notPutBack(saved, [], "a.txt", "written after it was moved asidezzz"));
+  });
+
+  it("restores a link by the bytes of its target when they aren't UTF-8", { skip: process.platform === "linux" ? false : "only Linux keeps a target that isn't UTF-8" }, async t => {
+    const harness = await CheckpointsHarness.startAsync(t);
+    const link = path.join(harness.folder, "link");
+    const target = Buffer.from([0x63, 0x61, 0x66, 0xe9]);
+    await symlink(target, link);
+    const checkpoint = await harness.checkpointAsync(null);
+    await rm(link);
+    await symlink("other", link);
+
+    const result = await harness.restoreAsync(await harness.planAsync(checkpoint));
+
+    assert.equal(result.outcome, RestoreOutcome.Restored);
+    assert.deepEqual(await readlink(link, "buffer"), target);
+  });
+
+  it("puts back a link by the bytes of its target, when they aren't UTF-8, as it rolls back", { skip: process.platform === "linux" ? false : "only Linux keeps a target that isn't UTF-8" }, async t => {
+    const harness = await CheckpointsHarness.startAsync(t);
+    const link = path.join(harness.folder, "link");
+    const target = Buffer.from([0x63, 0x61, 0x66, 0xe9]);
+    await symlink("other", link);
+    const checkpoint = await harness.checkpointAsync(null);
+    await rm(link);
+    await symlink(target, link);
+    const plan = await harness.planAsync(checkpoint);
+    const service = await harness.createServiceAsync(ServiceSeams.system.withJournals(file => new ScriptedJournal(file, RestoreFolder.of(harness).losingStageOnce(JournalRecordType.Placing))));
+
+    const result = await harness.restoreAsync(plan, service);
+
+    assert.equal(result.outcome, RestoreOutcome.RolledBack);
+    assert.deepEqual(await readlink(link, "buffer"), target);
+    await RestoreFolder.of(harness).assertCleanAsync();
   });
 
   it("restores where another program removed a target after the checkpoint taken before the restore, and stages nothing for a plan that only deletes", async t => {
