@@ -100,8 +100,8 @@ export class Resources {
     "install", "--no-save", "--ignore-scripts", "--no-audit", "--no-fund", "--loglevel=error", "--omit=optional"
   ];
   public static readonly consumerPeers: readonly string[] = [
-    "@noldova/context.collections", "@noldova/context.core", "@noldova/context.exceptions", "@noldova/context.json", "@noldova/context.text",
-    "@noldova/desktop.protocol", "@noldova/desktop.runtime", "@types/node", "undici-types"
+    "@noldova/context.collections", "@noldova/context.core", "@noldova/context.exceptions", "@noldova/context.json", "@noldova/context.processes",
+    "@noldova/context.text", "@noldova/desktop.protocol", "@noldova/desktop.runtime", "@types/node", "undici-types"
   ];
   public static readonly consumerPeersFolder: string = "consumer-peers";
   public static readonly consumerSources: readonly string[] = ["scripts", "consumer"];
@@ -210,6 +210,10 @@ export class Resources {
   public static readonly listingPathColumn: number = 2;
   public static readonly listingsFolder: string = "listings";
   public static readonly listSeparator: string = ", ";
+  public static readonly lockFile: string = "package-lock.json";
+  public static readonly lockFileUnreadableMessage: string = "package-lock.json lists no package, so the build can't check the root's pins against it.";
+  public static readonly lockModulesPrefix: string = "node_modules/";
+  public static readonly lockPackagesField: string = "packages";
   public static readonly manifestExport: string = "./package.json";
   public static readonly manifestFile: string = "package.json";
   public static readonly menusFile: string = "menus.json";
@@ -981,6 +985,11 @@ export class Resources {
 
   public static formatPeerRangeMissesPin(archiveName: string, dependency: string, taken: string, pin: string): string {
     return `${archiveName} takes the peer ${dependency} at ${taken}, which doesn't hold ${pin}, the version the root package.json pins and the build is tested with.`;
+  }
+
+  public static formatPeerUnpinned(name: string, neededBy: string, version: string): string {
+    return `${Resources.manifestFile} doesn't pin ${name}, which ${neededBy} needs as a peer, so the build would take its newest release from npm. `
+      + `Pin it in devDependencies at ${version}, the version ${Resources.lockFile} holds.`;
   }
 
   public static formatProcessNotStarted(command: string): string {
