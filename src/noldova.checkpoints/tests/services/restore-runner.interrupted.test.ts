@@ -144,6 +144,10 @@ describe("RestoreRunner, interrupted", { concurrency: true }, () => {
     await RestoreFolder.of(harness).assertCleanAsync();
   };
 
+  it("changes nothing while the folder of a restore that stopped before it began is gone or another, and removes what it staged once the folder is back", async t => {
+    await waitForFolderAsync(t, StopPoint.before(0), "none", false);
+  });
+
   it("changes nothing while the folder of a restore that stopped as it began is gone or another, and finishes it once the folder is back", async t => {
     await waitForFolderAsync(t, StopPoint.after(0), "none", true);
   });

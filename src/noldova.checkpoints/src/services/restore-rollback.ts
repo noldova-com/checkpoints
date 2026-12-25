@@ -58,10 +58,7 @@ export class RestoreRollback {
     failed.push(...await this.restoreMissingAsync(run, missing, records));
     if (failed.length === 0)
       await this.attemptAsync(run, run.script.staging, failed, () => RestoreApplier.removeAsideAsync(run));
-    if (failed.length > 0)
-      return [...new Set(failed)];
-    await run.journal.removeAsync();
-    return [];
+    return [...new Set(failed)];
   }
 
   private async attemptAsync(run: RestoreRun, at: string, failed: string[], undo: () => Promise<void>): Promise<void> {
