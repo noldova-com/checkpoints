@@ -29,6 +29,7 @@ import {
   type DeleteStorageRequest,
   type FinishRestoreRequest,
   type FinishRestoreResult,
+  type FilesNotPutBackEvent,
   type ListRequest,
   type PreviewRequest,
   type ReadRequest,
@@ -65,6 +66,7 @@ import { FolderWatches } from "./folder-watches.ts";
 import type { FreeSpace } from "./free-space.ts";
 import { GitRunner } from "./git-runner.ts";
 import { HousekeepingSchedule } from "./housekeeping-schedule.ts";
+import { NotPutBackReport } from "./not-put-back-report.ts";
 import { ObjectReader } from "./object.reader.ts";
 import { PhaseTimes } from "./phase-times.ts";
 import { RestoreApplier } from "./restore-applier.ts";
@@ -91,6 +93,7 @@ export class CheckpointsHost extends CheckpointsService {
   private readonly lister: CheckpointLister;
   private readonly log: IModuleLog;
   private readonly moduleFolder: string;
+  private readonly notPutBack: NotPutBackReport;
   private readonly operations: Set<Promise<unknown>> = new Set();
   private readonly planner: RestorePlanner;
   private readonly queue: FolderQueue = new FolderQueue();
@@ -144,8 +147,9 @@ export class CheckpointsHost extends CheckpointsService {
     const describer = new ChangeDescriber(objects, limit);
     this.comparer = new CheckpointComparer(loader, describer, this.watches, limit);
     this.planner = new RestorePlanner(loader, describer, this.watches, limit);
+    this.notPutBack = new NotPutBackReport(notPutBack, context.moduleFolder, context.log);
     this.runner = new RestoreRunner(this.planner, this.capture, stager, new RestoreApplier(walker, platform, hardLinkAsync), new RestoreRollback(loader, stager, context.log, hardLinkAsync), restored, heldUp,
-      notPutBack, context.log, journals, hasRoomAsync, limit);
+      this.notPutBack, context.log, journals, hasRoomAsync, limit);
     const reads = new StoreReads();
     this.deleter = new FolderDeleter(context.moduleFolder, context.log, renameFolderAsync, removeFolderAsync, reads);
     this.storage = new StorageReader(t => readdir(t, { withFileTypes: true }), statFileAsync, reads, t => this.runner.isStoppedAsync(t));
@@ -261,6 +265,10 @@ export class CheckpointsHost extends CheckpointsService {
     return await this.trackAsync(this.storage.readAsync(this.moduleFolder, this.stoppedSignalOf(signal)));
   }
 
+  public override onFilesNotPutBack(listener: (event: FilesNotPutBackEvent) => void | Promise<void>): () => void {
+    return this.notPutBack.listen(listener);
+  }
+
   public startSweep(): void {
     this.sweeping = this.deleter.sweepAsync(this.stopping.signal);
   }
@@ -287,6 +295,7 @@ export class CheckpointsHost extends CheckpointsService {
   private async runAsync<T>(store: FolderStore, identity: string, writes: boolean, work: string | null, operation: (signal: AbortSignal) => Promise<T>,
     signal: AbortSignal): Promise<T> {
     const stopped = this.stoppedSignalOf(signal);
+    this.notPutBack.handOver(identity);
     return await this.trackAsync(this.schedule.runAsync(store, identity, writes, () => this.queue.runAsync(identity, async () => {
       const item = Object.isNull(work) ? null : this.work.beginWork(work);
       const ending = Object.isNull(item) ? stopped : AbortSignal.any([stopped, item.signal]);

@@ -277,6 +277,8 @@ export class Resources {
   public static readonly noMatchPattern: string = "(?!)";
   public static readonly noStepIndex: number = -1;
   public static readonly movedOutRecord: string = "MovedOut";
+  public static readonly notPutBackNoteSuffix: string = ".json";
+  public static readonly notPutBackNotesFolder: string = "not-put-back";
   public static readonly notPutBackPattern: RegExp = /^Files not put back(?: \d+)?$/;
   public static readonly ntfsRepositoryPattern: RegExp = /^(?:\.git|git~1)[. ]*(?::.*)?$/i;
   public static readonly nulByte: number = 0;
@@ -700,6 +702,14 @@ export class Resources {
 
   public static formatNotPutBack(folder: number): string {
     return folder === 1 ? "Files not put back" : `Files not put back ${folder}`;
+  }
+
+  public static formatNotPutBackUnheard(identity: string, reason: string): string {
+    return `The restore of the folder ${identity} left files it couldn't put back, and a listener for them failed: ${reason}`;
+  }
+
+  public static formatNotPutBackNoteFailed(identity: string, reason: string): string {
+    return `The note of the files a restore of the folder ${identity} couldn't put back can't be read or changed: ${reason}`;
   }
 
   public static formatOctalEscape(code: number): string {

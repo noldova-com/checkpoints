@@ -3888,7 +3888,8 @@ export declare class FilesNotPutBack {
 /**
  * The payload of `checkpoints.filesNotPutBack`, raised when a restore ends, in its own call or in a later operation that finishes or
  * undoes it, and it left something it couldn't put in its place. A restore that ends in its own call gives the same in
- * {@link RestoreResult.notPutBack}. After a crash or a cleanup that couldn't finish, a folder can be named again.
+ * {@link RestoreResult.notPutBack}. After a crash or a cleanup that couldn't finish, a folder can be named again. A runtime part, which
+ * events don't reach, is told the same through {@link CheckpointsService.onFilesNotPutBack}.
  */
 export declare class FilesNotPutBackEvent {
   /**
@@ -4661,6 +4662,26 @@ export declare abstract class CheckpointsService {
    * ```
    */
   public abstract listAsync(request: ListRequest, signal?: AbortSignal): Promise<CheckpointList>;
+
+  /**
+   * Listens for what restores couldn't put in its place, as `checkpoints.filesNotPutBack` tells it, for a runtime part, which that
+   * event doesn't reach. A restore that ends in its own call tells it, and so does each call that finishes or undoes one that stopped.
+   * The restore ends without waiting for the listener. While there is a listener, the module keeps a note of the names until every
+   * listener took them: one that fails, which is logged, is told again at the folder's next call and once another is added, and
+   * after the app stopped, all are told again once they are added, as when the app starts. So a listener can be told the same folder more than once.
+   *
+   * @param listener Told of each such restore, for every folder. It took the names once what it returns is fulfilled.
+   * @returns Takes the listener away.
+   * @example
+   * ```ts
+   * import type { CheckpointsService } from "@noldova/checkpoints.protocol";
+   *
+   * export function follow(checkpoints: CheckpointsService, storeAsync: (identity: string, folders: readonly string[]) => Promise<void>): () => void {
+   *   return checkpoints.onFilesNotPutBack(t => storeAsync(t.identity, t.notPutBack.map(u => u.folder)));
+   * }
+   * ```
+   */
+  public abstract onFilesNotPutBack(listener: (event: FilesNotPutBackEvent) => void | Promise<void>): () => void;
 
   /**
    * Plans a restore of one of a folder's checkpoints over the folder now, which it walks in the checkpoint's own mode: each path the

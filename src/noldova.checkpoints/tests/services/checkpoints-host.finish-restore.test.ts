@@ -11,6 +11,7 @@ import { existsSync } from "node:fs";
 import { appendFile, lstat, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, it, type TestContext } from "node:test";
+import { setImmediate } from "node:timers/promises";
 
 import "@noldova/context.core";
 import {
@@ -18,6 +19,7 @@ import {
   DeleteFolderRequest,
   DeleteFolderResult,
   FilesNotPutBack,
+  FilesNotPutBackEvent,
   FinishRestoreOutcome,
   FinishRestoreRequest,
   FinishRestoreResult,
@@ -34,6 +36,7 @@ import { RestoreLeftovers } from "../../src/services/restore-leftovers.ts";
 import { RestorePaths } from "../../src/services/restore-paths.ts";
 import { RestoreRollback } from "../../src/services/restore-rollback.ts";
 import { SideLoader } from "../../src/services/side-loader.ts";
+import { CheckpointsContext } from "../fixtures/checkpoints-context.fixture.ts";
 import { CheckpointsHarness } from "../fixtures/checkpoints-harness.fixture.ts";
 import { FailureFixture } from "../fixtures/failure.fixture.ts";
 import { PreparedRestore } from "../fixtures/prepared-restore.fixture.ts";
@@ -85,6 +88,41 @@ describe("CheckpointsHost, a stopped restore", () => {
 
     assert.deepEqual(finished, new FinishRestoreResult(FinishRestoreOutcome.Restored, [], [new FilesNotPutBack("Files not put back", ["a.txt"])]));
     assert.equal(harness.context.events.get("checkpoints.filesNotPutBack")?.length, 1);
+  });
+
+  it("tells a listener what it couldn't put back, holds nothing up while that one fails or is slow, and tells it again at the next call and to the next listener", async t => {
+    const { harness } = await StoppedRun.stopAsync(t, StopPoint.afterFirst(JournalRecordType.Cleaning), "writeAsideOnCleaning");
+    const kept = new FilesNotPutBackEvent(CheckpointsHarness.identity, [new FilesNotPutBack("Files not put back", ["a.txt"])]);
+    const note = path.join(harness.context.moduleFolder, "not-put-back", `${CheckpointsHarness.identity}.json`);
+    const { promise: failed, reject: fail } = Promise.withResolvers<void>();
+    const calls: FilesNotPutBackEvent[] = [];
+    const { promise: again, resolve: heard } = Promise.withResolvers<FilesNotPutBackEvent>();
+    const release = harness.service.onFilesNotPutBack(async event => {
+      calls.push(event);
+      if (calls.length === 1)
+        await failed;
+      heard(event);
+      await Promise.reject(new FailureFixture("SQLITE_FULL: disk full", "SQLITE_FULL"));
+    });
+
+    const { outcome } = await finishAsync(harness);
+    const whileSlow = [stoppedOf(await harness.service.storageAsync()), (await harness.listAsync()).length > 0, calls.length, existsSync(note)];
+    fail(new FailureFixture("SQLITE_BUSY: locked", "SQLITE_BUSY"));
+    await setImmediate();
+    await harness.listAsync();
+    const second = await again;
+    await setImmediate();
+    release();
+    const { promise: taken, resolve: take } = Promise.withResolvers<FilesNotPutBackEvent>();
+    harness.service.onFilesNotPutBack(take);
+    const third = await taken;
+    while (existsSync(note))
+      await setImmediate();
+
+    assert.deepEqual([outcome, whileSlow], [FinishRestoreOutcome.Restored, [[false], true, 1, true]]);
+    assert.deepEqual([calls, second, third], [[kept, kept], kept, kept]);
+    assert.deepEqual(CheckpointsContext.messagesOf(harness.context.log).filter(u => u.includes("a listener for them failed")).map(u => u.split(": ").slice(1).join(": ")),
+      ["SQLITE_BUSY: locked", "SQLITE_FULL: disk full"]);
   });
 
   it("tells a folder that is gone from another one at its path, and changes neither", async t => {
