@@ -223,8 +223,8 @@ describe("RestoreRunner, interrupted", { concurrency: true }, () => {
     await goOnAsync(t, StopPoint.afterFirst(JournalRecordType.RollingBack), "loseStageOnPlacing", false);
   });
 
-  const waitWithoutMarkAsync = async (t: TestContext, changeAsync: (mark: string, journal: RestoreJournal) => Promise<void>): Promise<void> => {
-    const { harness } = await StoppedRun.stopAsync(t, StopPoint.before(RECORDS.lastIndexOf(JournalRecordType.Placing)));
+  const waitWithoutMarkAsync = async (t: TestContext, stop: StopPoint, changeAsync: (mark: string, journal: RestoreJournal) => Promise<void>): Promise<void> => {
+    const { harness } = await StoppedRun.stopAsync(t, stop);
     await renumberAsync(harness);
     await changeAsync(RestoreFolder.of(harness).locationOf(`${await RestoreFolder.of(harness).stagingAsync()}/mark`), new RestoreJournal(path.join(harness.store, "restore.json")));
     const stopped = await harness.snapshotAsync();
@@ -237,17 +237,22 @@ describe("RestoreRunner, interrupted", { concurrency: true }, () => {
   };
 
   it("changes nothing in a folder on a drive with another number when the restore's mark is gone, is a copy, or was never written", async t => {
-    await waitWithoutMarkAsync(t, async mark => await rm(mark));
-    await waitWithoutMarkAsync(t, async mark => {
+    const placing = StopPoint.before(RECORDS.lastIndexOf(JournalRecordType.Placing));
+    await waitWithoutMarkAsync(t, placing, async mark => await rm(mark));
+    await waitWithoutMarkAsync(t, placing, async mark => {
       const text = await readFile(mark);
       await rm(mark);
       await writeFile(mark, text);
     });
-    await waitWithoutMarkAsync(t, async (mark, earlier) => {
+    await waitWithoutMarkAsync(t, placing, async (mark, earlier) => {
       await rm(mark);
       const { records } = RestoreFolder.presentOf(await earlier.readAsync());
       await earlier.replaceAsync(records.map(u => u.type === JournalRecordType.Applying ? JournalRecord.Applying : u));
     });
+  });
+
+  it("changes nothing in another folder of the same number on a drive with another one, when the restore stopped before it began", async t => {
+    await waitWithoutMarkAsync(t, StopPoint.before(0), async mark => await rm(path.dirname(mark), { recursive: true }));
   });
 
   const tellAsync = async (t: TestContext, stop: StopPoint): Promise<void> => {
