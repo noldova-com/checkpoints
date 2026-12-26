@@ -10,6 +10,7 @@ import "@noldova/context.core";
 import type { JsonObject } from "@noldova/context.json";
 
 import { Resources } from "../resources.ts";
+import { RelativePath } from "../services/relative-path.ts";
 import { StoreFormat } from "../services/store-format.ts";
 import type { DeviceChange } from "./device-change.ts";
 import { IndexEntry } from "./index-entry.ts";
@@ -33,6 +34,8 @@ export class FolderIndex {
     this.start = start;
   }
 
+  // An index that holds a file as well as paths under it, as version 0.0.27 could write, reads without that file
+  // and as naming no checkpoint, so the next capture writes its whole tree again.
   public static fromJson(value: unknown): FolderIndex {
     // The reader narrows the whole value it is given, every entry's every field, so it checks the index with its entries
     // set aside, and each entry checks itself.
@@ -43,8 +46,11 @@ export class FolderIndex {
     const version = StoreFormat.readVersion(StoreFormat.read(head, Resources.folderIndexModel, FolderIndex.FIELDS),
       [Resources.formatVersion, Resources.folderIndexFormatVersion]);
     const reader = StoreFormat.read(head, Resources.folderIndexModel, version === Resources.formatVersion ? FolderIndex.VERSION_1_FIELDS : FolderIndex.FIELDS);
-    return new FolderIndex(BigInt(reader.readString(Resources.startField)), (items ?? StoreFormat.readArray(reader, Resources.entriesField)).map(t => IndexEntry.fromJson(t)),
-      version === Resources.formatVersion ? null : reader.readNullableString(Resources.checkpointField));
+    const read = (items ?? StoreFormat.readArray(reader, Resources.entriesField)).map(t => IndexEntry.fromJson(t));
+    const checkpoint = version === Resources.formatVersion ? null : reader.readNullableString(Resources.checkpointField);
+    const folders = RelativePath.foldersAbove(read.map(t => t.path));
+    const kept = read.filter(t => !folders.has(t.path));
+    return new FolderIndex(BigInt(reader.readString(Resources.startField)), kept, kept.length === read.length ? checkpoint : null);
   }
 
   // The entries an index written after this one keeps: an entry carried unread from this index that was within two seconds
