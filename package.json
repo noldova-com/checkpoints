@@ -22,8 +22,8 @@
     "@noldova/context.json": "0.0.24",
     "@noldova/context.processes": "0.0.24",
     "@noldova/context.text": "0.0.24",
-    "@noldova/desktop.protocol": "0.0.82",
-    "@noldova/desktop.runtime": "0.0.82",
+    "@noldova/desktop.protocol": "0.0.86",
+    "@noldova/desktop.runtime": "0.0.86",
     "@types/node": "26.6.6",
     "typescript": "7.0.2"
   }
