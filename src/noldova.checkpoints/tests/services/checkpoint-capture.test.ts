@@ -982,15 +982,38 @@ describe("CheckpointCapture", { concurrency: true }, () => {
     await harness.writeAsync("docs/b.txt", "beta");
 
     const limited = await harness.checkpointAsync("Before discard", ["docs/sub/a.txt"]);
-    const indexed = await indexedAsync(harness);
+    const saved = await harness.readStoreFileAsync("index");
     await harness.deactivateAsync();
     await harness.activateAsync();
     const whole = await harness.checkpointAsync(null);
 
     assert.deepEqual(await filesAsync(harness, limited), ["files/docs/sub/a.txt", "files/same.txt"]);
-    assert.deepEqual(indexed, ["docs/sub/a.txt", "same.txt"]);
+    assert.deepEqual(JsonFixture.objectsOf(saved["entries"]).map(u => u["path"]).sort(), ["docs/sub/a.txt", "same.txt"]);
+    assert.equal(saved["checkpoint"], limited.id);
     assert.deepEqual(await filesAsync(harness, whole), ["files/docs/b.txt", "files/docs/sub/a.txt", "files/same.txt"]);
     assert.deepEqual(await changesAsync(harness, whole), []);
+  });
+
+  it("keeps the file a given path names when it became a folder since the turn's start, whatever that folder holds", async t => {
+    const harness = await CheckpointsHarness.startAsync(t);
+    await harness.writeAsync("docs", "a file");
+    await harness.checkpointAsync(null);
+    const asOf = new Date(Date.now() + 60_000);
+    await rm(path.join(harness.folder, "docs"));
+    await mkdir(path.join(harness.folder, "docs", "empty"), { recursive: true });
+    truncateSync(await harness.writeAsync("docs/big", ""), 10 * 1024 * 1024 + 1);
+    await utimes(path.join(harness.folder, "docs", "big"), asOf, asOf);
+    await utimes(path.join(harness.folder, "docs", "empty"), asOf, asOf);
+    await utimes(path.join(harness.folder, "docs"), asOf, asOf);
+    await utimes(harness.folder, asOf, asOf);
+
+    const result = await harness.captureAsync("Before discard", asOf, ["docs"]);
+    const checkpoint = result.checkpoint ?? assert.fail("The capture took no checkpoint.");
+    const record = await harness.recordAsync(checkpoint);
+
+    assert.equal((await harness.contentAsync(checkpoint, "files/docs")).toString(), "a file");
+    assert.deepEqual([record.earlierPaths, record.emptyFolders, checkpoint.unreadPaths, record.largeFiles], [["docs"], [], [], []]);
+    assert.deepEqual(await indexedAsync(harness), ["docs"]);
   });
 
   it("keeps the folder's files at the next capture when the saved index holds the file as well as what is under it", async t => {
