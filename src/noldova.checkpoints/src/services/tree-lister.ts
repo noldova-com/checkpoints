@@ -21,8 +21,9 @@ export class TreeLister {
     this.git = git;
   }
 
-  // For given paths, `ls-tree` gives the folders above them. Asked for a folder and one inside it, it gives everything else
-  // directly in the outer one too, which isn't listed, as only this side would have it and it would look changed.
+  // For given paths, `ls-tree` gives the folders above them. Asked for a folder and one inside it, it gives what is directly
+  // in the outer one, and the outer one itself only with `-t`. The rest of what is in there isn't listed, as only this side
+  // would have it and it would look changed.
   public async listAsync(store: FolderStore, commit: string, signal: AbortSignal, paths: readonly string[] | null = null): Promise<TreeListing> {
     if (Object.isNull(paths)) {
       const output = await this.git.runAsync(store, Resources.diffTreeCommand, [...Resources.diffTreeArguments, Resources.emptyTreeId, commit], "", signal);

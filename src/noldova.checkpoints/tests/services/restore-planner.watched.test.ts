@@ -7,7 +7,7 @@
  */
 
 import assert from "node:assert/strict";
-import { lstat, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, it } from "node:test";
 
@@ -39,7 +39,7 @@ describe("RestorePlanner's preview with the folder's watch", () => {
     assert.ok(!both.listed.includes("deep") && !both.listed.includes("deep/x") && !both.listed.includes("vendor/lib"));
   });
 
-  it("plans nothing for the unchanged files beside a changed one, and leaves them as they are when it restores, whole or by path", async t => {
+  it("plans nothing for the unchanged files beside a changed or new one, and leaves them as they are when it restores, whole or by path", async t => {
     const watched = await WatchedPreview.startAsync(t);
     const { harness, service } = watched;
     const unchanged = ["deep/beside.txt", "deep/x/beside.txt", "deep/x/y.txt"];
@@ -54,17 +54,19 @@ describe("RestorePlanner's preview with the folder's watch", () => {
     }));
     const before = await statsAsync();
 
-    for (const paths of [null, ["deep/x/z/changed.txt"]]) {
+    for (const paths of [null, ["deep/x/new/n.txt", "deep/x/z/changed.txt"], ["deep/x/new/n.txt"]]) {
       await writeFile(changed, "after");
-      watched.watch.change("deep/x/z/changed.txt");
+      await harness.writeAsync("deep/x/new/n.txt", "new");
+      watched.watch.change("deep/x/new/n.txt", "deep/x/z/changed.txt");
       const preview = await service.previewRestoreAsync(new PreviewRequest(harness.reference, first.id, paths));
       assert.ok(!Object.isNull(preview.plan));
-      assert.deepEqual(preview.plan.steps.map(u => u.path), ["deep/x/z/changed.txt"]);
+      assert.deepEqual(preview.plan.steps.map(u => u.path), paths ?? ["deep/x/new/n.txt", "deep/x/z/changed.txt"]);
 
       const restored = await service.restoreAsync(new RestoreRequest(harness.reference, preview.plan));
 
       assert.equal(restored.outcome, RestoreOutcome.Restored);
-      assert.equal(await readFile(changed, "utf8"), "before");
+      assert.equal(await readFile(changed, "utf8"), paths?.length === 1 ? "after" : "before");
+      assert.deepEqual((await readdir(path.join(harness.folder, "deep/x"))).sort(), ["beside.txt", "y.txt", "z"]);
       assert.deepEqual(await statsAsync(), before);
     }
   });

@@ -244,7 +244,7 @@ export class Resources {
   public static readonly lineFeedByte: number = 0x0a;
   public static readonly linkGitMode: string = "120000";
   public static readonly literalPathspecPrefix: string = ":(literal)";
-  public static readonly lsTreeArguments: readonly string[] = ["-z", "--format=:0 %(objectmode) 0 %(objectname) A%x00%(path)"];
+  public static readonly lsTreeArguments: readonly string[] = ["-t", "-z", "--format=:0 %(objectmode) 0 %(objectname) A%x00%(path)"];
   public static readonly lsTreeCommand: string = "ls-tree";
   public static readonly linkKindField: string = "linkKind";
   public static readonly linkProbePrefix: string = ".link-probe-";
