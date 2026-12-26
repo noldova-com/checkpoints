@@ -22,6 +22,11 @@ describe("RelativePath", { concurrency: true }, () => {
     assert.equal(RelativePath.parentOf("a.txt"), "");
   });
 
+  it("gives each folder the paths are under once, at every level, and none for a path at the top", () => {
+    assert.deepEqual([...RelativePath.foldersAbove(["src/lib/a.txt", "src/lib/b.txt", "src/c.txt", "d.txt"])], ["src/lib", "src"]);
+    assert.deepEqual([...RelativePath.foldersAbove([])], []);
+  });
+
   it("tells the folder itself and what is in it from the rest, a longer name too", () => {
     assert.deepEqual(["src", "src/lib/a.txt", "src2/a.txt", "a.txt"].map(t => RelativePath.isWithin(t, "src")), [true, true, false, false]);
   });

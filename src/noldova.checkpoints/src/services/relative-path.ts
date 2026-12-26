@@ -21,4 +21,14 @@ export class RelativePath {
     const end = relativePath.lastIndexOf(Resources.relativePathSeparator);
     return end === -1 ? "" : relativePath.slice(0, end);
   }
+
+  // Every folder the paths are under, each once, asking no folder twice, as a folder's index can hold hundreds of thousands
+  // of paths.
+  public static foldersAbove(relativePaths: readonly string[]): ReadonlySet<string> {
+    const folders = new Set<string>();
+    for (const relativePath of relativePaths)
+      for (let folder = RelativePath.parentOf(relativePath); folder !== "" && !folders.has(folder); folder = RelativePath.parentOf(folder))
+        folders.add(folder);
+    return folders;
+  }
 }

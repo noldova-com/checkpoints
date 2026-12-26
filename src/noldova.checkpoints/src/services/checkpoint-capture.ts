@@ -231,14 +231,20 @@ export class CheckpointCapture {
       const replaced = gone.filter(t => walk.folderTimes.has(t));
       const isInside = (path: string): boolean => replaced.some(t => path.startsWith(`${t}${Resources.relativePathSeparator}`));
       const isOutside = (entry: PathEntry): boolean => !isInside(entry.path);
-      files = kept.filter(isOutside);
-      const taken = new Checkpoint(this.ids.next(), time, mode, label, unreadPaths.filter(isOutside));
+      const captured = walk.emptyFolders.filter(t => scope.includes(t) && !replaced.includes(t) && !isInside(t));
+      // A file outside the paths that something captured is now under became a folder, so it can't be kept as it was;
+      // a path left unread for another reason than its size may have been a folder all along, so it stays unread.
+      const folders = RelativePath.foldersAbove(Object.isNull(walkedPaths) ? []
+        : [...[...kept, ...unreadPaths].filter(isInScope).filter(isOutside).map(t => t.path), ...captured]);
+      const isStanding = (entry: PathEntry): boolean => isOutside(entry) && !folders.has(entry.path);
+      files = kept.filter(isStanding);
+      const unread = unreadPaths.filter(t => t.reason === UnreadReason.TooLarge ? isStanding(t) : isOutside(t));
+      const taken = new Checkpoint(this.ids.next(), time, mode, label, unread);
       const ignoreRecord = Object.isNull(walk.rules) ? null : new IgnoreRecord(walk.rules.ignoresCase,
         [...walk.rules.repositoryFolders, ...earlierRules?.repositoryFolders.filter(isCarried) ?? []], CheckpointCapture.rulePathsOf(paths, earlierRules));
-      const emptyFolders = [...walk.emptyFolders.filter(t => scope.includes(t) && !replaced.includes(t) && !isInside(t)),
-        ...earlier.flatMap(t => t.emptyFolders.filter(u => !scope.includes(u)))];
-      const links = [...walk.links.filter(isInScope).filter(isOutside), ...earlier.flatMap(t => t.links.filter(isOutOfScope))];
-      const record = new CheckpointRecord(taken, emptyFolders, links, ignoreRecord, earlierPaths, paths, largeFiles.filter(isOutside));
+      const emptyFolders = [...captured, ...earlier.flatMap(t => t.emptyFolders.filter(u => !scope.includes(u)))];
+      const links = [...walk.links.filter(isInScope).filter(isOutside), ...earlier.flatMap(t => t.links.filter(isOutOfScope).filter(isStanding))];
+      const record = new CheckpointRecord(taken, emptyFolders, links, ignoreRecord, earlierPaths, paths, largeFiles.filter(isStanding));
       await input.writeAsync(CheckpointCapture.formatCommit(taken, parent, files, carriedRules, base));
       for (const file of walk.rules?.files ?? [])
         await input.writeAsync(CheckpointCapture.formatInline(GitPath.ofRule(file.folderPath), file.content));

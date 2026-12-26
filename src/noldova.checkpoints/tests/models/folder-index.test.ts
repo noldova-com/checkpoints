@@ -12,6 +12,7 @@ import { describe, it } from "node:test";
 import { JsonException } from "@noldova/context.json";
 
 import { UnsupportedStoreFormatException } from "../../src/api/index.ts";
+import { DeviceChange } from "../../src/models/device-change.ts";
 import { EntryKind } from "../../src/models/entry-kind.ts";
 import { FolderIndex } from "../../src/models/folder-index.ts";
 import { IndexEntry } from "../../src/models/index-entry.ts";
@@ -79,6 +80,20 @@ describe("FolderIndex", { concurrency: true }, () => {
     const index = FolderIndex.fromJson({ formatVersion: 1, start: "5", entries: [] });
 
     assert.deepEqual([index.start, index.entries, index.checkpoint], [5n, [], null]);
+  });
+
+  it("reads an index that holds a file as well as paths under it without that file, as naming no checkpoint", () => {
+    const entries = ["docs", "docs/sub/a.txt", "docs2"].map(t => IndexEntry.of(walked(t, 1n), objectId));
+    const index = FolderIndex.fromJson(new FolderIndex(5n, entries, "01890a5d-ac96-774b-bcce-b302099a8057").toJson());
+
+    assert.deepEqual([index.start, index.entries.map(t => t.path), index.checkpoint], [5n, ["docs/sub/a.txt", "docs2"], null]);
+  });
+
+  it("gives each entry the id its file has once its drive got another number, and keeps the rest", () => {
+    const entry = new IndexEntry("a.txt", EntryKind.File, 0, 1n, 1n, "7:42", objectId);
+    const index = new FolderIndex(5n, [entry], "01890a5d-ac96-774b-bcce-b302099a8057");
+
+    assert.deepEqual(index.onDevice(new DeviceChange("7", "8")).toJson(), { ...index.toJson(), entries: [{ ...entry.toJson(), fileId: "8:42" }] });
   });
 
   it("refuses an index of a format version it doesn't read", () => {
