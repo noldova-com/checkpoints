@@ -863,6 +863,36 @@ describe("RestoreRunner", { concurrency: true }, () => {
     await RestoreFolder.of(harness).assertCleanAsync();
   });
 
+  it("renames a folder that holds folders whose name differs only by letter case, with an empty one in it, and back as it rolls back", async t => {
+    const harness = await CheckpointsHarness.startAsync(t);
+    await harness.writeAsync("Docs/sub/Inner/n.txt", "n");
+    await mkdir(path.join(harness.folder, "Docs", "empty"));
+    await mkdir(path.join(harness.folder, "Docs", "filled"));
+    const checkpoint = await harness.checkpointAsync(null);
+    const saved = await harness.snapshotAsync();
+    await rename(path.join(harness.folder, "Docs"), path.join(harness.folder, "docs"));
+    await harness.writeAsync("docs/filled/new.txt", "new");
+    await rename(path.join(harness.folder, "docs", "sub", "Inner"), path.join(harness.folder, "docs", "sub", "inner"));
+    await mkdir(path.join(harness.folder, "docs", "later"));
+    const now = await harness.snapshotAsync();
+    const failing = await harness.createServiceAsync(ServiceSeams.system.withJournals(file => new ScriptedJournal(file, async record => {
+      if (record.type === JournalRecordType.Placing)
+        await rm(await stageOfAsync(harness, RestoreFolder.presentOf(record.step)));
+    })));
+
+    const rolledBack = await harness.restoreAsync(await harness.planAsync(checkpoint), failing);
+
+    assert.equal(rolledBack.outcome, RestoreOutcome.RolledBack);
+    assert.deepEqual(await harness.snapshotAsync(), now);
+
+    const restored = await harness.restoreAsync(await harness.planAsync(checkpoint));
+
+    assert.equal(restored.outcome, RestoreOutcome.Restored);
+    assert.deepEqual(await harness.snapshotAsync(), saved);
+    assert.deepEqual((await harness.compareAsync(checkpoint, null)).changes, []);
+    await RestoreFolder.of(harness).assertCleanAsync();
+  });
+
   it("removes what it staged and changes nothing when it can't stage in the folder", { skip: AccessFixture.isRoot ? "root reads past any file mode" : false }, async t => {
     const harness = await CheckpointsHarness.startAsync(t);
     const { checkpoint } = await PreparedRestore.prepareAsync(harness);

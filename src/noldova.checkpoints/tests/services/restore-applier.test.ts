@@ -215,37 +215,41 @@ describe("RestoreApplier", { concurrency: true }, () => {
     assert.equal(await fileIdAsync(path.join(folder, "dir")), id);
   });
 
-  it("never takes a folder that differs only in case and still holds items for the folder it creates", async t => {
+  it("renames a folder that differs only in case and still holds items only where the system finds it by both names", async t => {
     const folder = await folderAsync(t);
     await writeAsync(folder, "Dir/x.txt", "x");
     const run = runOf(folder, scriptOf([], ["dir"], ["Dir"]));
+    const created = JournalRecord.ofPath(JournalRecordType.Created, "dir");
+    const removing = JournalRecord.ofPath(JournalRecordType.Removing, "Dir");
+    const ignoresCase = await CaseFixture.ignoresCaseAsync();
 
     await applier.applyAsync(run, []);
 
-    assert.deepEqual(journalOf(run), jsonOf(JournalRecord.ofPath(JournalRecordType.Created, "dir"), JournalRecord.ofPath(JournalRecordType.Removing, "Dir")));
-    assert.deepEqual((await readdir(folder)).sort(), await CaseFixture.ignoresCaseAsync() ? [".~r1", "Dir"] : [".~r1", "Dir", "dir"]);
+    assert.deepEqual(journalOf(run), ignoresCase ? jsonOf(created, JournalRecord.renamed("dir", "Dir"), removing) : jsonOf(created, removing));
+    assert.deepEqual((await readdir(folder)).sort(), ignoresCase ? [".~r1", "dir"] : [".~r1", "Dir", "dir"]);
     assert.equal(await readFile(path.join(folder, "Dir", "x.txt"), "utf8"), "x");
     assert.ok(RestorePaths.isFolder(await RestorePaths.lstatAsync(path.join(folder, "dir"))));
   });
 
   it("never takes the folder it creates for its own case twin", async t => {
     const folder = await folderAsync(t);
-    await mkdir(path.join(folder, "dir"));
-    const run = runOf(folder, scriptOf([], ["dir"], ["dir"]));
+    await mkdir(path.join(folder, "Dir"));
+    const run = runOf(folder, scriptOf([], ["dir"], ["dir", "Dir"]));
 
     await applier.applyAsync(run, []);
 
-    assert.deepEqual(journalOf(run), jsonOf(JournalRecord.ofPath(JournalRecordType.Created, "dir"), JournalRecord.ofPath(JournalRecordType.Removing, "dir")));
+    assert.deepEqual(journalOf(run), jsonOf(JournalRecord.ofPath(JournalRecordType.Created, "dir"), JournalRecord.renamed("dir", "Dir"),
+      JournalRecord.ofPath(JournalRecordType.Removing, "dir"), JournalRecord.ofPath(JournalRecordType.Removing, "Dir")));
   });
 
-  it("leaves a folder to create that is already there as it is", async t => {
+  it("leaves a folder to create that is already there as it is, with no record of it", async t => {
     const folder = await folderAsync(t);
     await writeAsync(folder, "d/x.txt", "x");
     const run = runOf(folder, scriptOf([], ["d"]));
 
     await applier.applyAsync(run, []);
 
-    assert.deepEqual(journalOf(run), jsonOf(JournalRecord.ofPath(JournalRecordType.Created, "d")));
+    assert.deepEqual(journalOf(run), []);
     assert.equal(await readFile(path.join(folder, "d", "x.txt"), "utf8"), "x");
   });
 

@@ -160,23 +160,40 @@ export class RestoreApplier {
       throw new RestorePathChangedException(step.path);
   }
 
+  // A folder that is there already, as one that came along with the folder above it, isn't the restore's to remove, so no
+  // record names it. One that differs from a folder to remove only by letter case is that folder renamed, whatever it still
+  // holds, where the system finds it by both names; where it tells them apart, only an empty one is renamed.
   private static async createAsync(run: RestoreRun, relativePath: string, isNew: boolean): Promise<void> {
+    const target = run.locationOf(relativePath);
+    const isThere = RestorePaths.isFolder(await RestorePaths.lstatAsync(target));
+    if (isThere && await RestorePaths.hasExactNameAsync(target))
+      return;
     if (isNew)
       await run.journal.appendAsync(JournalRecord.ofPath(JournalRecordType.Created, relativePath));
-    const target = run.locationOf(relativePath);
-    const twin = run.script.remove.find(t => t !== relativePath && t.toLowerCase() === relativePath.toLowerCase());
-    if (!Object.isUndefined(twin) && await RestorePaths.isEmptyFolderAsync(run.locationOf(twin))) {
+    const twin = RestoreApplier.twinOf(run.script.remove, relativePath);
+    if (!Object.isUndefined(twin) && (await RestorePaths.isEmptyFolderAsync(run.locationOf(twin)) ||
+      await RestorePaths.isSameFolderAsync(run.locationOf(twin), target))) {
       await run.journal.appendAsync(JournalRecord.renamed(relativePath, twin));
       await run.guard.checkAsync(relativePath);
       await RestorePaths.retryAsync(relativePath, () => rename(run.locationOf(twin), target));
       await run.guard.checkAsync(relativePath);
       return;
     }
-    if (RestorePaths.isFolder(await RestorePaths.lstatAsync(target)))
-      return;
-    await run.guard.checkAsync(relativePath);
-    await RestorePaths.retryAsync(relativePath, () => mkdir(target));
-    await run.guard.checkFolderAsync(relativePath);
+    if (!isThere) {
+      await run.guard.checkAsync(relativePath);
+      await RestorePaths.retryAsync(relativePath, () => mkdir(target));
+      await run.guard.checkFolderAsync(relativePath);
+    }
+  }
+
+  // Whether a folder to remove is one the restore puts back under another letter case.
+  private static async isCreatedAsync(run: RestoreRun, relativePath: string): Promise<boolean> {
+    const twin = RestoreApplier.twinOf(run.script.create, relativePath);
+    return !Object.isUndefined(twin) && await RestorePaths.isSameFolderAsync(run.locationOf(relativePath), run.locationOf(twin));
+  }
+
+  private static twinOf(folders: readonly string[], relativePath: string): string | undefined {
+    return folders.find(t => t !== relativePath && t.toLowerCase() === relativePath.toLowerCase());
   }
 
   private async placeAsync(run: RestoreRun, step: ScriptStep, records: readonly JournalRecord[]): Promise<void> {
@@ -206,7 +223,8 @@ export class RestoreApplier {
     if (isNew)
       await run.journal.appendAsync(JournalRecord.ofPath(JournalRecordType.Removing, relativePath));
     const target = run.locationOf(relativePath);
-    if (!await RestorePaths.isEmptyFolderAsync(target) || !await RestorePaths.hasExactNameAsync(target))
+    if (!await RestorePaths.isEmptyFolderAsync(target) || !await RestorePaths.hasExactNameAsync(target) ||
+      await RestoreApplier.isCreatedAsync(run, relativePath))
       return;
     await run.guard.checkAsync(relativePath);
     await RestorePaths.retryAsync(relativePath, () => rmdir(target));
