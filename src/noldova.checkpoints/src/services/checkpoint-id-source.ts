@@ -8,6 +8,8 @@
 
 import { randomBytes } from "node:crypto";
 
+import "@noldova/context.core";
+
 import { Resources } from "../resources.ts";
 import { Clock } from "./clock.ts";
 
@@ -19,9 +21,13 @@ export class CheckpointIdSource {
     this.clock = clock;
   }
 
-  public next(): string {
+  // An id that sorts after every id this source gave and after the given one, the folder's newest, which another runtime may
+  // have given while the clock was ahead.
+  public next(newest: string | null): string {
     const now = BigInt(this.clock.now()) << Resources.checkpointIdCounterBits;
-    this.last = now > this.last ? now : this.last + 1n;
+    const given = Object.isNull(newest) ? 0n : Resources.parseCheckpointIdOrder(newest);
+    const before = given > this.last ? given : this.last;
+    this.last = now > before ? now : before + 1n;
     const random = randomBytes(Resources.checkpointIdRandomBytes);
     const time = this.last >> Resources.checkpointIdCounterBits;
     const counter = this.last & Resources.checkpointIdCounterMask;

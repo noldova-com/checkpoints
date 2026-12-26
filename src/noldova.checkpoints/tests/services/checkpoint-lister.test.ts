@@ -62,6 +62,22 @@ describe("CheckpointLister", { concurrency: true }, () => {
     assert.equal(roots, firstCommit);
   });
 
+  it("lists what a restarted module takes after the clock went back above what it took before, and takes each as the next one's parent", async t => {
+    const harness = await CheckpointsHarness.startAsync(t);
+    const ahead = await harness.checkpointAsync("ahead");
+    await harness.deactivateAsync();
+    harness.clock.tick(-3_600_000);
+    await harness.activateAsync();
+    const second = await harness.checkpointAsync("second");
+    const third = await harness.checkpointAsync("third");
+
+    const listed = await harness.listAsync();
+    const parents = (await harness.gitAsync(["log", "--format=%s", `refs/checkpoints/${third.id}`])).toString("utf8").trim().split("\n");
+
+    assert.deepEqual(listed.map(u => u.label), ["third", "second", "ahead"]);
+    assert.deepEqual(parents, [third, second, ahead].map(u => `Checkpoint ${u.id}`));
+  });
+
   it("reads the newest checkpoint with one for-each-ref, then takes each capture's as the next one's parent, and reads it again after a delete", async t => {
     const harness = await CheckpointsHarness.startAsync(t);
     const start = harness.context.requests.length;

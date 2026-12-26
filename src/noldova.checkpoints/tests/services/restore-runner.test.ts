@@ -507,6 +507,30 @@ describe("RestoreRunner", { concurrency: true }, () => {
     await RestoreFolder.of(harness).assertCleanAsync();
   });
 
+  it("lists what a restarted module keeps of a stopped restore as the newest checkpoint, though the clock went back since", async t => {
+    const harness = await CheckpointsHarness.startAsync(t);
+    const { checkpoint } = await PreparedRestore.prepareAsync(harness);
+    const plan = await harness.planAsync(checkpoint);
+    const { promise: stopped, resolve } = Promise.withResolvers<void>();
+    await harness.abandonAsync(ServiceSeams.system.withJournals(file => new ScriptedJournal(file, async record => {
+      if (record.type !== JournalRecordType.Cleaning)
+        return;
+      await writeFile(await asideOfAsync(harness, "a.txt"), "written after it was moved aside");
+      resolve();
+      await new Promise<void>(() => undefined);
+    })), async service => {
+      await Promise.race([stopped, harness.restoreAsync(plan, service).then(u => assert.fail(`The restore ended as ${u.outcome.value} before it stopped.`))]);
+    });
+    await harness.deactivateAsync();
+    harness.clock.tick(-3_600_000);
+    await harness.activateAsync();
+
+    const listed = await harness.listAsync();
+
+    assert.deepEqual(listed.slice(0, 2).map(u => u.label), ["Recovered after restore", "Before restore"]);
+    await RestoreFolder.of(harness).assertCleanAsync();
+  });
+
   it("keeps what a later capture of paths lists outside them as the restore's own checkpoint had it, not as the recovered one", async t => {
     const harness = await CheckpointsHarness.startAsync(t);
     await mkdir(path.join(harness.folder, "logs"));
