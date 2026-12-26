@@ -374,7 +374,7 @@ export class RestoreRunner {
     const keeping = records.find(t => t.type === JournalRecordType.Keeping);
     if (!Object.isUndefined(keeping))
       return keeping.readCheckpoint();
-    const id = this.capture.newId();
+    const id = await this.capture.newIdAsync(run.store);
     await run.journal.appendAsync(JournalRecord.keeping(id));
     return id;
   }

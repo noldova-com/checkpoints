@@ -239,7 +239,7 @@ export class CheckpointCapture {
       const isStanding = (entry: PathEntry): boolean => isOutside(entry) && !folders.has(entry.path);
       files = kept.filter(isStanding);
       const unread = unreadPaths.filter(t => t.reason === UnreadReason.TooLarge ? isStanding(t) : isOutside(t));
-      const taken = new Checkpoint(this.ids.next(), time, mode, label, unread);
+      const taken = new Checkpoint(this.nextId(newest), time, mode, label, unread);
       const ignoreRecord = Object.isNull(walk.rules) ? null : new IgnoreRecord(walk.rules.ignoresCase,
         [...walk.rules.repositoryFolders, ...earlierRules?.repositoryFolders.filter(isCarried) ?? []], CheckpointCapture.rulePathsOf(paths, earlierRules));
       const emptyFolders = [...captured, ...earlier.flatMap(t => t.emptyFolders.filter(u => !scope.includes(u)))];
@@ -269,8 +269,12 @@ export class CheckpointCapture {
     return new CaptureResult(CaptureOutcome.Captured, checkpoint, null, null);
   }
 
-  public newId(): string {
-    return this.ids.next();
+  public async newIdAsync(store: FolderStore): Promise<string> {
+    return this.nextId(await this.lister.findNewestCheckpointAsync(store, Resources.neverCancelled));
+  }
+
+  private nextId(newest: NewestCheckpoint | null): string {
+    return this.ids.next(newest?.id ?? null);
   }
 
   public async captureMovedAsync(store: FolderStore, entries: readonly WalkedEntry[], label: string, id: string): Promise<Checkpoint | null> {

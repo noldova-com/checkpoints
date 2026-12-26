@@ -19,6 +19,10 @@ export class NewestCheckpoint {
     this.reference = reference;
   }
 
+  public get id(): string {
+    return this.reference.slice(Resources.checkpointReferencePrefix.length);
+  }
+
   public isOf(id: string | null): boolean {
     return !Object.isNull(id) && this.reference === `${Resources.checkpointReferencePrefix}${id}`;
   }

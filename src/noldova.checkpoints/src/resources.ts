@@ -488,6 +488,12 @@ export class Resources {
     return `${milliseconds.slice(0, 8)}-${milliseconds.slice(8)}-7${sequence}-${variant.toString(16).padStart(2, "0")}${rest.slice(0, 2)}-${rest.slice(2)}`;
   }
 
+  // An id's millisecond and counter as the one number they count up as, without the version digit between them.
+  public static parseCheckpointIdOrder(id: string): bigint {
+    const digits = id.replaceAll("-", "");
+    return BigInt(`0x${digits.slice(0, 12)}${digits.slice(13, 16)}`);
+  }
+
   public static formatCaptureTimes(identity: string, outcome: string, times: string): string {
     return `Capture of the folder ${identity}: ${outcome}${times === "" ? "" : `; ${times}`}.`;
   }
