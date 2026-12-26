@@ -40,10 +40,9 @@ export class RestorePaths {
     return RestorePaths.isFolder(await RestorePaths.lstatAsync(location)) && (await readdir(location)).length === 0;
   }
 
-  // Whether two paths name one folder, as on a system that ignores letter case.
-  public static async isSameFolderAsync(location: string, other: string): Promise<boolean> {
-    const [stats, others] = await Promise.all([RestorePaths.lstatAsync(location), RestorePaths.lstatAsync(other)]);
-    return !Object.isNull(stats) && !Object.isNull(others) && RestorePaths.isFolder(stats) && RestorePaths.fileIdOf(stats) === RestorePaths.fileIdOf(others);
+  public static async folderIdAsync(location: string): Promise<string | null> {
+    const stats = await RestorePaths.lstatAsync(location);
+    return !Object.isNull(stats) && RestorePaths.isFolder(stats) ? RestorePaths.fileIdOf(stats) : null;
   }
 
   public static async hasExactNameAsync(location: string): Promise<boolean> {

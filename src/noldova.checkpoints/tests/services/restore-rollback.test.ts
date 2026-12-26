@@ -95,6 +95,18 @@ describe("RestoreRollback", { concurrency: true }, () => {
     assert.deepEqual(await readdir(path.join(harness.folder, ".~r1")), ["0.old"]);
   });
 
+  it("leaves a folder that took the place of the one it renamed under the name it has", async t => {
+    const { harness, run } = await prepareAsync(t);
+    await harness.writeAsync("Dir/x.txt", "x");
+    const script = new RestoreScript("r1", CheckpointsHarness.unknownId, run.script.before, run.script.steps, ["Dir"], ["dir"], new Map([["dir", "0:0"]]));
+    const renamed = new RestoreRun(run.store, harness.folder, script, new RestoreJournal(run.store.restoreFile), new PathGuard(harness.folder, script.folders), new Map());
+
+    const failed = await (await rollbackOfAsync(harness)).rollBackAsync(renamed, [...records, JournalRecord.renamed("Dir", "dir")]);
+
+    assert.deepEqual(failed, []);
+    assert.deepEqual((await readdir(harness.folder)).sort(), ["Dir", "a.txt", "b.txt"]);
+  });
+
   it("removes a file or a cut-off copy it put in place that holds only what it wrote, and leaves one that holds anything else", async t => {
     const { harness, run } = await prepareAsync(t);
     const stage = path.join(harness.folder, ".~r1", "0");

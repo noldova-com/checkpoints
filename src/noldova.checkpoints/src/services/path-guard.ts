@@ -43,6 +43,13 @@ export class PathGuard {
     }
   }
 
+  // A folder the restore renames stays the folder it was, so it is told by the same id under its new path.
+  public carry(from: string, to: string): void {
+    const fileId = this.ids.get(from);
+    if (!Object.isUndefined(fileId))
+      this.ids.set(to, fileId);
+  }
+
   public async renewAsync(relativeFolder: string): Promise<void> {
     for (const folder of [...this.ids.keys()])
       if (folder === relativeFolder || folder.startsWith(`${relativeFolder}${Resources.relativePathSeparator}`))

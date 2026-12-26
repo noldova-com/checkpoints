@@ -11,6 +11,8 @@ import type { RestoreJournal } from "../services/restore-journal.ts";
 import { RestorePaths } from "../services/restore-paths.ts";
 import type { FolderStore } from "./folder-store.ts";
 import type { IndexEntry } from "./index-entry.ts";
+import { JournalRecordType } from "./journal-record-type.ts";
+import type { JournalRecord } from "./journal-record.ts";
 import type { RestoreScript } from "./restore-script.ts";
 
 export class RestoreRun {
@@ -28,6 +30,13 @@ export class RestoreRun {
     this.journal = journal;
     this.script = script;
     this.store = store;
+  }
+
+  // Has the guard tell each folder a journal says was renamed by the id it had under its old path.
+  public carryRenamed(records: readonly JournalRecord[]): void {
+    for (const record of records)
+      if (record.type === JournalRecordType.Renamed)
+        this.guard.carry(record.readFrom(), record.readPath());
   }
 
   public locationOf(relativePath: string): string {

@@ -52,6 +52,7 @@ export class RestoreRollback {
   public async rollBackAsync(run: RestoreRun, records: readonly JournalRecord[]): Promise<readonly string[]> {
     if (!records.some(t => t.type === JournalRecordType.RollingBack))
       await run.journal.appendAsync(JournalRecord.RollingBack);
+    run.carryRenamed(records);
     const failed: string[] = [];
     const missing: ScriptStep[] = [];
     for (const record of records.filter(t => t.type === JournalRecordType.Made && !Object.isNull(t.path)))
@@ -148,7 +149,7 @@ export class RestoreRollback {
     else if (record.type === JournalRecordType.Renamed) {
       const target = run.locationOf(record.readPath());
       if (RestorePaths.isFolder(await RestorePaths.lstatAsync(target)) && await RestorePaths.hasExactNameAsync(target)) {
-        await run.guard.checkAsync(record.readPath());
+        await run.guard.checkFolderAsync(record.readPath());
         await RestorePaths.retryAsync(record.readPath(), () => rename(target, run.locationOf(record.readFrom())));
       }
     }

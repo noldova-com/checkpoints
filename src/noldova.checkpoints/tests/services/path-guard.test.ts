@@ -67,6 +67,22 @@ describe("PathGuard", { concurrency: true }, () => {
     await assert.rejects(guard.checkAsync("new/d.txt"), RestoreFolderChangedException);
   });
 
+  it("tells a renamed folder by the id it had under its old path, and one it never knew by what it first sees", async t => {
+    const root = path.join(await folderAsync(t), "root");
+    const guard = new PathGuard(root, await idsAsync(root));
+    await rename(path.join(root, "a"), path.join(root, "c"));
+    await mkdir(path.join(root, "d"));
+    await mkdir(path.join(root, "e"));
+
+    guard.carry("a", "c");
+    guard.carry("a", "d");
+    guard.carry("unknown", "e");
+
+    await guard.checkFolderAsync("c");
+    await assert.rejects(guard.checkFolderAsync("d"), RestoreFolderChangedException);
+    await guard.checkFolderAsync("e");
+  });
+
   it("fails every path once the folder itself was replaced, naming it as the folder", async t => {
     const folder = await folderAsync(t);
     const root = path.join(folder, "root");
