@@ -4,6 +4,11 @@
 
 Each version's section is written by the pull request that changes the version, from the pull requests merged since the previous version; other pull requests don't edit this file.
 
+## 0.0.28
+
+- **A folder that was a file keeps its files:** when a file became a folder and a checkpoint of only some paths was taken in between, the next whole checkpoint could leave out that folder's files, and a restore to it could then delete them. An index that already mixes the two is read without the old file, and the next checkpoint writes everything again. A checkpoint that was already taken without the files stays as it is (#323).
+- **Newer packages:** the module needs Desktop 0.0.88 or newer.
+
 ## 0.0.27
 
 - **Memory comes back sooner:** the process that reads a folder's checkpoints for the module ends 30 seconds after its last use, where it stayed for 10 minutes with up to about 84 MB for each folder in use. The next read starts a new one (#245).
