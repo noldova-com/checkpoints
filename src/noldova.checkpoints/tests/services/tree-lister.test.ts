@@ -96,6 +96,22 @@ describe("TreeLister", { concurrency: true }, () => {
     ]);
   });
 
+  it("lists nothing else in the folders above given paths when one of those folders is inside another", async t => {
+    const { service: lister, store, harness } = await startAsync(t);
+    await harness.writeAsync("outer/beside.txt", "beside");
+    await harness.writeAsync("outer/other/o.txt", "o");
+    await harness.writeAsync("outer/inner/beside.txt", "beside");
+    await harness.writeAsync("outer/inner/deep/a.txt", "a");
+    await harness.writeAsync("outer/inner/deep/beside.txt", "beside");
+    await harness.writeAsync("outer/inner/up", "a file where a listed path's folder would be");
+    const reference = `refs/checkpoints/${(await harness.checkpointAsync(null)).id}`;
+
+    const listing = await lister.listAsync(store, reference, uncancelled, ["outer/inner/deep/a.txt", "outer/inner/up/gone.txt"]);
+
+    assert.deepEqual([...listing.files.keys()].sort(), ["outer/inner/deep/a.txt", "outer/inner/up"]);
+    assert.deepEqual([...listing.folders].sort(), ["outer", "outer/inner", "outer/inner/deep"]);
+  });
+
   it("lists many given paths in as many commands as keep each one's paths under 16,000 characters, giving what one command would", async t => {
     const { service: lister, store, harness } = await startAsync(t);
     await harness.writeAsync("z.txt", "z");
