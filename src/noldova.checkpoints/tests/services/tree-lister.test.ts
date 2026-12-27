@@ -92,8 +92,34 @@ describe("TreeLister", { concurrency: true }, () => {
     assert.deepEqual(harness.context.requests.slice(start).map(u => u.arguments.join(" ")), [
       `diff-tree -r -z --no-renames 4b825dc642cb6eb9a060e54bf8d69288fbee4904 ${reference} -- :(literal)rules :(literal)files/[ab].txt :(literal)files/keep/deep ` +
         ":(literal)files/up/inner.txt :(literal)files/gone/f.txt",
-      `ls-tree -z --format=:0 %(objectmode) 0 %(objectname) A%x00%(path) ${reference} -- :(literal)files/keep :(literal)files/up :(literal)files/gone`
+      `ls-tree -t -z --format=:0 %(objectmode) 0 %(objectname) A%x00%(path) ${reference} -- :(literal)files/keep :(literal)files/up :(literal)files/gone`
     ]);
+  });
+
+  it("lists nothing else in the folders above given paths when one of those folders is inside another", async t => {
+    const { service: lister, store, harness } = await startAsync(t);
+    await harness.writeAsync("outer/beside.txt", "beside");
+    await harness.writeAsync("outer/other/o.txt", "o");
+    await harness.writeAsync("outer/inner/beside.txt", "beside");
+    await harness.writeAsync("outer/inner/deep/a.txt", "a");
+    await harness.writeAsync("outer/inner/deep/beside.txt", "beside");
+    await harness.writeAsync("outer/inner/up", "a file where a listed path's folder would be");
+    const reference = `refs/checkpoints/${(await harness.checkpointAsync(null)).id}`;
+
+    const listing = await lister.listAsync(store, reference, uncancelled, ["outer/inner/deep/a.txt", "outer/inner/up/gone.txt"]);
+
+    assert.deepEqual([...listing.files.keys()].sort(), ["outer/inner/deep/a.txt", "outer/inner/up"]);
+    assert.deepEqual([...listing.folders].sort(), ["outer", "outer/inner", "outer/inner/deep"]);
+  });
+
+  it("lists each folder above a given path that the checkpoint holds, also when it doesn't hold the folder inside it", async t => {
+    const { service: lister, store, harness } = await startAsync(t);
+    await harness.writeAsync("outer/inner/beside.txt", "beside");
+    const reference = `refs/checkpoints/${(await harness.checkpointAsync(null)).id}`;
+
+    const listing = await lister.listAsync(store, reference, uncancelled, ["outer/inner/new/a.txt"]);
+
+    assert.deepEqual([[...listing.files.keys()], [...listing.folders].sort()], [[], ["outer", "outer/inner"]]);
   });
 
   it("lists many given paths in as many commands as keep each one's paths under 16,000 characters, giving what one command would", async t => {

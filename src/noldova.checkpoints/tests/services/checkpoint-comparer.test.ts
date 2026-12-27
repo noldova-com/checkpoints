@@ -402,6 +402,30 @@ describe("CheckpointComparer with the folder's watch", { concurrency: true }, ()
     ]);
   });
 
+  it("names no unchanged file beside a changed one, in any folder above it", async t => {
+    const watched = await Watched.startAsync(t);
+    const { harness } = watched;
+    const names = ["top.txt", "outer/beside.txt", "outer/other/o.txt", "outer/inner/beside.txt", "outer/inner/deep/a.txt", "outer/inner/deep/beside.txt",
+      "outer/inner/deep/gone.txt"];
+    for (const name of names)
+      await harness.writeAsync(name, name);
+    harness.clock.tick(Date.now() + 3_000 - harness.clock.now());
+    const first = await watched.captureAsync();
+    await harness.writeAsync("outer/inner/deep/a.txt", "changed");
+    await rm(path.join(harness.folder, "outer/inner/deep/gone.txt"));
+    await harness.writeAsync("outer/new.txt", "new");
+    watched.watch.change("outer/inner/deep/a.txt", "outer/inner/deep/gone.txt", "outer/new.txt");
+
+    const result = await watched.compareAsync(first);
+    const walked = await watched.walkAsync(first);
+
+    assert.deepEqual([result.method, walked.method], [CompareMethod.Watch, CompareMethod.Walk]);
+    assert.deepEqual(result.changes.map(u => [u.path, u.status.value]), [
+      ["outer/inner/deep/a.txt", "Modified"], ["outer/inner/deep/gone.txt", "Deleted"], ["outer/new.txt", "Added"]
+    ]);
+    assert.deepEqual(result.changes, walked.changes);
+  });
+
   it("walks the whole folder before a capture names the watch's base, after the watch forgets its base at an ignore file's change, and when the base was captured in another mode", async t => {
     const watched = await Watched.startAsync(t);
     const { harness } = watched;
