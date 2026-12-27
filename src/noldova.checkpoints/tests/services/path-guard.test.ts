@@ -74,13 +74,35 @@ describe("PathGuard", { concurrency: true }, () => {
     await mkdir(path.join(root, "d"));
     await mkdir(path.join(root, "e"));
 
-    guard.carry("a", "c");
-    guard.carry("a", "d");
-    guard.carry("unknown", "e");
+    guard.carry("a", "c", new Set());
+    guard.carry("a", "d", new Set());
+    guard.carry("unknown", "e", new Set());
 
     await guard.checkFolderAsync("c");
     await assert.rejects(guard.checkFolderAsync("d"), RestoreFolderChangedException);
     await guard.checkFolderAsync("e");
+  });
+
+  it("tells the folders in a renamed folder by the ids they had, but one the restore made there and those in it by what it first sees", async t => {
+    const root = path.join(await folderAsync(t), "root");
+    const swapAsync = async (location: string): Promise<void> => {
+      await rename(location, `${location}-old`);
+      await mkdir(path.join(location, "deep"), { recursive: true });
+    };
+    await mkdir(path.join(root, "a", "made", "deep"), { recursive: true });
+    const known = new Map([...await idsAsync(root), ["a/made", await idOfAsync(path.join(root, "a", "made"))], ["a/made/deep", await idOfAsync(path.join(root, "a", "made", "deep"))]]);
+    const guard = new PathGuard(root, known);
+    await rename(path.join(root, "a"), path.join(root, "c"));
+    guard.carry("a", "c", new Set(["c/made"]));
+
+    await guard.checkFolderAsync("c/b");
+    await swapAsync(path.join(root, "c", "b"));
+    await swapAsync(path.join(root, "c", "made"));
+
+    await assert.rejects(guard.checkAsync("c/b/n.txt"), (error: unknown) => error instanceof RestoreFolderChangedException && error.folder === "c/b");
+    await guard.checkFolderAsync("c/made/deep");
+    await rename(path.join(root, "c"), path.join(root, "a"));
+    await assert.rejects(guard.checkAsync("a/b/n.txt"), (error: unknown) => error instanceof RestoreFolderChangedException && error.folder === "a/b");
   });
 
   it("fails every path once the folder itself was replaced, naming it as the folder", async t => {

@@ -65,7 +65,7 @@ export class RestoreApplier {
       if (action.type === JournalRecordType.Aside)
         await this.moveAsideAsync(run, RestoreApplier.stepOf(run, action), Object.isNull(recorded));
       else if (action.type === JournalRecordType.Created)
-        await RestoreApplier.createAsync(run, action.readPath(), Object.isNull(recorded));
+        await RestoreApplier.createAsync(run, action.readPath(), records, Object.isNull(recorded));
       else if (action.type === JournalRecordType.Placing)
         await this.placeAsync(run, RestoreApplier.stepOf(run, action), records);
       else {
@@ -167,7 +167,7 @@ export class RestoreApplier {
   // A folder that is there already, as one that came along with the folder above it, isn't the restore's to remove, so no
   // record names it. One the system finds there under another name, as one that differs only by letter case, is a folder to
   // remove renamed, whatever it still holds; where the system tells the names apart, only an empty one is renamed.
-  private static async createAsync(run: RestoreRun, relativePath: string, isNew: boolean): Promise<void> {
+  private static async createAsync(run: RestoreRun, relativePath: string, records: readonly JournalRecord[], isNew: boolean): Promise<void> {
     const target = run.locationOf(relativePath);
     const there = await RestorePaths.lstatAsync(target);
     const isThere = RestorePaths.isFolder(there);
@@ -181,16 +181,20 @@ export class RestoreApplier {
     if (!Object.isNull(twin)) {
       const renamed = JournalRecord.renamed(relativePath, twin);
       await run.journal.appendAsync(renamed);
-      await run.guard.checkFolderAsync(twin, relativePath);
-      await RestorePaths.retryAsync(relativePath, () => rename(run.locationOf(twin), target));
+      await RestorePaths.retryAsync(relativePath, async () => {
+        await run.guard.checkFolderAsync(twin, relativePath);
+        await rename(run.locationOf(twin), target);
+      });
       run.carryRenamed([renamed]);
       await run.guard.checkFolderAsync(relativePath);
       return;
     }
     if (!isThere) {
+      if (records.some(t => t.type === JournalRecordType.Renamed && t.path === relativePath))
+        await run.journal.appendAsync(JournalRecord.ofPath(JournalRecordType.Created, relativePath));
       await run.guard.checkAsync(relativePath);
       await RestorePaths.retryAsync(relativePath, () => mkdir(target));
-      await run.guard.checkFolderAsync(relativePath);
+      await run.guard.renewAsync(relativePath);
     }
   }
 

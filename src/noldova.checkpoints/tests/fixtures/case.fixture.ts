@@ -40,6 +40,22 @@ export class CaseFixture {
     });
   }
 
+  // Has any system find an item only by its exact name, as Linux does, by the same mock and with the same care.
+  public static tellCase(t: TestContext): void {
+    const { lstat, readdir } = promises;
+    const looking = t.mock.method(promises, "lstat", async (...args: Parameters<typeof lstat>) => {
+      const location = String(args[0]);
+      if (!(await readdir(path.dirname(location))).includes(path.basename(location)))
+        throw new FailureFixture(`ENOENT: no such file or directory, lstat '${location}'`, "ENOENT");
+      return await lstat(...args);
+    });
+    syncBuiltinESMExports();
+    t.after(() => {
+      looking.mock.restore();
+      syncBuiltinESMExports();
+    });
+  }
+
   public static async ignoresCaseAsync(): Promise<boolean> {
     const folder = await mkdtemp(path.join(tmpdir(), "case-"));
     try {

@@ -32,11 +32,24 @@ export class RestoreRun {
     this.store = store;
   }
 
-  // Has the guard tell each folder a journal says was renamed by the id it had under its old path.
+  // Has the guard tell each folder a journal says was renamed, and those in it, by the ids they had under their old paths.
   public carryRenamed(records: readonly JournalRecord[]): void {
+    const made = RestoreRun.madeFolders(records);
     for (const record of records)
       if (record.type === JournalRecordType.Renamed)
-        this.guard.carry(record.readFrom(), record.readPath());
+        this.guard.carry(record.readFrom(), record.readPath(), made);
+  }
+
+  // The folders a journal says the restore made. One it renamed into place has a record of the rename after that of its
+  // creation, and one it made after all, as the folder to rename was gone when it resumed, a record of its creation again.
+  public static madeFolders(records: readonly JournalRecord[]): ReadonlySet<string> {
+    const made = new Set<string>();
+    for (const record of records)
+      if (record.type === JournalRecordType.Created)
+        made.add(record.readPath());
+      else if (record.type === JournalRecordType.Renamed)
+        made.delete(record.readPath());
+    return made;
   }
 
   public locationOf(relativePath: string): string {

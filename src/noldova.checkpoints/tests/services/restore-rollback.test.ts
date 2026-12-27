@@ -107,6 +107,24 @@ describe("RestoreRollback", { concurrency: true }, () => {
     assert.deepEqual((await readdir(harness.folder)).sort(), ["Dir", "a.txt", "b.txt"]);
   });
 
+  it("leaves an empty folder that took the place of the one it renamed, and removes one it made after all when it resumed", async t => {
+    const created = JournalRecord.ofPath(JournalRecordType.Created, "Dir");
+    const renamed = JournalRecord.renamed("Dir", "dir");
+    for (const { undone, isLeft } of [{ undone: [created, renamed], isLeft: true }, { undone: [created, renamed, created], isLeft: false }]) {
+      const { harness, run } = await prepareAsync(t);
+      const location = path.join(harness.folder, "Dir");
+      await mkdir(location);
+      const fileId = await RestorePaths.folderIdAsync(location);
+      const script = new RestoreScript("r1", CheckpointsHarness.unknownId, run.script.before, run.script.steps, ["Dir"], ["dir"], new Map([["dir", "0:0"]]));
+      const resumed = new RestoreRun(run.store, harness.folder, script, new RestoreJournal(run.store.restoreFile), new PathGuard(harness.folder, script.folders), new Map());
+
+      assert.deepEqual(await (await rollbackOfAsync(harness)).rollBackAsync(resumed, [...records, ...undone]), []);
+
+      assert.deepEqual((await readdir(harness.folder)).sort(), isLeft ? ["Dir", "a.txt", "b.txt"] : ["a.txt", "b.txt"]);
+      assert.equal(await RestorePaths.folderIdAsync(location), isLeft ? fileId : null);
+    }
+  });
+
   it("removes a file or a cut-off copy it put in place that holds only what it wrote, and leaves one that holds anything else", async t => {
     const { harness, run } = await prepareAsync(t);
     const stage = path.join(harness.folder, ".~r1", "0");
