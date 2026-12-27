@@ -8,7 +8,7 @@
 
 import assert from "node:assert/strict";
 import { promises } from "node:fs";
-import { link, mkdir, mkdtemp, readdir, realpath, rm, writeFile } from "node:fs/promises";
+import { link, mkdir, mkdtemp, readdir, realpath, rm, rmdir, writeFile } from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -102,7 +102,8 @@ describe("RestoreApplier and letter case", () => {
   });
 
   it("journals no folder as made that another program made first, where the one to rename is gone as it resumes", async t => {
-    const folder = await folderAsync(t, "other");
+    const folder = await folderAsync(t, "Dir");
+    await rmdir(path.join(folder, "Dir"));
     const run = await runOfAsync(folder, ["dir"], ["Dir"], [], new Map([["Dir", "0:0"]]));
     const { mkdir: makeAsync } = promises;
     const making = t.mock.method(promises, "mkdir", async (...args: Parameters<typeof makeAsync>) => {
