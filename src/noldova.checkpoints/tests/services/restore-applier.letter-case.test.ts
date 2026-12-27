@@ -101,26 +101,31 @@ describe("RestoreApplier and letter case", () => {
     assert.deepEqual(await readdir(staging), ["0"]);
   });
 
-  it("journals no folder as made that another program made first, where the one to rename is gone as it resumes", async t => {
-    const folder = await folderAsync(t, "Dir");
-    await rmdir(path.join(folder, "Dir"));
-    const run = await runOfAsync(folder, ["dir"], ["Dir"], [], new Map([["Dir", "0:0"]]));
-    const { mkdir: makeAsync } = promises;
-    const making = t.mock.method(promises, "mkdir", async (...args: Parameters<typeof makeAsync>) => {
-      await makeAsync(...args);
-      return await makeAsync(...args);
-    });
-    syncBuiltinESMExports();
-    t.after(() => {
-      making.mock.restore();
+  for (const { what, thenAsync, left, fails } of [
+    { what: "another program made first", thenAsync: (location: string): Promise<unknown> => mkdir(location), left: ["dir", "other"], fails: RestoreStepFailedException },
+    { what: "another program removed before its id was read", thenAsync: (location: string): Promise<unknown> => rmdir(location), left: ["other"], fails: RestoreFolderChangedException }])
+    it(`journals no folder as made that ${what}, where the one to rename is gone as it resumes`, async t => {
+      const folder = await folderAsync(t, "Dir");
+      await rmdir(path.join(folder, "Dir"));
+      const run = await runOfAsync(folder, ["dir"], ["Dir"], [], new Map([["Dir", "0:0"]]));
+      const { mkdir: makeAsync } = promises;
+      const restore = (): void => {
+        t.mock.restoreAll();
+        syncBuiltinESMExports();
+      };
+      t.after(restore);
+      t.mock.method(promises, "mkdir", async (...args: Parameters<typeof makeAsync>) => {
+        restore();
+        await makeAsync(...args);
+        await thenAsync(String(args[0]));
+      });
       syncBuiltinESMExports();
+
+      await assert.rejects(applier.applyAsync(run, [JournalRecord.ofPath(JournalRecordType.Created, "dir"), JournalRecord.renamed("dir", "Dir")]), fails);
+
+      assert.deepEqual(run.journal.records, []);
+      assert.deepEqual((await readdir(folder)).sort(), left);
     });
-
-    await assert.rejects(applier.applyAsync(run, [JournalRecord.ofPath(JournalRecordType.Created, "dir"), JournalRecord.renamed("dir", "Dir")]), RestoreStepFailedException);
-
-    assert.deepEqual(run.journal.records, []);
-    assert.deepEqual((await readdir(folder)).sort(), ["dir", "other"]);
-  });
 
   it("renames an empty folder to remove that a system that tells case apart doesn't find at the path", async t => {
     const folder = await folderAsync(t, "Dir");

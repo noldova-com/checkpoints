@@ -26,7 +26,9 @@ export class PathGuard {
     await this.checkFolderAsync(RelativePath.parentOf(relativePath), relativePath);
   }
 
-  public async checkFolderAsync(relativeFolder: string, changing: string = relativeFolder): Promise<void> {
+  // Gives the folder's file id.
+  public async checkFolderAsync(relativeFolder: string, changing: string = relativeFolder): Promise<string> {
+    let fileId = "";
     const folders = [""];
     for (let folder = relativeFolder; folder !== ""; folder = RelativePath.parentOf(folder))
       folders.splice(1, 0, folder);
@@ -34,13 +36,14 @@ export class PathGuard {
       const stats = await RestorePaths.lstatAsync(RestorePaths.locationOf(this.folder, folder));
       if (Object.isNull(stats) || !RestorePaths.isFolder(stats))
         throw new RestoreFolderChangedException(changing, folder);
-      const fileId = RestorePaths.fileIdOf(stats);
+      fileId = RestorePaths.fileIdOf(stats);
       const known = this.ids.get(folder);
       if (Object.isUndefined(known))
         this.ids.set(folder, fileId);
       else if (known !== fileId)
         throw new RestoreFolderChangedException(changing, folder);
     }
+    return fileId;
   }
 
   // A folder the restore renames stays the folder it was, and so do the folders in it, so each is told by the same id under
@@ -57,11 +60,12 @@ export class PathGuard {
     this.ids.set(relativeFolder, fileId);
   }
 
-  public async renewAsync(relativeFolder: string): Promise<void> {
+  // Takes the folder that is there now for the one the restore made, and gives its file id.
+  public async renewAsync(relativeFolder: string): Promise<string> {
     for (const folder of [...this.ids.keys()])
       if (folder === relativeFolder || folder.startsWith(`${relativeFolder}${Resources.relativePathSeparator}`))
         this.ids.delete(folder);
-    await this.checkFolderAsync(relativeFolder);
+    return await this.checkFolderAsync(relativeFolder);
   }
 
   // Whether the restore made a folder, or one above it up to a top one.

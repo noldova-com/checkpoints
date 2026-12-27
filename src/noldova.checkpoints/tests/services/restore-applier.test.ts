@@ -38,6 +38,7 @@ import { RestorePaths } from "../../src/services/restore-paths.ts";
 import { AccessFixture } from "../fixtures/access.fixture.ts";
 import { CaseFixture } from "../fixtures/case.fixture.ts";
 import { FailureFixture } from "../fixtures/failure.fixture.ts";
+import { ScriptedJournal } from "../fixtures/scripted-journal.fixture.ts";
 
 describe("RestoreApplier", { concurrency: true }, () => {
   const checkpoint = "01890a5d-ac96-774b-bcce-b302099a8057";
@@ -283,6 +284,27 @@ describe("RestoreApplier", { concurrency: true }, () => {
     await writeAsync(folder, ".~r1/1", "e restored");
     await assert.rejects(applier.applyAsync(runOf(folder, script), placing), new RestoreFolderChangedException("dir/e.txt", "dir"));
     assert.deepEqual(await readdir(path.join(folder, "dir")), []);
+  });
+
+  it("stops when another folder takes the place of the one it made after all while it journals that, making and placing nothing in it", async t => {
+    const folder = await folderAsync(t);
+    await writeAsync(folder, ".~r1/0", "c restored");
+    const script = scriptOf([writing(0, "dir/c.txt")], ["dir", "dir/sub"], ["Dir"], new Map([["Dir", "0:0"], ["Dir/sub", "0:1"]]));
+    const store = storeOf(folder);
+    const journal = new ScriptedJournal(store.restoreFile, async record => {
+      if (record.type !== JournalRecordType.Created)
+        return;
+      await rename(path.join(folder, "dir"), path.join(folder, "made"));
+      await mkdir(path.join(folder, "dir"));
+    });
+    const run = new RestoreRun(store, folder, script, journal, new PathGuard(folder, script.folders), new Map());
+
+    await assert.rejects(applier.applyAsync(run, [JournalRecord.ofPath(JournalRecordType.Created, "dir"), JournalRecord.renamed("dir", "Dir")]),
+      new RestoreFolderChangedException("dir", "dir"));
+
+    assert.deepEqual(journalOf(run), jsonOf(JournalRecord.created("dir", await fileIdAsync(path.join(folder, "made")))));
+    assert.deepEqual(await readdir(path.join(folder, "dir")), []);
+    assert.deepEqual(await readdir(path.join(folder, ".~r1")), ["0"]);
   });
 
   it("never takes the folder it creates for its own case twin", async t => {

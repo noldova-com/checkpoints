@@ -192,10 +192,11 @@ export class RestoreApplier {
     if (!isThere) {
       await run.guard.checkAsync(relativePath);
       await RestorePaths.retryAsync(relativePath, () => mkdir(target));
-      const fileId = await RestorePaths.folderIdAsync(target);
-      if (!Object.isNull(fileId) && records.some(t => t.type === JournalRecordType.Renamed && t.path === relativePath))
+      const fileId = await run.guard.renewAsync(relativePath);
+      if (records.some(t => t.type === JournalRecordType.Renamed && t.path === relativePath)) {
         await run.journal.appendAsync(JournalRecord.created(relativePath, fileId));
-      await run.guard.renewAsync(relativePath);
+        await run.guard.checkFolderAsync(relativePath);
+      }
     }
   }
 
