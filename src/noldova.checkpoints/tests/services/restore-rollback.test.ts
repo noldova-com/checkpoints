@@ -107,21 +107,29 @@ describe("RestoreRollback", { concurrency: true }, () => {
     assert.deepEqual((await readdir(harness.folder)).sort(), ["Dir", "a.txt", "b.txt"]);
   });
 
-  it("leaves an empty folder that took the place of the one it renamed, and removes one it made after all when it resumed", async t => {
-    const created = JournalRecord.ofPath(JournalRecordType.Created, "Dir");
-    const renamed = JournalRecord.renamed("Dir", "dir");
-    for (const { undone, isLeft } of [{ undone: [created, renamed], isLeft: true }, { undone: [created, renamed, created], isLeft: false }]) {
+  it("leaves a folder that took the place of the one it renamed or of one it made after all, empty or not, and removes the one it made", async t => {
+    const planned = [JournalRecord.ofPath(JournalRecordType.Created, "Dir"), JournalRecord.renamed("Dir", "dir")];
+    const undoAsync = async (madeOf: (fileId: string) => readonly JournalRecord[], isEmpty: boolean): Promise<boolean> => {
       const { harness, run } = await prepareAsync(t);
       const location = path.join(harness.folder, "Dir");
       await mkdir(location);
-      const fileId = await RestorePaths.folderIdAsync(location);
+      if (!isEmpty)
+        await writeFile(path.join(location, "x.txt"), "x");
+      const fileId = RestorePaths.fileIdOf(await lstat(location, { bigint: true }));
       const script = new RestoreScript("r1", CheckpointsHarness.unknownId, run.script.before, run.script.steps, ["Dir"], ["dir"], new Map([["dir", "0:0"]]));
       const resumed = new RestoreRun(run.store, harness.folder, script, new RestoreJournal(run.store.restoreFile), new PathGuard(harness.folder, script.folders), new Map());
 
-      assert.deepEqual(await (await rollbackOfAsync(harness)).rollBackAsync(resumed, [...records, ...undone]), []);
+      assert.deepEqual(await (await rollbackOfAsync(harness)).rollBackAsync(resumed, [...records, ...planned, ...madeOf(fileId)]), []);
 
-      assert.deepEqual((await readdir(harness.folder)).sort(), isLeft ? ["Dir", "a.txt", "b.txt"] : ["a.txt", "b.txt"]);
-      assert.equal(await RestorePaths.folderIdAsync(location), isLeft ? fileId : null);
+      const isLeft = await RestorePaths.folderIdAsync(location) === fileId;
+      assert.deepEqual((await readdir(harness.folder)).sort(), [...(isLeft ? ["Dir"] : []), "a.txt", "b.txt"]);
+      return isLeft;
+    };
+
+    for (const isEmpty of [true, false]) {
+      assert.equal(await undoAsync(() => [], isEmpty), true);
+      assert.equal(await undoAsync(() => [JournalRecord.created("Dir", "0:1")], isEmpty), true);
+      assert.equal(await undoAsync(u => [JournalRecord.created("Dir", u)], isEmpty), !isEmpty);
     }
   });
 

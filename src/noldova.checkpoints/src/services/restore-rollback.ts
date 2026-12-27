@@ -136,7 +136,7 @@ export class RestoreRollback {
     }
   }
 
-  private async undoAsync(run: RestoreRun, record: JournalRecord, records: readonly JournalRecord[], made: ReadonlySet<string>, missing: ScriptStep[]): Promise<void> {
+  private async undoAsync(run: RestoreRun, record: JournalRecord, records: readonly JournalRecord[], made: ReadonlyMap<string, string | null>, missing: ScriptStep[]): Promise<void> {
     if (record.type === JournalRecordType.Placing || record.type === JournalRecordType.Placed) {
       const step = run.script.stepAt(record.readStep());
       const there = await RestorePaths.lstatAsync(run.locationOf(step.path));
@@ -149,7 +149,7 @@ export class RestoreRollback {
     }
     else if (record.type === JournalRecordType.Renamed) {
       const target = run.locationOf(record.readPath());
-      if (RestorePaths.isFolder(await RestorePaths.lstatAsync(target)) && await RestorePaths.hasExactNameAsync(target))
+      if (!made.has(record.readPath()) && RestorePaths.isFolder(await RestorePaths.lstatAsync(target)) && await RestorePaths.hasExactNameAsync(target))
         await RestorePaths.retryAsync(record.readPath(), async () => {
           await run.guard.checkFolderAsync(record.readPath());
           await rename(target, run.locationOf(record.readFrom()));
@@ -158,8 +158,11 @@ export class RestoreRollback {
     else if (record.type === JournalRecordType.Created) {
       const target = run.locationOf(record.readPath());
       if (made.has(record.readPath()) && await RestorePaths.isEmptyFolderAsync(target) && await RestorePaths.hasExactNameAsync(target)) {
-        await run.guard.checkAsync(record.readPath());
-        await RestorePaths.retryAsync(record.readPath(), () => rmdir(target));
+        const fileId = made.get(record.readPath()) ?? null;
+        await RestorePaths.retryAsync(record.readPath(), async () => {
+          await (Object.isNull(fileId) ? run.guard.checkAsync(record.readPath()) : run.guard.checkFolderAsync(record.readPath()));
+          await rmdir(target);
+        });
       }
     }
     else if (record.type === JournalRecordType.Removing) {

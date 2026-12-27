@@ -253,7 +253,7 @@ describe("RestoreApplier", { concurrency: true }, () => {
     assert.deepEqual(await readdir(path.join(folder, "dir")), ignoresCase ? ["x.txt"] : []);
   });
 
-  it("makes the folder it was to rename when that is gone as it resumes, journaling its creation again, and puts its items in it", async t => {
+  it("makes the folder it was to rename when that is gone as it resumes, journaling it by its id, and puts its items in it", async t => {
     const folder = await folderAsync(t);
     await mkdir(path.join(folder, "gone"));
     await writeAsync(folder, ".~r1/0", "c restored");
@@ -272,9 +272,17 @@ describe("RestoreApplier", { concurrency: true }, () => {
 
     const stage = await writeAsync(folder, ".~r1/1", "e restored");
     await rm(path.join(folder, "dir", "e.txt"));
-    await applier.applyAsync(runOf(folder, script), [...stopped, created, JournalRecord.ofFile(JournalRecordType.Placing, 1, await fileIdAsync(stage))]);
+    const made = JournalRecord.created("dir", await fileIdAsync(path.join(folder, "dir")));
+    assert.deepEqual(journalOf(run)[0], made.toJson());
+    const placing = [...stopped, made, JournalRecord.ofFile(JournalRecordType.Placing, 1, await fileIdAsync(stage))];
+    await applier.applyAsync(runOf(folder, script), placing);
 
     assert.equal(await readFile(path.join(folder, "dir", "e.txt"), "utf8"), "e restored");
+    await rename(path.join(folder, "dir"), path.join(folder, "made"));
+    await mkdir(path.join(folder, "dir"));
+    await writeAsync(folder, ".~r1/1", "e restored");
+    await assert.rejects(applier.applyAsync(runOf(folder, script), placing), new RestoreFolderChangedException("dir/e.txt", "dir"));
+    assert.deepEqual(await readdir(path.join(folder, "dir")), []);
   });
 
   it("never takes the folder it creates for its own case twin", async t => {

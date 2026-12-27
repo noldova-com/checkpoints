@@ -45,12 +45,16 @@ export class PathGuard {
 
   // A folder the restore renames stays the folder it was, and so do the folders in it, so each is told by the same id under
   // its new path too. One the restore made there itself is another folder than the one it stands for.
-  public carry(from: string, to: string, made: ReadonlySet<string>): void {
+  public carry(from: string, to: string, made: ReadonlyMap<string, string | null>): void {
     for (const [folder, fileId] of [...this.ids]) {
       const carried = `${to}${folder.slice(from.length)}`;
       if (RelativePath.isWithin(folder, from) && !PathGuard.isMade(carried, to, made))
         this.ids.set(carried, fileId);
     }
+  }
+
+  public remember(relativeFolder: string, fileId: string): void {
+    this.ids.set(relativeFolder, fileId);
   }
 
   public async renewAsync(relativeFolder: string): Promise<void> {
@@ -61,7 +65,7 @@ export class PathGuard {
   }
 
   // Whether the restore made a folder, or one above it up to a top one.
-  private static isMade(relativeFolder: string, top: string, made: ReadonlySet<string>): boolean {
+  private static isMade(relativeFolder: string, top: string, made: ReadonlyMap<string, string | null>): boolean {
     for (let folder = relativeFolder; RelativePath.isWithin(folder, top); folder = RelativePath.parentOf(folder))
       if (made.has(folder))
         return true;

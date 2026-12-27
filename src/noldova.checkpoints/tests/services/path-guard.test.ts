@@ -74,9 +74,9 @@ describe("PathGuard", { concurrency: true }, () => {
     await mkdir(path.join(root, "d"));
     await mkdir(path.join(root, "e"));
 
-    guard.carry("a", "c", new Set());
-    guard.carry("a", "d", new Set());
-    guard.carry("unknown", "e", new Set());
+    guard.carry("a", "c", new Map());
+    guard.carry("a", "d", new Map());
+    guard.carry("unknown", "e", new Map());
 
     await guard.checkFolderAsync("c");
     await assert.rejects(guard.checkFolderAsync("d"), RestoreFolderChangedException);
@@ -93,7 +93,7 @@ describe("PathGuard", { concurrency: true }, () => {
     const known = new Map([...await idsAsync(root), ["a/made", await idOfAsync(path.join(root, "a", "made"))], ["a/made/deep", await idOfAsync(path.join(root, "a", "made", "deep"))]]);
     const guard = new PathGuard(root, known);
     await rename(path.join(root, "a"), path.join(root, "c"));
-    guard.carry("a", "c", new Set(["c/made"]));
+    guard.carry("a", "c", new Map([["c/made", null]]));
 
     await guard.checkFolderAsync("c/b");
     await swapAsync(path.join(root, "c", "b"));

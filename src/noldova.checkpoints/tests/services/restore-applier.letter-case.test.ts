@@ -7,7 +7,9 @@
  */
 
 import assert from "node:assert/strict";
+import { promises } from "node:fs";
 import { link, mkdir, mkdtemp, readdir, realpath, rm, writeFile } from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it, type TestContext } from "node:test";
@@ -16,6 +18,7 @@ import "@noldova/context.core";
 import { PathKind, RestoreAction } from "@noldova/checkpoints.protocol";
 
 import { RestoreFolderChangedException } from "../../src/exceptions/restore-folder-changed.exception.ts";
+import { RestoreStepFailedException } from "../../src/exceptions/restore-step-failed.exception.ts";
 import { FolderStore } from "../../src/models/folder-store.ts";
 import { JournalRecordType } from "../../src/models/journal-record-type.ts";
 import { JournalRecord } from "../../src/models/journal-record.ts";
@@ -96,6 +99,26 @@ describe("RestoreApplier and letter case", () => {
 
     assert.deepEqual(await readdir(path.join(folder, "dir", "sub")), []);
     assert.deepEqual(await readdir(staging), ["0"]);
+  });
+
+  it("journals no folder as made that another program made first, where the one to rename is gone as it resumes", async t => {
+    const folder = await folderAsync(t, "other");
+    const run = await runOfAsync(folder, ["dir"], ["Dir"], [], new Map([["Dir", "0:0"]]));
+    const { mkdir: makeAsync } = promises;
+    const making = t.mock.method(promises, "mkdir", async (...args: Parameters<typeof makeAsync>) => {
+      await makeAsync(...args);
+      return await makeAsync(...args);
+    });
+    syncBuiltinESMExports();
+    t.after(() => {
+      making.mock.restore();
+      syncBuiltinESMExports();
+    });
+
+    await assert.rejects(applier.applyAsync(run, [JournalRecord.ofPath(JournalRecordType.Created, "dir"), JournalRecord.renamed("dir", "Dir")]), RestoreStepFailedException);
+
+    assert.deepEqual(run.journal.records, []);
+    assert.deepEqual((await readdir(folder)).sort(), ["dir", "other"]);
   });
 
   it("renames an empty folder to remove that a system that tells case apart doesn't find at the path", async t => {
