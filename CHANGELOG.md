@@ -4,6 +4,10 @@
 
 Each version's section is written by the pull request that changes the version, from the pull requests merged since the previous version; other pull requests don't edit this file.
 
+## 0.0.30
+
+- **A restore brings back a folder's old letter case:** when only the letter case of a folder's name had changed, such as `Docs` to `docs`, and the folder held other folders, a restore left the later name. It now renames the folder back with everything in it, and a restore that can't finish gives it the later name again. The restore checks at each step that the folder is still the one it was planned on, so a folder another program put in its place is left alone and the restore stops (#324).
+
 ## 0.0.29
 
 - **A compare names only what changed:** with Git's watch on a folder, a compare with a checkpoint could also name files as deleted that nobody touched. A preview of a whole checkpoint then planned to write them too, so the restore after it answered `MovedOn` and restored nothing. Both checkpoints were right, so nothing needs a repair (#330).
