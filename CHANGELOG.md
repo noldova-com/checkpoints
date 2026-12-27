@@ -4,6 +4,12 @@
 
 Each version's section is written by the pull request that changes the version, from the pull requests merged since the previous version; other pull requests don't edit this file.
 
+## 0.0.29
+
+- **A compare names only what changed:** with Git's watch on a folder, a compare with a checkpoint could also name files as deleted that nobody touched. A preview of a whole checkpoint then planned to write them too, so the restore after it answered `MovedOn` and restored nothing. Both checkpoints were right, so nothing needs a repair (#330).
+- **The newest checkpoint stays on top after the clock was corrected:** a checkpoint taken while the computer's clock was ahead stayed the newest one after the clock was set right and the app restarted, and the next ones went below it. A new checkpoint now always comes after those the folder has (#325).
+- **Newer packages:** the module needs Desktop 0.0.89 or newer.
+
 ## 0.0.28
 
 - **A folder that was a file keeps its files:** when a file became a folder and a checkpoint of only some paths was taken in between, the next whole checkpoint could leave out that folder's files, and a restore to it could then delete them. An index that already mixes the two is read without the old file, and the next checkpoint writes everything again. A checkpoint that was already taken without the files stays as it is (#323).
