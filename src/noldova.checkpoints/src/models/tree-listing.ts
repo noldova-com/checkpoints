@@ -50,6 +50,10 @@ export class TreeListing {
     return new TreeListing(files, rules, folders);
   }
 
+  public onlyAt(paths: ReadonlySet<string>): TreeListing {
+    return new TreeListing(new Map([...this.files].filter(([t]) => paths.has(t))), this.rules, this.folders.filter(t => paths.has(t)));
+  }
+
   private static ruleFolderOf(treePath: string): string {
     const inner = treePath.slice(Resources.rulesPrefix.length);
     return inner.slice(0, Math.max(inner.length - Resources.ignoreFileName.length - 1, 0));

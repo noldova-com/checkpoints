@@ -7,12 +7,12 @@
  */
 
 import assert from "node:assert/strict";
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, it } from "node:test";
 
 import "@noldova/context.core";
-import { CaptureRequest, PreviewRequest } from "@noldova/checkpoints.protocol";
+import { CaptureRequest, PreviewRequest, RestoreOutcome, RestoreRequest } from "@noldova/checkpoints.protocol";
 
 import { Clock } from "../../src/services/clock.ts";
 import { WatchOpeners } from "../../src/services/watch-openers.ts";
@@ -37,6 +37,38 @@ describe("RestorePlanner's preview with the folder's watch", () => {
     assert.deepEqual(WatchedPreview.staysOf(both.watched), [{ path: "build", reason: "Ignored" }, { path: "vendor", reason: "RepositoryFolder" },
       { path: "vendor/lib", reason: "RepositoryFolder" }, { path: "vendor/lib/.git", reason: "Repository" }]);
     assert.ok(!both.listed.includes("deep") && !both.listed.includes("deep/x") && !both.listed.includes("vendor/lib"));
+  });
+
+  it("plans nothing for the unchanged files beside a changed or new one, and leaves them as they are when it restores, whole or by path", async t => {
+    const watched = await WatchedPreview.startAsync(t);
+    const { harness, service } = watched;
+    const unchanged = ["deep/beside.txt", "deep/x/beside.txt", "deep/x/y.txt"];
+    for (const name of unchanged)
+      await harness.writeAsync(name, name);
+    const changed = path.join(harness.folder, "deep/x/z/changed.txt");
+    await harness.writeAsync("deep/x/z/changed.txt", "before");
+    const first = await watched.captureAsync();
+    const statsAsync = async (): Promise<readonly string[]> => await Promise.all(unchanged.map(async u => {
+      const stats = await lstat(path.join(harness.folder, u), { bigint: true });
+      return `${stats.ino} ${stats.mtimeNs} ${stats.ctimeNs}`;
+    }));
+    const before = await statsAsync();
+
+    for (const paths of [null, ["deep/x/new/n.txt", "deep/x/z/changed.txt"], ["deep/x/new/n.txt"]]) {
+      await writeFile(changed, "after");
+      await harness.writeAsync("deep/x/new/n.txt", "new");
+      watched.watch.change("deep/x/new/n.txt", "deep/x/z/changed.txt");
+      const preview = await service.previewRestoreAsync(new PreviewRequest(harness.reference, first.id, paths));
+      assert.ok(!Object.isNull(preview.plan));
+      assert.deepEqual(preview.plan.steps.map(u => u.path), paths ?? ["deep/x/new/n.txt", "deep/x/z/changed.txt"]);
+
+      const restored = await service.restoreAsync(new RestoreRequest(harness.reference, preview.plan));
+
+      assert.equal(restored.outcome, RestoreOutcome.Restored);
+      assert.equal(await readFile(changed, "utf8"), paths?.length === 1 ? "after" : "before");
+      assert.deepEqual((await readdir(path.join(harness.folder, "deep/x"))).sort(), ["beside.txt", "y.txt", "z"]);
+      assert.deepEqual(await statsAsync(), before);
+    }
   });
 
   it("keeps an ignored folder or a repository made or removed away from the earlier changes as a walk of the whole folder does", async t => {
