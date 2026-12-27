@@ -23,7 +23,7 @@ import { StoreException } from "../exceptions/store.exception.ts";
 import { JournalRecordType } from "../models/journal-record-type.ts";
 import { JournalRecord } from "../models/journal-record.ts";
 import type { LoadedCheckpoint } from "../models/loaded-checkpoint.ts";
-import type { RestoreRun } from "../models/restore-run.ts";
+import { RestoreRun } from "../models/restore-run.ts";
 import type { ScriptStep } from "../models/script-step.ts";
 import { SideFile } from "../models/side-file.ts";
 import { StagedBlob } from "../models/staged-blob.ts";
@@ -52,6 +52,8 @@ export class RestoreRollback {
   public async rollBackAsync(run: RestoreRun, records: readonly JournalRecord[]): Promise<readonly string[]> {
     if (!records.some(t => t.type === JournalRecordType.RollingBack))
       await run.journal.appendAsync(JournalRecord.RollingBack);
+    run.carryRenamed(records);
+    const made = RestoreRun.madeFolders(records);
     const failed: string[] = [];
     const missing: ScriptStep[] = [];
     for (const record of records.filter(t => t.type === JournalRecordType.Made && !Object.isNull(t.path)))
@@ -62,7 +64,7 @@ export class RestoreRollback {
     for (const record of [...records].reverse()) {
       const at = record.path ?? run.script.steps[record.step ?? Resources.noStepIndex]?.path ?? "";
       await this.attemptAsync(run, at, failed, () =>
-        this.unlessTakenAsync(run, at, failed, () => this.undoAsync(run, record, records, missing), RestoreRollback.asideOf(run, record)));
+        this.unlessTakenAsync(run, at, failed, () => this.undoAsync(run, record, records, made, missing), RestoreRollback.asideOf(run, record)));
     }
     await this.restoreMissingAsync(run, missing, records, failed);
     if (failed.length === 0)
@@ -134,7 +136,7 @@ export class RestoreRollback {
     }
   }
 
-  private async undoAsync(run: RestoreRun, record: JournalRecord, records: readonly JournalRecord[], missing: ScriptStep[]): Promise<void> {
+  private async undoAsync(run: RestoreRun, record: JournalRecord, records: readonly JournalRecord[], made: ReadonlyMap<string, string | null>, missing: ScriptStep[]): Promise<void> {
     if (record.type === JournalRecordType.Placing || record.type === JournalRecordType.Placed) {
       const step = run.script.stepAt(record.readStep());
       const there = await RestorePaths.lstatAsync(run.locationOf(step.path));
@@ -147,16 +149,20 @@ export class RestoreRollback {
     }
     else if (record.type === JournalRecordType.Renamed) {
       const target = run.locationOf(record.readPath());
-      if (RestorePaths.isFolder(await RestorePaths.lstatAsync(target)) && await RestorePaths.hasExactNameAsync(target)) {
-        await run.guard.checkAsync(record.readPath());
-        await RestorePaths.retryAsync(record.readPath(), () => rename(target, run.locationOf(record.readFrom())));
-      }
+      if (!made.has(record.readPath()) && RestorePaths.isFolder(await RestorePaths.lstatAsync(target)) && await RestorePaths.hasExactNameAsync(target))
+        await RestorePaths.retryAsync(record.readPath(), async () => {
+          await run.guard.checkFolderAsync(record.readPath());
+          await rename(target, run.locationOf(record.readFrom()));
+        });
     }
     else if (record.type === JournalRecordType.Created) {
       const target = run.locationOf(record.readPath());
-      if (await RestorePaths.isEmptyFolderAsync(target) && await RestorePaths.hasExactNameAsync(target)) {
-        await run.guard.checkAsync(record.readPath());
-        await RestorePaths.retryAsync(record.readPath(), () => rmdir(target));
+      if (made.has(record.readPath()) && await RestorePaths.isEmptyFolderAsync(target) && await RestorePaths.hasExactNameAsync(target)) {
+        const fileId = made.get(record.readPath()) ?? null;
+        await RestorePaths.retryAsync(record.readPath(), async () => {
+          await (Object.isNull(fileId) ? run.guard.checkAsync(record.readPath()) : run.guard.checkFolderAsync(record.readPath()));
+          await rmdir(target);
+        });
       }
     }
     else if (record.type === JournalRecordType.Removing) {

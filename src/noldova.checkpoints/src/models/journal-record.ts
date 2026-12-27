@@ -84,6 +84,11 @@ export class JournalRecord {
     return new JournalRecord(JournalRecordType.Renamed, null, null, path, from, null, null);
   }
 
+  // The record that the restore made a folder, once it is there, by its file id. The one of the same type without an id says only that it is to.
+  public static created(path: string, fileId: string): JournalRecord {
+    return new JournalRecord(JournalRecordType.Created, null, null, path, null, fileId, null);
+  }
+
   public static fromJson(value: unknown): JournalRecord {
     const reader = StoreFormat.read(value, Resources.journalRecordModel, JournalRecord.FIELDS);
     const type = JournalRecordType.fromJson(reader.readString(Resources.typeField));

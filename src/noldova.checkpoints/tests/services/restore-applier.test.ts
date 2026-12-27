@@ -17,6 +17,7 @@ import "@noldova/context.core";
 import { PathKind, RestoreAction } from "@noldova/checkpoints.protocol";
 import type { JsonObject } from "@noldova/context.json";
 
+import { RestoreFolderChangedException } from "../../src/exceptions/restore-folder-changed.exception.ts";
 import { RestorePathChangedException } from "../../src/exceptions/restore-path-changed.exception.ts";
 import { StagedFileMissingException } from "../../src/exceptions/staged-file-missing.exception.ts";
 import { EntryKind } from "../../src/models/entry-kind.ts";
@@ -37,6 +38,7 @@ import { RestorePaths } from "../../src/services/restore-paths.ts";
 import { AccessFixture } from "../fixtures/access.fixture.ts";
 import { CaseFixture } from "../fixtures/case.fixture.ts";
 import { FailureFixture } from "../fixtures/failure.fixture.ts";
+import { ScriptedJournal } from "../fixtures/scripted-journal.fixture.ts";
 
 describe("RestoreApplier", { concurrency: true }, () => {
   const checkpoint = "01890a5d-ac96-774b-bcce-b302099a8057";
@@ -70,7 +72,7 @@ describe("RestoreApplier", { concurrency: true }, () => {
     const index = new Map<string, IndexEntry>();
     for (const entry of entries)
       index.set(entry.path, entry);
-    return new RestoreRun(store, folder, script, new RestoreJournal(store.restoreFile), new PathGuard(folder, new Map()), index);
+    return new RestoreRun(store, folder, script, new RestoreJournal(store.restoreFile), new PathGuard(folder, script.folders), index);
   };
   const deleting = (index: number, relativePath: string): ScriptStep => new ScriptStep(index, relativePath, RestoreAction.Delete, null, `.~r1/${index}.old`, null, null, null);
   const replacing = (index: number, relativePath: string): ScriptStep =>
@@ -215,37 +217,116 @@ describe("RestoreApplier", { concurrency: true }, () => {
     assert.equal(await fileIdAsync(path.join(folder, "dir")), id);
   });
 
-  it("never takes a folder that differs only in case and still holds items for the folder it creates", async t => {
+  it("renames a folder that differs only in case and still holds items only where the system finds it by both names", async t => {
     const folder = await folderAsync(t);
     await writeAsync(folder, "Dir/x.txt", "x");
     const run = runOf(folder, scriptOf([], ["dir"], ["Dir"]));
+    const created = JournalRecord.ofPath(JournalRecordType.Created, "dir");
+    const removing = JournalRecord.ofPath(JournalRecordType.Removing, "Dir");
+    const ignoresCase = await CaseFixture.ignoresCaseAsync();
 
     await applier.applyAsync(run, []);
 
-    assert.deepEqual(journalOf(run), jsonOf(JournalRecord.ofPath(JournalRecordType.Created, "dir"), JournalRecord.ofPath(JournalRecordType.Removing, "Dir")));
-    assert.deepEqual((await readdir(folder)).sort(), await CaseFixture.ignoresCaseAsync() ? [".~r1", "Dir"] : [".~r1", "Dir", "dir"]);
+    assert.deepEqual(journalOf(run), ignoresCase ? jsonOf(created, JournalRecord.renamed("dir", "Dir"), removing) : jsonOf(created, removing));
+    assert.deepEqual((await readdir(folder)).sort(), ignoresCase ? [".~r1", "dir"] : [".~r1", "Dir", "dir"]);
     assert.equal(await readFile(path.join(folder, "Dir", "x.txt"), "utf8"), "x");
     assert.ok(RestorePaths.isFolder(await RestorePaths.lstatAsync(path.join(folder, "dir"))));
   });
 
+  it("never renames a folder that took the place of the one the restore was planned on, nor places a file in one as it resumes", async t => {
+    const folder = await folderAsync(t);
+    const ignoresCase = await CaseFixture.ignoresCaseAsync();
+    await mkdir(path.join(folder, "Dir"));
+    if (ignoresCase)
+      await writeAsync(folder, "Dir/x.txt", "x");
+    const folders = new Map([["Dir", `${await fileIdAsync(path.join(folder, "Dir"))}0`]]);
+
+    await assert.rejects(applier.applyAsync(runOf(folder, scriptOf([], ["dir"], ["Dir"], folders)), []), new RestoreFolderChangedException("dir", "Dir"));
+    assert.deepEqual((await readdir(folder)).sort(), [".~r1", "Dir"]);
+    assert.deepEqual(await readdir(path.join(folder, "Dir")), ignoresCase ? ["x.txt"] : []);
+
+    await rename(path.join(folder, "Dir"), path.join(folder, "dir"));
+    await writeAsync(folder, ".~r1/0", "c restored");
+    const resumed = runOf(folder, scriptOf([writing(0, "dir/c.txt")], ["dir"], ["Dir"], folders));
+    const done = [JournalRecord.ofPath(JournalRecordType.Created, "dir"), JournalRecord.renamed("dir", "Dir")];
+
+    await assert.rejects(applier.applyAsync(resumed, done), new RestoreFolderChangedException("dir/c.txt", "dir"));
+    assert.deepEqual(await readdir(path.join(folder, "dir")), ignoresCase ? ["x.txt"] : []);
+  });
+
+  it("makes the folder it was to rename when that is gone as it resumes, journaling it by its id, and puts its items in it", async t => {
+    const folder = await folderAsync(t);
+    await mkdir(path.join(folder, "gone"));
+    await writeAsync(folder, ".~r1/0", "c restored");
+    await writeAsync(folder, ".~r1/1", "e restored");
+    const goneId = await fileIdAsync(path.join(folder, "gone"));
+    const script = scriptOf([writing(0, "dir/c.txt"), writing(1, "dir/e.txt")], ["dir"], ["Dir"], new Map([["Dir", goneId]]));
+    const created = JournalRecord.ofPath(JournalRecordType.Created, "dir");
+    const stopped = [created, JournalRecord.renamed("dir", "Dir")];
+    const run = runOf(folder, script);
+
+    await applier.applyAsync(run, stopped);
+
+    assert.deepEqual(run.journal.records.map(u => u.type), [JournalRecordType.Created, JournalRecordType.Placing, JournalRecordType.Placing, JournalRecordType.Removing]);
+    assert.deepEqual((await readdir(path.join(folder, "dir"))).sort(), ["c.txt", "e.txt"]);
+    assert.notEqual(await fileIdAsync(path.join(folder, "dir")), goneId);
+
+    const stage = await writeAsync(folder, ".~r1/1", "e restored");
+    await rm(path.join(folder, "dir", "e.txt"));
+    const made = JournalRecord.created("dir", await fileIdAsync(path.join(folder, "dir")));
+    assert.deepEqual(journalOf(run)[0], made.toJson());
+    const placing = [...stopped, made, JournalRecord.ofFile(JournalRecordType.Placing, 1, await fileIdAsync(stage))];
+    await applier.applyAsync(runOf(folder, script), placing);
+
+    assert.equal(await readFile(path.join(folder, "dir", "e.txt"), "utf8"), "e restored");
+    await rename(path.join(folder, "dir"), path.join(folder, "made"));
+    await mkdir(path.join(folder, "dir"));
+    await writeAsync(folder, ".~r1/1", "e restored");
+    await assert.rejects(applier.applyAsync(runOf(folder, script), placing), new RestoreFolderChangedException("dir/e.txt", "dir"));
+    assert.deepEqual(await readdir(path.join(folder, "dir")), []);
+  });
+
+  it("stops when another folder takes the place of the one it made after all while it journals that, making and placing nothing in it", async t => {
+    const folder = await folderAsync(t);
+    await writeAsync(folder, ".~r1/0", "c restored");
+    const script = scriptOf([writing(0, "dir/c.txt")], ["dir", "dir/sub"], ["Dir"], new Map([["Dir", "0:0"], ["Dir/sub", "0:1"]]));
+    const store = storeOf(folder);
+    const journal = new ScriptedJournal(store.restoreFile, async record => {
+      if (record.type !== JournalRecordType.Created)
+        return;
+      await rename(path.join(folder, "dir"), path.join(folder, "made"));
+      await mkdir(path.join(folder, "dir"));
+    });
+    const run = new RestoreRun(store, folder, script, journal, new PathGuard(folder, script.folders), new Map());
+
+    await assert.rejects(applier.applyAsync(run, [JournalRecord.ofPath(JournalRecordType.Created, "dir"), JournalRecord.renamed("dir", "Dir")]),
+      new RestoreFolderChangedException("dir", "dir"));
+
+    assert.deepEqual(journalOf(run), jsonOf(JournalRecord.created("dir", await fileIdAsync(path.join(folder, "made")))));
+    assert.deepEqual(await readdir(path.join(folder, "dir")), []);
+    assert.deepEqual(await readdir(path.join(folder, ".~r1")), ["0"]);
+  });
+
   it("never takes the folder it creates for its own case twin", async t => {
     const folder = await folderAsync(t);
-    await mkdir(path.join(folder, "dir"));
-    const run = runOf(folder, scriptOf([], ["dir"], ["dir"]));
+    await mkdir(path.join(folder, "Dir"));
+    const run = runOf(folder, scriptOf([], ["dir"], ["dir", "Dir"]));
 
     await applier.applyAsync(run, []);
 
-    assert.deepEqual(journalOf(run), jsonOf(JournalRecord.ofPath(JournalRecordType.Created, "dir"), JournalRecord.ofPath(JournalRecordType.Removing, "dir")));
+    assert.deepEqual(journalOf(run), jsonOf(JournalRecord.ofPath(JournalRecordType.Created, "dir"), JournalRecord.renamed("dir", "Dir"),
+      JournalRecord.ofPath(JournalRecordType.Removing, "dir"), JournalRecord.ofPath(JournalRecordType.Removing, "Dir")));
+    assert.deepEqual((await readdir(folder)).sort(), [".~r1", "dir"]);
   });
 
-  it("leaves a folder to create that is already there as it is", async t => {
+  it("leaves a folder to create that is already there as it is, with no record of it", async t => {
     const folder = await folderAsync(t);
     await writeAsync(folder, "d/x.txt", "x");
     const run = runOf(folder, scriptOf([], ["d"]));
 
     await applier.applyAsync(run, []);
 
-    assert.deepEqual(journalOf(run), jsonOf(JournalRecord.ofPath(JournalRecordType.Created, "d")));
+    assert.deepEqual(journalOf(run), []);
     assert.equal(await readFile(path.join(folder, "d", "x.txt"), "utf8"), "x");
   });
 

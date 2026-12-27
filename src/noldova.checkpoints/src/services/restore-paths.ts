@@ -40,6 +40,11 @@ export class RestorePaths {
     return RestorePaths.isFolder(await RestorePaths.lstatAsync(location)) && (await readdir(location)).length === 0;
   }
 
+  public static async folderIdAsync(location: string): Promise<string | null> {
+    const stats = await RestorePaths.lstatAsync(location);
+    return !Object.isNull(stats) && RestorePaths.isFolder(stats) ? RestorePaths.fileIdOf(stats) : null;
+  }
+
   public static async hasExactNameAsync(location: string): Promise<boolean> {
     return (await readdir(path.dirname(location))).includes(path.basename(location));
   }

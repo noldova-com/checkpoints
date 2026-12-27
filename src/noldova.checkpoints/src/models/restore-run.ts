@@ -11,6 +11,8 @@ import type { RestoreJournal } from "../services/restore-journal.ts";
 import { RestorePaths } from "../services/restore-paths.ts";
 import type { FolderStore } from "./folder-store.ts";
 import type { IndexEntry } from "./index-entry.ts";
+import { JournalRecordType } from "./journal-record-type.ts";
+import type { JournalRecord } from "./journal-record.ts";
 import type { RestoreScript } from "./restore-script.ts";
 
 export class RestoreRun {
@@ -28,6 +30,31 @@ export class RestoreRun {
     this.journal = journal;
     this.script = script;
     this.store = store;
+  }
+
+  // Has the guard tell each folder a journal says was renamed, and those in it, by the ids they had under their old paths, and
+  // each it says was made by the id it got.
+  public carryRenamed(records: readonly JournalRecord[]): void {
+    const made = RestoreRun.madeFolders(records);
+    for (const record of records)
+      if (record.type === JournalRecordType.Renamed)
+        this.guard.carry(record.readFrom(), record.readPath(), made);
+    for (const [folder, fileId] of made)
+      if (!Object.isNull(fileId))
+        this.guard.remember(folder, fileId);
+  }
+
+  // The folders a journal says the restore made, each with its file id where the journal has it. One it renamed into place has
+  // a record of the rename after that of its creation, so it isn't one of them. One it made after all, as the folder to rename
+  // was gone when it resumed, has a record with its id after that.
+  public static madeFolders(records: readonly JournalRecord[]): ReadonlyMap<string, string | null> {
+    const made = new Map<string, string | null>();
+    for (const record of records)
+      if (record.type === JournalRecordType.Created)
+        made.set(record.readPath(), record.fileId);
+      else if (record.type === JournalRecordType.Renamed)
+        made.delete(record.readPath());
+    return made;
   }
 
   public locationOf(relativePath: string): string {

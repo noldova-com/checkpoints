@@ -76,6 +76,14 @@ describe("RestorePaths", { concurrency: true }, () => {
     assert.equal(await RestorePaths.hasExactNameAsync(path.join(folder, "README.md")), false);
   });
 
+  it("gives a folder's file id, and none for a file or a missing path", async t => {
+    const folder = await folderAsync(t);
+    await writeFile(path.join(folder, "a.txt"), "a");
+
+    assert.equal(await RestorePaths.folderIdAsync(folder), RestorePaths.fileIdOf(await lstat(folder, { bigint: true })));
+    assert.deepEqual([await RestorePaths.folderIdAsync(path.join(folder, "a.txt")), await RestorePaths.folderIdAsync(path.join(folder, "missing"))], [null, null]);
+  });
+
   it("places a file by a hard link that keeps its file id, then removes its old name", async t => {
     const folder = await folderAsync(t);
     await writeFile(path.join(folder, "staged"), "new");

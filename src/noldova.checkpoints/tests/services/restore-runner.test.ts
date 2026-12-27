@@ -34,6 +34,7 @@ import type { JournalRecord } from "../../src/models/journal-record.ts";
 import { Resources } from "../../src/resources.ts";
 import { AccessFixture } from "../fixtures/access.fixture.ts";
 import { AttemptedRestore } from "../fixtures/attempted-restore.fixture.ts";
+import { CaseFixture } from "../fixtures/case.fixture.ts";
 import { CheckpointsContext } from "../fixtures/checkpoints-context.fixture.ts";
 import { CheckpointsHarness } from "../fixtures/checkpoints-harness.fixture.ts";
 import { LinkFixture } from "../fixtures/link.fixture.ts";
@@ -861,6 +862,71 @@ describe("RestoreRunner", { concurrency: true }, () => {
     assert.equal(restored.outcome, RestoreOutcome.Restored);
     assert.deepEqual(await harness.snapshotAsync(), saved);
     await RestoreFolder.of(harness).assertCleanAsync();
+  });
+
+  it("renames a folder that holds folders whose name differs only by letter case, with an empty one in it, and back as it rolls back", async t => {
+    const harness = await CheckpointsHarness.startAsync(t);
+    await harness.writeAsync("Docs/sub/Inner/n.txt", "n");
+    await mkdir(path.join(harness.folder, "Docs", "empty"));
+    await mkdir(path.join(harness.folder, "Docs", "filled"));
+    const checkpoint = await harness.checkpointAsync(null);
+    const saved = await harness.snapshotAsync();
+    await rename(path.join(harness.folder, "Docs"), path.join(harness.folder, "docs"));
+    await harness.writeAsync("docs/filled/new.txt", "new");
+    await rename(path.join(harness.folder, "docs", "sub", "Inner"), path.join(harness.folder, "docs", "sub", "inner"));
+    await mkdir(path.join(harness.folder, "docs", "later"));
+    const now = await harness.snapshotAsync();
+    const failing = await harness.createServiceAsync(ServiceSeams.system.withJournals(file => new ScriptedJournal(file, async record => {
+      if (record.type === JournalRecordType.Placing)
+        await rm(await stageOfAsync(harness, RestoreFolder.presentOf(record.step)));
+    })));
+
+    const rolledBack = await harness.restoreAsync(await harness.planAsync(checkpoint), failing);
+
+    assert.equal(rolledBack.outcome, RestoreOutcome.RolledBack);
+    assert.deepEqual(await harness.snapshotAsync(), now);
+
+    const restored = await harness.restoreAsync(await harness.planAsync(checkpoint));
+
+    assert.equal(restored.outcome, RestoreOutcome.Restored);
+    assert.deepEqual(await harness.snapshotAsync(), saved);
+    assert.deepEqual((await harness.compareAsync(checkpoint, null)).changes, []);
+    await RestoreFolder.of(harness).assertCleanAsync();
+  });
+
+  it("never puts what it restores into a folder that took the place of the one to rename", async t => {
+    const harness = await CheckpointsHarness.startAsync(t);
+    const ignoresCase = await CaseFixture.ignoresCaseAsync();
+    await harness.writeAsync("Docs/sub/n.txt", "n");
+    const checkpoint = await harness.checkpointAsync(null);
+    await rename(path.join(harness.folder, "Docs"), path.join(harness.folder, "docs"));
+    const swapping = await harness.createServiceAsync(ServiceSeams.system.withJournals(file => new ScriptedJournal(file, async record => {
+      if (record.type === JournalRecordType.Created && record.path === "Docs") {
+        await rename(path.join(harness.folder, "docs"), path.join(harness.folder, "elsewhere"));
+        await harness.writeAsync("docs/other.txt", "other");
+      }
+    })));
+
+    const { outcome } = await harness.restoreAsync(await harness.planAsync(checkpoint), swapping);
+
+    assert.equal(outcome, ignoresCase ? RestoreOutcome.RolledBack : RestoreOutcome.Restored);
+    assert.equal((await readdir(harness.folder)).includes("docs"), true);
+    assert.deepEqual(await readdir(path.join(harness.folder, "docs")), ["other.txt"]);
+  });
+
+  it("restores a folder whose name differs in letters that only the system takes for the same, with the empty folder in it", async t => {
+    const harness = await CheckpointsHarness.startAsync(t);
+    await mkdir(path.join(harness.folder, "\u039F\u03A3", "sub"), { recursive: true });
+    const checkpoint = await harness.checkpointAsync(null);
+    const saved = await harness.snapshotAsync();
+    await rename(path.join(harness.folder, "\u039F\u03A3"), path.join(harness.folder, "\u03BF\u03C3"));
+    await harness.writeAsync("\u03BF\u03C3/sub/new.txt", "new");
+
+    const { outcome } = await harness.restoreAsync(await harness.planAsync(checkpoint));
+
+    assert.equal(outcome, RestoreOutcome.Restored);
+    assert.deepEqual(await harness.snapshotAsync(), saved);
+    assert.deepEqual((await harness.compareAsync(checkpoint, null)).changes, []);
   });
 
   it("removes what it staged and changes nothing when it can't stage in the folder", { skip: AccessFixture.isRoot ? "root reads past any file mode" : false }, async t => {

@@ -52,6 +52,8 @@ export class RestoreApplier {
   }
 
   public async applyAsync(run: RestoreRun, records: readonly JournalRecord[]): Promise<void> {
+    run.carryRenamed(records);
+    let created: ReadonlySet<string | null> | null = null;
     const actions = RestoreApplier.actionsOf(run.script);
     let start = 0;
     actions.forEach((t, u) => {
@@ -63,11 +65,13 @@ export class RestoreApplier {
       if (action.type === JournalRecordType.Aside)
         await this.moveAsideAsync(run, RestoreApplier.stepOf(run, action), Object.isNull(recorded));
       else if (action.type === JournalRecordType.Created)
-        await RestoreApplier.createAsync(run, action.readPath(), Object.isNull(recorded));
+        await RestoreApplier.createAsync(run, action.readPath(), records, Object.isNull(recorded));
       else if (action.type === JournalRecordType.Placing)
         await this.placeAsync(run, RestoreApplier.stepOf(run, action), records);
-      else
-        await RestoreApplier.removeAsync(run, action.readPath(), Object.isNull(recorded));
+      else {
+        created ??= await RestoreApplier.createdIdsAsync(run);
+        await RestoreApplier.removeAsync(run, action.readPath(), created, Object.isNull(recorded));
+      }
     }
   }
 
@@ -160,23 +164,64 @@ export class RestoreApplier {
       throw new RestorePathChangedException(step.path);
   }
 
-  private static async createAsync(run: RestoreRun, relativePath: string, isNew: boolean): Promise<void> {
+  // A folder that is there already, as one that came along with the folder above it, isn't the restore's to remove, so no
+  // record names it. One the system finds there under another name, as one that differs only by letter case, is a folder to
+  // remove renamed, whatever it still holds; where the system tells the names apart, only an empty one is renamed.
+  private static async createAsync(run: RestoreRun, relativePath: string, records: readonly JournalRecord[], isNew: boolean): Promise<void> {
+    const target = run.locationOf(relativePath);
+    const there = await RestorePaths.lstatAsync(target);
+    const isThere = RestorePaths.isFolder(there);
+    if (isThere && await RestorePaths.hasExactNameAsync(target))
+      return;
+    const twin = !Object.isNull(there) && isThere
+      ? await RestoreApplier.findSameAsync(run, relativePath, RestorePaths.fileIdOf(there))
+      : await RestoreApplier.findEmptyTwinAsync(run, relativePath);
     if (isNew)
       await run.journal.appendAsync(JournalRecord.ofPath(JournalRecordType.Created, relativePath));
-    const target = run.locationOf(relativePath);
-    const twin = run.script.remove.find(t => t !== relativePath && t.toLowerCase() === relativePath.toLowerCase());
-    if (!Object.isUndefined(twin) && await RestorePaths.isEmptyFolderAsync(run.locationOf(twin))) {
-      await run.journal.appendAsync(JournalRecord.renamed(relativePath, twin));
-      await run.guard.checkAsync(relativePath);
-      await RestorePaths.retryAsync(relativePath, () => rename(run.locationOf(twin), target));
-      await run.guard.checkAsync(relativePath);
+    if (!Object.isNull(twin)) {
+      const renamed = JournalRecord.renamed(relativePath, twin);
+      await run.journal.appendAsync(renamed);
+      await RestorePaths.retryAsync(relativePath, async () => {
+        await run.guard.checkFolderAsync(twin, relativePath);
+        await rename(run.locationOf(twin), target);
+      });
+      run.carryRenamed([renamed]);
+      await run.guard.checkFolderAsync(relativePath);
       return;
     }
-    if (RestorePaths.isFolder(await RestorePaths.lstatAsync(target)))
-      return;
-    await run.guard.checkAsync(relativePath);
-    await RestorePaths.retryAsync(relativePath, () => mkdir(target));
-    await run.guard.checkFolderAsync(relativePath);
+    if (!isThere) {
+      await run.guard.checkAsync(relativePath);
+      await RestorePaths.retryAsync(relativePath, () => mkdir(target));
+      const fileId = await run.guard.renewAsync(relativePath);
+      if (records.some(t => t.type === JournalRecordType.Renamed && t.path === relativePath)) {
+        await run.journal.appendAsync(JournalRecord.created(relativePath, fileId));
+        await run.guard.checkFolderAsync(relativePath);
+      }
+    }
+  }
+
+  // The folder to remove that the system finds at a path as well, by its file id, since systems differ in which letters
+  // they take for the same. Those of the same lower-case name come first, since it is nearly always one of them.
+  private static async findSameAsync(run: RestoreRun, relativePath: string, fileId: string): Promise<string | null> {
+    const depth = relativePath.split(Resources.relativePathSeparator).length;
+    const folders = run.script.remove.filter(t => t !== relativePath && t.split(Resources.relativePathSeparator).length === depth);
+    const isTwin = (folder: string): boolean => folder.toLowerCase() === relativePath.toLowerCase();
+    for (const folder of [...folders.filter(t => isTwin(t)), ...folders.filter(t => !isTwin(t))])
+      if (await RestorePaths.folderIdAsync(run.locationOf(folder)) === fileId)
+        return folder;
+    return null;
+  }
+
+  private static async findEmptyTwinAsync(run: RestoreRun, relativePath: string): Promise<string | null> {
+    const twin = run.script.remove.find(t => t !== relativePath && t.toLowerCase() === relativePath.toLowerCase());
+    return !Object.isUndefined(twin) && await RestorePaths.isEmptyFolderAsync(run.locationOf(twin)) ? twin : null;
+  }
+
+  private static async createdIdsAsync(run: RestoreRun): Promise<ReadonlySet<string | null>> {
+    const ids = new Set<string | null>();
+    for (const folder of run.script.create)
+      ids.add(await RestorePaths.folderIdAsync(run.locationOf(folder)));
+    return ids;
   }
 
   private async placeAsync(run: RestoreRun, step: ScriptStep, records: readonly JournalRecord[]): Promise<void> {
@@ -202,11 +247,13 @@ export class RestoreApplier {
     return records.filter(t => t.step === step && (t.type === JournalRecordType.Placing || t.type === JournalRecordType.Placed)).map(t => t.fileId);
   }
 
-  private static async removeAsync(run: RestoreRun, relativePath: string, isNew: boolean): Promise<void> {
+  // A folder to remove that is one the restore puts back under another name stays, by its file id.
+  private static async removeAsync(run: RestoreRun, relativePath: string, created: ReadonlySet<string | null>, isNew: boolean): Promise<void> {
     if (isNew)
       await run.journal.appendAsync(JournalRecord.ofPath(JournalRecordType.Removing, relativePath));
     const target = run.locationOf(relativePath);
-    if (!await RestorePaths.isEmptyFolderAsync(target) || !await RestorePaths.hasExactNameAsync(target))
+    if (!await RestorePaths.isEmptyFolderAsync(target) || !await RestorePaths.hasExactNameAsync(target) ||
+      created.has(await RestorePaths.folderIdAsync(target)))
       return;
     await run.guard.checkAsync(relativePath);
     await RestorePaths.retryAsync(relativePath, () => rmdir(target));
