@@ -22,7 +22,7 @@ export class CaseFixture {
   public static ignoreCase(t: TestContext): void {
     const { lstat, readdir } = promises;
     const foundAsync = async (location: string): Promise<string> => {
-      const names = await readdir(path.dirname(location)).catch((error: unknown) => {
+      const names = await readdir(path.dirname(location)).catch((error: unknown): string[] => {
         if (!FailureFixture.hasCode(error, "ENOENT"))
           throw error;
         return [];
