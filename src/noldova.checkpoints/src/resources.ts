@@ -100,6 +100,7 @@ export class Resources {
   public static readonly countPhase: string = "count";
   public static readonly countValuePattern: RegExp = /^\d+$/;
   public static readonly countedAtOnce: number = 16;
+  public static readonly countedPerLevel: number = 500;
   public static readonly crashReportsPhase: string = "crash reports";
   public static readonly createdRecord: string = "Created";
   public static readonly createField: string = "create";
@@ -394,6 +395,7 @@ export class Resources {
   public static readonly space: string = " ";
   public static readonly spaceCheckInterval: number = 64 * 1024 * 1024;
   public static readonly spaceMargin: number = 2 * 1024 * 1024 * 1024;
+  public static readonly spreadStep: number = 0x9E3779B1;
   public static readonly stagedExecutableMode: number = 0o777;
   public static readonly stagedFileMode: number = 0o666;
   public static readonly stagedMissingReason: string = "its staged file is missing";

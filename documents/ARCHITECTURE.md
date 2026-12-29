@@ -354,11 +354,12 @@ The module walks the folder itself, reading names as bytes, and never follows a 
 A capture that would add over 1 GiB is refused within seconds, however many files the folder holds, so moving many clones or a build's output into it doesn't hold up a turn.
 
 - Before each walk the capture counts the new and changed files it would read, those the walk would find by the same ignore rules, and ends the count once they come to over 1 GiB.
-- The walk reads one entry at a time, so that it finds each folder as it was after what it holds; nearly all its time goes into reading each entry's size and times. The count needs no such order, so it reads 16 entries at a time, and those of the folders nearest the top first, so clones with very many small files don't hold back large files beside them.
+- The walk reads one entry at a time, so that it finds each folder as it was after what it holds; nearly all its time goes into reading each entry's size and times. The count needs no such order, so it reads 16 at a time: it lists the names, which is quick, and after each level of folders reads the sizes of up to 500 of the files listed so far, then of the rest.
+  It takes those files in an order spread over all of them, so in a folder of 40 GB it reads about one file in forty wherever the large ones lie, and clones with very many small files don't hold it up.
 - With a watch, the count takes only the paths the watch saw change, as the walk does.
 - The size a refusal gives is what was counted until then, so the folder may hold more.
 - A refused capture keeps nothing, and the next one counts again, ending as early.
-- Tests: "is refused with the size counted so far, before it walks the folder, the first time and each time after"; "is refused before it walks the paths its watch saw change, and taken once they are gone"; "ends once the size is over the limit, having looked at the folders nearest the top first"; "leaves out the files it isn't to count, and those outside the paths, a file where a path has a folder too"; "counts nothing of the app's own databases, which no capture reads".
+- Tests: "is refused with the size counted so far, before it walks the folder, the first time and each time after"; "is refused after the walk when the files grew to over 1 GiB once they were counted"; "is refused before it walks the paths its watch saw change, and taken once they are small"; "ends once the size is over the limit, having met a few large files that lie deepest and last among very many small ones"; "takes early some of every part of the list, in the same order each time"; "leaves out the files it isn't to count, and those outside the paths, a file where a path has a folder too"; "counts nothing of the app's own databases, which no capture reads".
 
 ### The turn's start
 

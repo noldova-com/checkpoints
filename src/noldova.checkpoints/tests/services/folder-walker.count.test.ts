@@ -56,17 +56,18 @@ describe("FolderWalker's count", { concurrency: true }, () => {
     assert.equal(some, ["src/one.ts", "src/deep/two.ts"].join("").length);
   });
 
-  it("ends once the size is over the limit, having looked at the folders nearest the top first", async t => {
-    const deep = Array.from({ length: 200 }, (_, index) => `clone/src/lib/part-${index}.ts`);
-    const folder = await WalkedFolder.createAsync(t, ...deep, "zz/large.bin");
-    await truncate(path.join(folder, "zz", "large.bin"), 5000);
+  it("ends once the size is over the limit, having met a few large files that lie deepest and last among very many small ones", async t => {
+    const small = Array.from({ length: 3000 }, (_, index) => `clone/part-${index % 30}/file-${index}.ts`);
+    const large = Array.from({ length: 300 }, (_, index) => `zz/a/b/large-${index}.bin`);
+    const folder = await WalkedFolder.createAsync(t, ...small, ...large);
+    await Promise.all(large.map(u => truncate(path.join(folder, u), 1_000_000)));
     const counted: string[] = [];
     const countOnce = (entry: WalkedEntry): boolean => counted.push(entry.path) > 0;
 
-    const size = await new FolderWalker(process.platform).countAsync(folder, CaptureMode.EveryFile, uncancelled, null, countOnce, 4999);
+    const size = await new FolderWalker(process.platform).countAsync(folder, CaptureMode.EveryFile, uncancelled, null, countOnce, 50_000_000);
 
-    assert.equal(size, 5000);
-    assert.deepEqual(counted, ["zz/large.bin"]);
+    assert.equal(size > 50_000_000 && size < 70_000_000, true, String(size));
+    assert.equal(counted.length < 2000, true, String(counted.length));
   });
 
   it("goes on at exactly the limit", async t => {

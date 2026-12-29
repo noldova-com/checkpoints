@@ -43,7 +43,21 @@ describe("A capture that would add over 1 GiB", () => {
     assert.equal(walking.mock.callCount(), 0);
   });
 
-  it("is refused before it walks the paths its watch saw change, and taken once they are gone", async t => {
+  it("is refused after the walk when the files grew to over 1 GiB once they were counted", async t => {
+    const harness = await CheckpointsHarness.startAsync(t);
+    await harness.writeAsync("a.txt", "alpha");
+    const walkAsync = FolderWalker.prototype.walkAsync;
+    t.mock.method(FolderWalker.prototype, "walkAsync", async function (this: FolderWalker, ...walk: Parameters<FolderWalker["walkAsync"]>) {
+      await writeLargeAsync(harness);
+      return await walkAsync.apply(this, walk);
+    });
+
+    const result = await harness.captureAsync(null);
+
+    assert.deepEqual([result.outcome, result.contentSize, result.contentLimit], [CaptureOutcome.TooLarge, 205 * partSize + "alpha".length, limit]);
+  });
+
+  it("is refused before it walks the paths its watch saw change, and taken once they are small", async t => {
     const harness = await CheckpointsHarness.startAsync(t);
     const watch = new WatchFixture();
     const service = await harness.createServiceAsync(ServiceSeams.system.withWatch(watch.open));
