@@ -194,6 +194,7 @@ export class Resources {
   public static readonly gitUnreadableCodes: readonly string[] = ["ERR_INVALID_PACKAGE_CONFIG"];
   public static readonly gitUnreadableReason: string = "The Git build it runs on this system can't be read, so it can't keep checkpoints.";
   public static readonly gitVersionArgument: string = "--version";
+  public static readonly givenUpWalkPhase: string = "given up walk";
   public static readonly hashObjectArguments: readonly string[] = ["-w", "--stdin", "--no-filters"];
   public static readonly hashObjectCommand: string = "hash-object";
   public static readonly headFile: string = "HEAD";

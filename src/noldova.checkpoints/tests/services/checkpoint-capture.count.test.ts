@@ -7,7 +7,8 @@
  */
 
 import assert from "node:assert/strict";
-import { truncateSync } from "node:fs";
+import { linkSync, truncateSync } from "node:fs";
+import path from "node:path";
 import { describe, it } from "node:test";
 
 import "@noldova/context.core";
@@ -21,11 +22,16 @@ import { WatchFixture } from "../fixtures/watch.fixture.ts";
 const limit = 1024 * 1024 * 1024;
 const partSize = 10 * 1024 * 1024;
 const partCount = 140;
+const partsPerFile = 20;
 
-// Files that take no room on the disk, whose sizes come to 1,400 MiB.
+// Files whose sizes come to 1,400 MiB, 20 names for each file, as an empty file takes its whole size on Windows' disk.
 const writeLargeAsync = async (harness: CheckpointsHarness): Promise<void> => {
-  for (let part = 0; part < partCount; part++)
-    truncateSync(await harness.writeAsync(`moved/zz/part-${part}.bin`, ""), partSize);
+  for (let first = 0; first < partCount; first += partsPerFile) {
+    const file = await harness.writeAsync(`moved/zz/part-${first}.bin`, "");
+    truncateSync(file, partSize);
+    for (let part = first + 1; part < first + partsPerFile; part++)
+      linkSync(file, path.join(harness.folder, "moved", "zz", `part-${part}.bin`));
+  }
 };
 const isRefusedEarly = (result: CaptureResult): boolean =>
   result.outcome === CaptureOutcome.TooLarge && result.contentLimit === limit && (result.contentSize ?? 0) > limit && (result.contentSize ?? 0) <= limit + 17 * partSize;

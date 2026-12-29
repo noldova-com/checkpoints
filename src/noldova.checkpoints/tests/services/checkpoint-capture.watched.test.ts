@@ -76,6 +76,12 @@ class WatchedCapture {
     });
   }
 
+  // The counts and walks each capture so far made, in their order.
+  public phasesOfWalks(): readonly (readonly string[])[] {
+    return CheckpointsContext.messagesOf(this.harness.context.log).filter(t => t.startsWith("Capture of"))
+      .map(t => Array.from(t.matchAll(/[;,] ((?:watched |given up )?walk|count) \d+ ms/g), u => u[1] ?? ""));
+  }
+
   // How many files each capture so far read.
   public reads(): readonly number[] {
     return CheckpointsContext.messagesOf(this.harness.context.log).filter(t => t.startsWith("Capture of")).map(t => Number(/files read (\d+)/.exec(t)?.[1] ?? Number.NaN));
@@ -262,6 +268,7 @@ describe("CheckpointCapture with the folder's watch", { concurrency: true }, () 
     const cameWalked = await watched.walkAsync();
 
     assert.deepEqual(watched.methods().map(t => t.split(",")[0]), ["walk", "watched walk", "walk", "walk", "walk", "walk"]);
+    assert.deepEqual(watched.phasesOfWalks().slice(1, 3), [["count", "watched walk"], ["count", "given up walk", "count", "walk"]]);
     assert.deepEqual([await watched.holdingsAsync(went), await watched.holdingsAsync(came)], [await watched.holdingsAsync(wentWalked), await watched.holdingsAsync(cameWalked)]);
   });
 });

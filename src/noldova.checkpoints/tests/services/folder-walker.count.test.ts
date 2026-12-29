@@ -60,13 +60,13 @@ describe("FolderWalker's count", { concurrency: true }, () => {
     const small = Array.from({ length: 3000 }, (_, index) => `clone/part-${index % 30}/file-${index}.ts`);
     const large = Array.from({ length: 300 }, (_, index) => `zz/a/b/large-${index}.bin`);
     const folder = await WalkedFolder.createAsync(t, ...small, ...large);
-    await Promise.all(large.map(u => truncate(path.join(folder, u), 1_000_000)));
+    await Promise.all(large.map(u => truncate(path.join(folder, u), 100_000)));
     const counted: string[] = [];
     const countOnce = (entry: WalkedEntry): boolean => counted.push(entry.path) > 0;
 
-    const size = await new FolderWalker(process.platform).countAsync(folder, CaptureMode.EveryFile, uncancelled, null, countOnce, 50_000_000);
+    const size = await new FolderWalker(process.platform).countAsync(folder, CaptureMode.EveryFile, uncancelled, null, countOnce, 5_000_000);
 
-    assert.equal(size > 50_000_000 && size < 70_000_000, true, String(size));
+    assert.equal(size > 5_000_000 && size < 7_000_000, true, String(size));
     assert.equal(counted.length < 2000, true, String(counted.length));
   });
 
