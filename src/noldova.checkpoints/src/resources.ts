@@ -97,7 +97,10 @@ export class Resources {
   public static readonly countObjectsCommand: string = "count-objects";
   public static readonly countObjectsPhase: string = "count objects";
   public static readonly countObjectsSeparator: string = ": ";
+  public static readonly countPhase: string = "count";
   public static readonly countValuePattern: RegExp = /^\d+$/;
+  public static readonly countedAtOnce: number = 16;
+  public static readonly countedPerLevel: number = 500;
   public static readonly crashReportsPhase: string = "crash reports";
   public static readonly createdRecord: string = "Created";
   public static readonly createField: string = "create";
@@ -191,6 +194,7 @@ export class Resources {
   public static readonly gitUnreadableCodes: readonly string[] = ["ERR_INVALID_PACKAGE_CONFIG"];
   public static readonly gitUnreadableReason: string = "The Git build it runs on this system can't be read, so it can't keep checkpoints.";
   public static readonly gitVersionArgument: string = "--version";
+  public static readonly givenUpWalkPhase: string = "given up walk";
   public static readonly hashObjectArguments: readonly string[] = ["-w", "--stdin", "--no-filters"];
   public static readonly hashObjectCommand: string = "hash-object";
   public static readonly headFile: string = "HEAD";
@@ -392,6 +396,7 @@ export class Resources {
   public static readonly space: string = " ";
   public static readonly spaceCheckInterval: number = 64 * 1024 * 1024;
   public static readonly spaceMargin: number = 2 * 1024 * 1024 * 1024;
+  public static readonly spreadStep: number = 0x9E3779B1;
   public static readonly stagedExecutableMode: number = 0o777;
   public static readonly stagedFileMode: number = 0o666;
   public static readonly stagedMissingReason: string = "its staged file is missing";
@@ -492,6 +497,10 @@ export class Resources {
   public static parseCheckpointIdOrder(id: string): bigint {
     const digits = id.replaceAll("-", "");
     return BigInt(`0x${digits.slice(0, 12)}${digits.slice(13, 16)}`);
+  }
+
+  public static formatFailedOutcome(kind: string): string {
+    return `${Resources.failedOutcome} (${kind})`;
   }
 
   public static formatCaptureTimes(identity: string, outcome: string, times: string): string {

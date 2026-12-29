@@ -35,6 +35,7 @@ export class Resources {
     "src/noldova.checkpoints/tests/services/checkpoints-host.slow-reads.test.ts",
     "src/noldova.checkpoints/tests/services/checkpoints-host.stalled.test.ts",
     "src/noldova.checkpoints/tests/services/checkpoints-host.test.ts",
+    "src/noldova.checkpoints/tests/services/disk-files.test.ts",
     "src/noldova.checkpoints/tests/services/folder-deleter.test.ts",
     "src/noldova.checkpoints/tests/services/folder-deleter.tries.test.ts",
     "src/noldova.checkpoints/tests/services/folder-file.reader.test.ts",
@@ -151,6 +152,9 @@ export class Resources {
   public static readonly droppedFolder: string = "dropped";
   public static readonly dugiteRepository: string = "desktop/dugite-native";
   public static readonly dugiteSourceName: string = "dugite-native";
+  public static readonly electronAttempts: number = 4;
+  public static readonly electronInstaller: readonly string[] = ["node_modules", "electron", "install.js"];
+  public static readonly electronRetryWait: number = 15_000;
   public static readonly endOfCopiesLine: string = "end of copies\n";
   public static readonly errorLogLevelOption: string = "--loglevel=error";
   public static readonly escapedCharacterPattern: RegExp = /\\(.)/g;
@@ -643,6 +647,10 @@ export class Resources {
 
   public static formatDroppedUnlisted(target: string, entry: string): string {
     return `${Resources.droppedFolder}/${target}.txt drops ${entry}, which ${Resources.listingsFolder}/${target}.txt doesn't list.`;
+  }
+
+  public static formatElectronNotInstalled(attempt: number, attempts: number): string {
+    return `Electron's program wasn't installed, attempt ${attempt} of ${attempts}.`;
   }
 
   public static formatExportFileMissing(archiveName: string, subpath: string, file: string): string {

@@ -6,12 +6,12 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import { stat } from "node:fs/promises";
 
 import { FolderWalkStalledException } from "../exceptions/folder-walk-stalled.exception.ts";
 import { Resources } from "../resources.ts";
 import { Clock } from "./clock.ts";
 import { CommandDeadline } from "./command-deadline.ts";
+import { DiskFiles } from "./disk-files.ts";
 import { Failures } from "./failures.ts";
 
 // Ends work that reads a folder with FolderWalkStalledException when nothing in the folder answers within the idle limit,
@@ -25,7 +25,7 @@ export class FolderLimit {
   }
 
   public async isFolderAsync(folder: string, signal: AbortSignal): Promise<boolean> {
-    return await this.runAsync(folder, signal, () => Failures.recoverAsync(stat(folder).then(t => t.isDirectory()), t => Failures.isAbsent(t), false));
+    return await this.runAsync(folder, signal, () => Failures.recoverAsync(DiskFiles.promises.stat(folder).then(t => t.isDirectory()), t => Failures.isAbsent(t), false));
   }
 
   public async runAsync<T>(folder: string, signal: AbortSignal, work: (deadline: CommandDeadline) => Promise<T>): Promise<T> {

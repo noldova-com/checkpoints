@@ -6,9 +6,9 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import { open } from "node:fs/promises";
 
 import { Resources } from "../resources.ts";
+import { DiskFiles } from "./disk-files.ts";
 
 export class FolderSync {
   private readonly flags: string;
@@ -18,7 +18,7 @@ export class FolderSync {
   }
 
   public async syncAsync(folder: string): Promise<void> {
-    const handle = await open(folder, this.flags);
+    const handle = await DiskFiles.promises.open(folder, this.flags);
     try {
       await handle.sync();
     }

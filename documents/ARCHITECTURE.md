@@ -248,6 +248,10 @@ The module walks the folder itself, reading names as bytes, and never follows a 
 - **Every file**, once the person turns `checkpoints.followIgnoreFiles` off: every file, link and folder, except each `.git`; a person's saved value, on or off, holds over the default.
 - Each checkpoint records its mode, and the setting is read as each capture starts.
 - A link is stored as a link, with its target as bytes; on Windows `checkpoint.json` records whether it was a file link, a folder link or a junction.
+- An `.asar` file, such as the archive inside a built Electron app, is kept, compared and restored as the file it is, whether it holds an archive or not.
+  The module runs in an Electron process, whose own `fs` shows such a file as a folder with the archive's content, and fails on one that holds no archive; so every file call of the module goes through `DiskFiles`, which takes Electron's `original-fs` there and Node's `fs` elsewhere.
+  Only `GitBuildLocator` reads with Node's `fs`, since the Git package's manifest it reads may lie inside the app's own archive.
+  Tests: "lets a checkpoint, a compare, a restore and its undo treat .asar files as plain files in an Electron process"; "takes Node's own file calls in a process that isn't Electron's".
 - A folder with nothing in it is listed in `checkpoint.json`, since Git keeps no empty folders.
 - The executable bit is kept on macOS and Linux; other attributes, extended attributes, times and hard links are not, and a restored file gets the restore's time.
 - A name Git can't hold, such as a Windows name with an unpaired surrogate, is listed among the paths that couldn't be read.
@@ -305,11 +309,12 @@ The module walks the folder itself, reading names as bytes, and never follows a 
 ## Taking a checkpoint
 
 1. Check the folder exists.
-2. Walk the folder, or with `paths` only them and the folders above them, and compare each file with the index, which gives the size of the new and changed files, leaving out each file over 10 MiB, with `asOf`, each file the turn changed ([The turn's start](#the-turns-start)), and, with `paths`, each file outside them ([Given paths](#given-paths)).
-3. Answer `TooLarge` when that size is over 1 GiB, and otherwise check the free space for it ([Low disk space](#low-disk-space)).
-4. Stream each new or changed file's content to the store's `fast-import`, hashing it on the way for the index; Git skips content its store already holds.
-5. Then write the commit, with the store's newest checkpoint as its parent. When the index was written for that checkpoint, the commit starts from its tree and lists only what changed: a `D` for each path the index holds that the capture no longer keeps, a `D rules` before the `.gitignore` files it writes again, and an `M` for each path whose mode or object differs, so a capture of 15 paths in a folder of 300,000 files writes 15 lines rather than 300,000. Otherwise, as for an index of version 1, a missing index, or one an interrupted capture left for an older checkpoint, it starts from `deleteall` and lists every path's object. Then it asks for a `checkpoint`, which writes the pack and the reference, then for the commit's mark, which `fast-import` tells once both are written.
-6. Write the new index.
+2. Count the new and changed files, and answer `TooLarge` as soon as they come to over 1 GiB ([A folder too large to capture](#a-folder-too-large-to-capture)).
+3. Walk the folder, or with `paths` only them and the folders above them, and compare each file with the index, which gives the size of the new and changed files, leaving out each file over 10 MiB, with `asOf`, each file the turn changed ([The turn's start](#the-turns-start)), and, with `paths`, each file outside them ([Given paths](#given-paths)).
+4. Answer `TooLarge` when that size is over 1 GiB, as when files grew since the count, and otherwise check the free space for it ([Low disk space](#low-disk-space)).
+5. Stream each new or changed file's content to the store's `fast-import`, hashing it on the way for the index; Git skips content its store already holds.
+6. Then write the commit, with the store's newest checkpoint as its parent. When the index was written for that checkpoint, the commit starts from its tree and lists only what changed: a `D` for each path the index holds that the capture no longer keeps, a `D rules` before the `.gitignore` files it writes again, and an `M` for each path whose mode or object differs, so a capture of 15 paths in a folder of 300,000 files writes 15 lines rather than 300,000. Otherwise, as for an index of version 1, a missing index, or one an interrupted capture left for an older checkpoint, it starts from `deleteall` and lists every path's object. Then it asks for a `checkpoint`, which writes the pack and the reference, then for the commit's mark, which `fast-import` tells once both are written.
+7. Write the new index.
 
 - The module remembers each store's newest checkpoint, the reference whose name sorts last, as one `for-each-ref` reads it at the store's first capture and as each capture takes one, so a capture runs no `for-each-ref`; a capture that fails, and a delete, make the next capture read it again.
 - Tests: "reads the newest checkpoint with one for-each-ref, then takes each capture's as the next one's parent, and reads it again after a delete"; "reads the newest checkpoint again after a capture that fails"; "counts a meter set again from the bytes written since, as each capture through a long-lived fast-import sets its own"; "writes only the paths changed since the checkpoint its index was written for, giving the tree a capture writing every path gives"; "is of the checkpoint its reference names, and of none for an index that names no checkpoint".
@@ -343,10 +348,24 @@ The module walks the folder itself, reading names as bytes, and never follows a 
 - An interrupted or cancelled capture leaves no reference, so no checkpoint; its stray objects are removed by the next pruning ([Cancelling](#cancelling)).
 - A folder with no files gives a checkpoint whose `files/` is empty.
 - A capture that finds nothing changed still gives a new checkpoint, with its own label, sharing all its content with the last.
-- Each capture writes one line to the module's log, naming the folder's identity, never a path, its outcome, or `failed` or `stopped`, each phase it ended with its time in milliseconds, and its counts, as in `Capture of the folder project-1: Captured; wait 0 ms, recovery 0 ms, open 2 ms, index read 380 ms, walk 2514 ms, records 4 ms, read 20336 ms, commit 143 ms, index write 109 ms; paths walked 26000, files read 26000, bytes read 106496000.`
-  The phases are waiting for the folder's earlier operations, checking for an interrupted restore, opening the store, reading the index, the walk, named `watched walk` when it walks only the paths a watch saw change ([Comparing with the folder through a watch](#comparing-with-the-folder-through-a-watch)), reading the earlier checkpoints' records, reading and sending the files, `fast-import`'s commit and reference, and writing the index.
+- Each capture writes one line to the module's log, naming the folder's identity, never a path, its outcome, or `failed` with the name and code of its error, as in `failed (TypeError ERR_INVALID_ARG_TYPE)`, or `stopped`, each phase it ended with its time in milliseconds, and its counts, as in `Capture of the folder project-1: Captured; wait 0 ms, recovery 0 ms, open 2 ms, index read 380 ms, count 760 ms, walk 2514 ms, records 4 ms, read 20336 ms, commit 143 ms, index write 109 ms; paths walked 26000, files read 26000, bytes read 106496000.`
+  The phases are waiting for the folder's earlier operations, checking for an interrupted restore, opening the store, reading the index, counting the new and changed files, the walk, named `watched walk` when it walks only the paths a watch saw change ([Comparing with the folder through a watch](#comparing-with-the-folder-through-a-watch)), reading the earlier checkpoints' records, reading and sending the files, `fast-import`'s commit and reference, and writing the index.
+  A walk of a watch's paths that is given up for one of the whole folder is named `given up walk`, and the count before the whole one is named again.
   A capture that stops early names only the phases it ended, so one stopped while it waits behind the folder's earlier operations names none, and a restore's own capture starts at the store's opening.
 - Tests: "writes a line for each capture naming each phase and its time, and the paths it walked and the files it read, never a path"; "writes the line of a capture that found no folder, failed or was stopped, with the phases it ended"; "writes the line of a capture stopped while it waits behind the folder's earlier capture, and of one whose check for an interrupted restore fails"; "gives each phase the time since the one before, in whole milliseconds, then the counts".
+
+### A folder too large to capture
+
+A capture that would add over 1 GiB is refused within seconds, however many files the folder holds, so moving many clones or a build's output into it doesn't hold up a turn.
+
+- Before each walk the capture counts the new and changed files it would read, those the walk would find by the same ignore rules, and ends the count once they come to over 1 GiB.
+- The walk reads one entry at a time, so that it finds each folder as it was after what it holds; nearly all its time goes into reading each entry's size and times.
+  The count needs no such order, so it reads 16 at a time: it lists the names, which is quick, and after each level of folders reads the sizes of up to 500 of the files listed so far, then of the rest.
+  It takes those files in an order spread over all of them, so in a folder of 40 GB it reads about one file in forty wherever the large ones lie, and clones with very many small files don't hold it up.
+- With a watch, the count takes only the paths the watch saw change, as the walk does.
+- The size a refusal gives is what was counted until then, so the folder may hold more.
+- A refused capture keeps nothing, and the next one counts again, ending as early.
+- Tests: "is refused with the size counted so far, before it walks the folder, the first time and each time after"; "is refused after the walk when the files grew to over 1 GiB once they were counted"; "is refused before it walks the paths its watch saw change, and taken once they are small"; "ends once the size is over the limit, having met a few large files that lie deepest and last among very many small ones"; "takes early some of every part of the list, in the same order each time"; "leaves out the files it isn't to count, and those outside the paths, a file where a path has a folder too"; "counts nothing of the app's own databases, which no capture reads"; "counts what lies in a folder the listing gives as a link, as Windows does for a mounted volume, also with paths in it".
 
 ### The turn's start
 

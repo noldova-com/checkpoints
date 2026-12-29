@@ -7,7 +7,7 @@
  */
 
 import { createHash } from "node:crypto";
-import { open, readFile, rename, rm, type FileHandle } from "node:fs/promises";
+import type { FileHandle } from "node:fs/promises";
 import path from "node:path";
 
 import "@noldova/context.core";
@@ -19,6 +19,7 @@ import { JournalReading } from "../models/journal-reading.ts";
 import { JournalRecord } from "../models/journal-record.ts";
 import type { RestoreScript } from "../models/restore-script.ts";
 import { Resources } from "../resources.ts";
+import { DiskFiles } from "./disk-files.ts";
 import { Failures } from "./failures.ts";
 import { FolderSync } from "./folder-sync.ts";
 import { RestorePaths } from "./restore-paths.ts";
@@ -38,7 +39,7 @@ export class RestoreJournal {
   }
 
   public async appendAsync(record: JournalRecord): Promise<void> {
-    const handle = await open(this.file, Resources.appendFlag);
+    const handle = await DiskFiles.promises.open(this.file, Resources.appendFlag);
     try {
       const { size } = await handle.stat();
       try {
@@ -63,7 +64,7 @@ export class RestoreJournal {
   // Writes the journal anew with these records in one rename, so a stop leaves the old one or the new one, whole.
   public async replaceAsync(records: readonly JournalRecord[]): Promise<void> {
     const temporary = `${this.file}${Resources.temporarySuffix}`;
-    const handle = await open(temporary, Resources.writeFlag);
+    const handle = await DiskFiles.promises.open(temporary, Resources.writeFlag);
     try {
       await RestoreJournal.writeWholeAsync(handle, records.map(t => RestoreJournal.lineOf(t)).join(""));
       await handle.sync();
@@ -71,7 +72,7 @@ export class RestoreJournal {
     finally {
       await handle.close();
     }
-    await rename(temporary, this.file);
+    await DiskFiles.promises.rename(temporary, this.file);
     await RestoreJournal.syncFolderAsync(path.dirname(this.file));
     this.written.splice(0, this.written.length, ...records);
   }
@@ -82,7 +83,7 @@ export class RestoreJournal {
   }
 
   public async readAsync(): Promise<JournalReading | null> {
-    const bytes = await readFile(this.file).catch((t: unknown) => {
+    const bytes = await DiskFiles.promises.readFile(this.file).catch((t: unknown) => {
       if (Failures.codeOf(t) === Resources.missingCode)
         return null;
       throw t;
@@ -112,8 +113,8 @@ export class RestoreJournal {
   }
 
   public async removeAsync(): Promise<void> {
-    await rm(this.file, { force: true });
-    await rm(`${this.file}${Resources.temporarySuffix}`, { force: true });
+    await DiskFiles.promises.rm(this.file, { force: true });
+    await DiskFiles.promises.rm(`${this.file}${Resources.temporarySuffix}`, { force: true });
   }
 
   public static async syncFolderAsync(folder: string): Promise<void> {
@@ -153,7 +154,7 @@ export class RestoreJournal {
   }
 
   private static async truncateAsync(file: string, length: number): Promise<void> {
-    const handle = await open(file, Resources.readWriteFlag);
+    const handle = await DiskFiles.promises.open(file, Resources.readWriteFlag);
     try {
       await handle.truncate(length);
       await handle.sync();

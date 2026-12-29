@@ -7,9 +7,9 @@
  */
 
 import type { BigIntStats } from "node:fs";
-import { lstat, open } from "node:fs/promises";
 
 import { Resources } from "../resources.ts";
+import { DiskFiles } from "./disk-files.ts";
 import { Failures } from "./failures.ts";
 
 export class IgnoreFileReader {
@@ -18,10 +18,10 @@ export class IgnoreFileReader {
   }
 
   private static async readOpenedAsync(location: string): Promise<Buffer | null> {
-    const handle = await open(location, Resources.noFollowNonBlockingReadFlags);
+    const handle = await DiskFiles.promises.open(location, Resources.noFollowNonBlockingReadFlags);
     try {
       const opened = await handle.stat({ bigint: true });
-      if (!IgnoreFileReader.isSameFile(await lstat(location, { bigint: true }), opened))
+      if (!IgnoreFileReader.isSameFile(await DiskFiles.promises.lstat(location, { bigint: true }), opened))
         return null;
 
       const content = Buffer.allocUnsafe(Math.min(Number(opened.size) + 1, Resources.maximumIgnoreFileSize));

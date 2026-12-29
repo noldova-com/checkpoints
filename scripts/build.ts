@@ -10,6 +10,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 
 import { Resources } from "./resources.ts";
+import { ElectronInstall } from "./services/electron-install.ts";
 import { Git } from "./services/git.ts";
 import { NpmCommand } from "./services/npm-command.ts";
 import { PackageBuild } from "./services/package-build.ts";
@@ -50,8 +51,10 @@ else {
     new Release(root, runner, process.env, process.stdout).runAsync([Resources.checkCommand, Resources.archivesFolder, version, commit]);
   const named = installed !== 0 ? installed : await new PackageBuild(layout, report).runAsync();
   const checked = named !== 0 ? named : await new PeerPinCheck(root, report).runAsync();
-  process.exitCode = checked !== 0
+  const built = checked !== 0
     ? checked
     : await new WorkspaceBuild(root, layout, new PackagePacker(root, runner, npm, report), npm, process.env, Resources.formatHostTarget(process.platform, process.arch), report,
       checkReleaseAsync, async () => (existsSync(path.join(root, Resources.gitFolderName)) ? await new Git(root, runner).readCleanHeadAsync() : null)).runAsync();
+  // A release's build runs no tests, which alone start Electron.
+  process.exitCode = built !== 0 || process.env[Resources.releaseVersionVariable] !== undefined ? built : await new ElectronInstall(root, runner, report).runAsync();
 }

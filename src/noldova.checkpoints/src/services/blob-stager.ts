@@ -6,7 +6,7 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import { open, symlink, type FileHandle } from "node:fs/promises";
+import type { FileHandle } from "node:fs/promises";
 
 import { PathKind } from "@noldova/checkpoints.protocol";
 
@@ -15,6 +15,7 @@ import { LinkKind } from "../models/link-kind.ts";
 import type { StagedBlob } from "../models/staged-blob.ts";
 import { Resources } from "../resources.ts";
 import { BlobBatchWriter } from "./blob-batch.writer.ts";
+import { DiskFiles } from "./disk-files.ts";
 import type { GitRunner } from "./git-runner.ts";
 
 export class BlobStager {
@@ -42,10 +43,10 @@ export class BlobStager {
   }
 
   public static async createAsync(blob: StagedBlob): Promise<FileHandle> {
-    return await open(blob.location, Resources.exclusiveWriteFlag, blob.kind === PathKind.Executable ? Resources.stagedExecutableMode : Resources.stagedFileMode);
+    return await DiskFiles.promises.open(blob.location, Resources.exclusiveWriteFlag, blob.kind === PathKind.Executable ? Resources.stagedExecutableMode : Resources.stagedFileMode);
   }
 
   public static async linkAsync(blob: StagedBlob, target: Buffer): Promise<void> {
-    return await symlink(target, blob.location, blob.linkKind === LinkKind.Folder ? Resources.folderLinkType : Resources.fileLinkType);
+    return await DiskFiles.promises.symlink(target, blob.location, blob.linkKind === LinkKind.Folder ? Resources.folderLinkType : Resources.fileLinkType);
   }
 }

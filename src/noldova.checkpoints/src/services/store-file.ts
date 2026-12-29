@@ -6,7 +6,6 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import { open, readFile, rename } from "node:fs/promises";
 import path from "node:path";
 
 import { ProtocolException } from "@noldova/checkpoints.protocol";
@@ -15,6 +14,7 @@ import { JsonException, type JsonValue } from "@noldova/context.json";
 import { StoreException } from "../exceptions/store.exception.ts";
 import { StoreFileUnreadableException } from "../exceptions/store-file-unreadable.exception.ts";
 import { Resources } from "../resources.ts";
+import { DiskFiles } from "./disk-files.ts";
 import { Failures } from "./failures.ts";
 import { FolderSync } from "./folder-sync.ts";
 
@@ -24,7 +24,7 @@ export class StoreFile {
   public static async readAsync<T>(file: string, read: (value: unknown) => T): Promise<T | null> {
     let text: string;
     try {
-      text = await readFile(file, Resources.utf8Encoding);
+      text = await DiskFiles.promises.readFile(file, Resources.utf8Encoding);
     }
     catch (error) {
       if (Failures.codeOf(error) === Resources.missingCode)
@@ -48,7 +48,7 @@ export class StoreFile {
 
   public static async writeAsync(file: string, value: JsonValue): Promise<void> {
     const temporary = `${file}${Resources.temporarySuffix}`;
-    const handle = await open(temporary, Resources.writeFlag);
+    const handle = await DiskFiles.promises.open(temporary, Resources.writeFlag);
     try {
       await handle.writeFile(JSON.stringify(value));
       await handle.sync();
@@ -56,7 +56,7 @@ export class StoreFile {
     finally {
       await handle.close();
     }
-    await rename(temporary, file);
+    await DiskFiles.promises.rename(temporary, file);
     await StoreFile.FOLDERS.syncAsync(path.dirname(file));
   }
 }
