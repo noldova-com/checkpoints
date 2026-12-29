@@ -1520,7 +1520,8 @@ export declare class CaptureResult {
   public readonly contentLimit: number | null;
 
   /**
-   * The bytes of new and changed content the checkpoint would have written, when the outcome is `TooLarge`, or `null`.
+   * The bytes of new and changed content the checkpoint would have written, as far as they were counted, when the outcome is `TooLarge`, or `null`.
+   * The count ends once it is over the limit, so there may be more.
    */
   public readonly contentSize: number | null;
 
@@ -3266,8 +3267,8 @@ export declare class RestoreResult {
   public readonly contentLimit: number | null;
 
   /**
-   * The bytes of new and changed content the checkpoint taken before the restore would have written, when the outcome is
-   * {@link RestoreOutcome.TooLarge}, or `null`.
+   * The bytes of new and changed content the checkpoint taken before the restore would have written, as far as they were counted, when the
+   * outcome is {@link RestoreOutcome.TooLarge}, or `null`. The count ends once it is over the limit, so there may be more.
    */
   public readonly contentSize: number | null;
 

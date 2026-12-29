@@ -97,7 +97,9 @@ export class Resources {
   public static readonly countObjectsCommand: string = "count-objects";
   public static readonly countObjectsPhase: string = "count objects";
   public static readonly countObjectsSeparator: string = ": ";
+  public static readonly countPhase: string = "count";
   public static readonly countValuePattern: RegExp = /^\d+$/;
+  public static readonly countedAtOnce: number = 16;
   public static readonly crashReportsPhase: string = "crash reports";
   public static readonly createdRecord: string = "Created";
   public static readonly createField: string = "create";

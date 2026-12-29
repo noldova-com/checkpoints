@@ -41,9 +41,9 @@ describe("CheckpointCapture's log", () => {
     await harness.checkpointAsync("Second");
 
     assert.deepEqual(CaptureLines.of(harness), [
-      "Capture of the folder project-1: Captured; wait 0 ms, recovery 0 ms, open 0 ms, index read 0 ms, walk 5 ms, records 0 ms, read 0 ms, commit 0 ms, " +
+      "Capture of the folder project-1: Captured; wait 0 ms, recovery 0 ms, open 0 ms, index read 0 ms, count 0 ms, walk 5 ms, records 0 ms, read 0 ms, commit 0 ms, " +
         "index write 0 ms; paths walked 2, files read 2, bytes read 3.",
-      "Capture of the folder project-1: Captured; wait 0 ms, recovery 0 ms, open 0 ms, index read 0 ms, walk 5 ms, records 0 ms, read 0 ms, commit 0 ms, " +
+      "Capture of the folder project-1: Captured; wait 0 ms, recovery 0 ms, open 0 ms, index read 0 ms, count 0 ms, walk 5 ms, records 0 ms, read 0 ms, commit 0 ms, " +
         "index write 0 ms; paths walked 2, files read 1, bytes read 3."
     ]);
   });
@@ -66,8 +66,8 @@ describe("CheckpointCapture's log", () => {
     await harness.captureAsync(null);
 
     assert.deepEqual(CaptureLines.of(harness), [
-      "Capture of the folder project-1: failed; wait 0 ms, recovery 0 ms, open 0 ms, index read 0 ms.",
-      "Capture of the folder project-1: stopped; wait 0 ms, recovery 0 ms, open 0 ms, index read 0 ms.",
+      "Capture of the folder project-1: failed; wait 0 ms, recovery 0 ms, open 0 ms, index read 0 ms, count 0 ms.",
+      "Capture of the folder project-1: stopped; wait 0 ms, recovery 0 ms, open 0 ms, index read 0 ms, count 0 ms.",
       "Capture of the folder project-1: FolderMissing; wait 0 ms, recovery 0 ms."
     ]);
   });
@@ -99,7 +99,7 @@ describe("CheckpointCapture's log", () => {
 
     assert.deepEqual(CaptureLines.of(harness), [
       "Capture of the folder project-1: stopped.",
-      "Capture of the folder project-1: Captured; wait 0 ms, recovery 0 ms, open 0 ms, index read 0 ms, walk 0 ms, records 0 ms, read 0 ms, commit 0 ms, " +
+      "Capture of the folder project-1: Captured; wait 0 ms, recovery 0 ms, open 0 ms, index read 0 ms, count 0 ms, walk 0 ms, records 0 ms, read 0 ms, commit 0 ms, " +
         "index write 0 ms; paths walked 1, files read 1, bytes read 1.",
       "Capture of the folder project-1: failed; wait 0 ms."
     ]);

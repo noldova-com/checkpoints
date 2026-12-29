@@ -19,6 +19,7 @@ import { IgnoreRules } from "../models/ignore-rules.ts";
 import { LinkKind } from "../models/link-kind.ts";
 import { LinkRecord } from "../models/link-record.ts";
 import { ReadFailure } from "../models/read-failure.ts";
+import { UncountedPath } from "../models/uncounted-path.ts";
 import { WalkedChild } from "../models/walked-child.ts";
 import { WalkedEntry } from "../models/walked-entry.ts";
 import { WalkResult } from "../models/walk-result.ts";
@@ -51,6 +52,52 @@ export class FolderWalker {
     return await this.limit.runAsync(folder, signal, deadline => Failures.recoverAsync(this.walkFolderAsync(folder, mode, scope, deadline), t => Failures.isAbsent(t), null));
   }
 
+  // The size of the files at or under the paths that `counts` takes, as far as it was counted: it ends once the size is over the limit. It
+  // reads many entries at a time, those of the folders nearest the top first, so clones with very many small files don't hold
+  // back what is beside them.
+  public async countAsync(
+    folder: string, mode: CaptureMode, signal: AbortSignal, paths: readonly string[] | null, counts: (entry: WalkedEntry) => boolean, limit: number): Promise<number> {
+    const scope = Object.isNull(paths) ? null : new RestoreScope(paths);
+    return await this.limit.runAsync(folder, signal, deadline =>
+      Failures.recoverAsync(this.countFolderAsync(folder, mode, scope, counts, limit, deadline), t => Failures.isAbsent(t), 0));
+  }
+
+  private async countFolderAsync(
+    folder: string, mode: CaptureMode, scope: RestoreScope | null, counts: (entry: WalkedEntry) => boolean, limit: number, deadline: CommandDeadline): Promise<number> {
+    const names = await readdir(folder, Resources.bufferEncoding);
+    const result = new WalkResult(mode === CaptureMode.IgnoreFiles ? new IgnoreRules(await CaseProbe.ignoresCaseAsync(folder, names, this.platform)) : null);
+    const databases = await this.databases?.fileIdsAsync() ?? null;
+    let size = 0;
+    let level = await FolderWalker.listUncountedAsync(folder, "", names, scope, result);
+    while (level.length > 0) {
+      const current = level;
+      const next: UncountedPath[] = [];
+      let taken = 0;
+      const readAsync = async (): Promise<void> => {
+        for (let at = current[taken++]; !Object.isUndefined(at) && size <= limit; at = current[taken++]) {
+          deadline.signal.throwIfAborted();
+          deadline.restart();
+          const { location, path: childPath, repositories, scope: childScope } = at;
+          const read = await FolderWalker.readChildAsync(location, t => FolderWalker.leavesOut(t, childPath, repositories, result)).catch((t: unknown) => ReadFailure.of(t));
+          if (read instanceof ReadFailure || Object.isNull(read))
+            continue;
+          if (!Object.isNull(read.names)) {
+            for (const child of await FolderWalker.listUncountedAsync(location, childPath, read.names, childScope, result))
+              next.push(child);
+            continue;
+          }
+          const kind = EntryKind.ofStats(this.platform, read.stats);
+          const entry = Object.isNull(kind) || !Object.isNull(childScope) ? null : new WalkedEntry(childPath, location, kind, read.stats);
+          if (!Object.isNull(entry) && databases?.has(entry.fileId) !== true && counts(entry))
+            size += entry.size;
+        }
+      };
+      await Promise.all(Array.from({ length: Resources.countedAtOnce }, readAsync));
+      level = size > limit ? [] : next;
+    }
+    return size;
+  }
+
   private async walkFolderAsync(folder: string, mode: CaptureMode, scope: RestoreScope | null, deadline: CommandDeadline): Promise<WalkResult> {
     const names = (await readdir(folder, Resources.bufferEncoding)).sort(Buffer.compare);
     const result = new WalkResult(mode === CaptureMode.IgnoreFiles ? new IgnoreRules(await CaseProbe.ignoresCaseAsync(folder, names, this.platform)) : null);
@@ -72,6 +119,22 @@ export class FolderWalker {
     if (leavesOut(stats))
       return null;
     return new WalkedChild(stats, stats.isDirectory() ? (await readdir(location, Resources.bufferEncoding)).sort(Buffer.compare) : null);
+  }
+
+  private static async listUncountedAsync(
+    location: string, folderPath: string, names: readonly Buffer[], scope: RestoreScope | null, result: WalkResult): Promise<readonly UncountedPath[]> {
+    const decoded = NameDecoder.decode(names, folderPath, result);
+    const repositoryNames = decoded.filter(t => RepositoryName.matches(t));
+    const repositories = await FolderWalker.readRepositoryIdsAsync(location, repositoryNames);
+    if (!Object.isNull(result.rules))
+      await FolderWalker.readRulesAsync(result.rules, location, folderPath, repositoryNames);
+    const listed: UncountedPath[] = [];
+    for (const name of decoded.filter(t => !RepositoryName.matches(t))) {
+      const childPath = RelativePath.join(folderPath, name);
+      if (Object.isNull(scope) || scope.reports(childPath))
+        listed.push(new UncountedPath(path.join(location, name), childPath, repositories, scope?.includes(childPath) === false ? scope : null));
+    }
+    return listed;
   }
 
   private static timeOf(stats: BigIntStats): bigint {
