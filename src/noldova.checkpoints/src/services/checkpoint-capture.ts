@@ -159,6 +159,8 @@ export class CheckpointCapture {
     if (!Object.isNull(tooLargeSince))
       return CheckpointCapture.tooLarge(tooLargeSince);
     const watched = Object.isNull(since) ? null : await this.walkWatchedAsync(store, folder, mode, since, signal);
+    if (!Object.isNull(since) && Object.isNull(watched))
+      times.end(Resources.givenUpWalkPhase);
     const tooLarge = Object.isNull(watched) ? await countAsync(paths) : null;
     if (!Object.isNull(tooLarge))
       return CheckpointCapture.tooLarge(tooLarge);

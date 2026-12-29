@@ -80,6 +80,8 @@ export class FolderWalker {
       const inner: UncountedPath[] = [];
       await FolderWalker.eachAsync(new SpreadQueue(folders), folders.length, deadline, isOver, async at => {
         const stats = await DiskFiles.promises.lstat(at.location, { bigint: true });
+        if (!stats.isDirectory() && Object.isNull(at.scope))
+          files.push(at);
         if (stats.isDirectory() && !FolderWalker.leavesOut(stats, at.path, at.repositories, result))
           for (const child of await FolderWalker.listUncountedAsync(at.location, at.path, at.scope, result, files))
             inner.push(child);
@@ -142,14 +144,15 @@ export class FolderWalker {
     await Promise.all(Array.from({ length: Resources.countedAtOnce }, readNextAsync));
   }
 
-  // Adds the files a folder holds to `files`, and answers the folders it holds.
+  // Adds the plain files a folder holds to `files`, and answers the rest, as only `lstat` tells which are folders: a listing on
+  // Windows gives a folder that is a mounted volume or a cloud drive's as a link.
   private static async listUncountedAsync(
     location: string, folderPath: string, scope: RestoreScope | null, result: WalkResult, files: UncountedPath[]): Promise<UncountedPath[]> {
     const found = await DiskFiles.promises.readdir(location, { encoding: Resources.bufferEncoding, withFileTypes: true });
     const decode = (entries: readonly Dirent<Buffer>[]): readonly string[] => NameDecoder.decode(entries.map(t => t.name), folderPath, result);
-    const folderNames = decode(found.filter(t => t.isDirectory()));
-    const fileNames = decode(found.filter(t => !t.isDirectory()));
-    const repositoryNames = [...folderNames, ...fileNames].filter(t => RepositoryName.matches(t));
+    const otherNames = decode(found.filter(t => !t.isFile()));
+    const fileNames = decode(found.filter(t => t.isFile()));
+    const repositoryNames = [...otherNames, ...fileNames].filter(t => RepositoryName.matches(t));
     const repositories = await FolderWalker.readRepositoryIdsAsync(location, repositoryNames);
     if (!Object.isNull(result.rules))
       await FolderWalker.readRulesAsync(result.rules, location, folderPath, repositoryNames);
@@ -159,7 +162,7 @@ export class FolderWalker {
     });
     for (const file of uncounted(fileNames).filter(t => Object.isNull(t.scope)))
       files.push(file);
-    return uncounted(folderNames).filter(t => t.scope?.reports(t.path) !== false);
+    return uncounted(otherNames).filter(t => t.scope?.reports(t.path) !== false);
   }
 
   private static timeOf(stats: BigIntStats): bigint {
