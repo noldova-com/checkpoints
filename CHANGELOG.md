@@ -4,6 +4,14 @@
 
 Each version's section is written by the pull request that changes the version, from the pull requests merged since the previous version; other pull requests don't edit this file.
 
+## 0.0.31
+
+- **Folders with built Electron apps get checkpoints again:** an app built with Electron keeps its code in an `.asar` file, which Electron itself shows as a folder. A checkpoint of a folder that held one failed each time, so the folder got none. Such a file is now kept and restored byte for byte, like any other (#348).
+- **A folder with too much new content is refused at once:** a checkpoint takes in at most 1 GiB of new and changed files. The module used to walk the whole folder before it said no, for each checkpoint again. It now adds up the sizes first and stops once they pass the limit: for a folder of 214,110 files with about 43 GB of large ones, the answer comes in at most 1.4 s on Windows, where it took 10 to 12.6 s, and in under 1 s on Linux and macOS. The size a refusal names is the size counted until then, so the folder may hold more (#347).
+- **What a checkpoint takes now:** one that reads the whole folder also counts it first. In that folder of 214,110 files this made it 9.1 s rather than about 6 s on Linux, and 20 to 25 s rather than 14 to 16 s on Windows, when every file counts; a folder of a few thousand files pays at most a few tenths of a second. While a folder is watched, only the changed files are counted (#347).
+- **The log says why a checkpoint failed:** its line gives the error's name and code, never its message, which may hold a path (#348).
+- **Newer packages:** the module needs Desktop 0.0.97 or newer.
+
 ## 0.0.30
 
 - **A restore brings back a folder's old letter case:** when only the letter case of a folder's name had changed, such as `Docs` to `docs`, and the folder held other folders, a restore left the later name. It now renames the folder back with everything in it, and a restore that can't finish gives it the later name again. The restore checks at each step that the folder is still the one it was planned on, so a folder another program put in its place is left alone and the restore stops (#324).
