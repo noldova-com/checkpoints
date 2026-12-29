@@ -28,7 +28,7 @@ describe("DiskFiles", () => {
     const run = await promisify(execFile)(process.execPath, [electron, path.join(import.meta.dirname, "..", "fixtures", "archive-files.child.ts")],
       { env: { ...environment, ELECTRON_RUN_AS_NODE: "1" }, signal: t.signal }).catch((error: unknown) => assert.fail(JSON.stringify(error, ["message", "stdout", "stderr"], 2)));
 
-    assert.match(run.stdout, /^. pass 5$/m, run.stdout);
+    assert.match(run.stdout, /^. pass 6$/m, run.stdout);
     assert.match(run.stdout, /^. fail 0$/m, run.stdout);
   });
 });

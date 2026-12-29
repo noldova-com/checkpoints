@@ -32,7 +32,7 @@ class ArchivesFolder {
     this.harness = harness;
   }
 
-  public static async startAsync(t: TestContext): Promise<ArchivesFolder> {
+  public static async startAsync(t: TestContext, written: readonly string[] = names): Promise<ArchivesFolder> {
     // Before the harness's own cleanup, which removes with Node's calls.
     let harness: CheckpointsHarness | null = null;
     t.after(async () => {
@@ -41,11 +41,9 @@ class ArchivesFolder {
     });
     harness = await CheckpointsHarness.startAsync(t);
     const folder = new ArchivesFolder(harness, await files.readFile(shipped));
-    await folder.writeAsync(archive, folder.content);
-    await folder.writeAsync("broken.asar", "no archive");
-    await folder.writeAsync("empty.asar", "");
-    await folder.writeAsync("folder.asar/in.txt", "in a real folder");
-    await folder.writeAsync("a.txt", "alpha");
+    const contents = [folder.content, "no archive", "", "in a real folder", "alpha"];
+    for (const [index, name] of written.entries())
+      await folder.writeAsync(name, contents[index] ?? "");
     return folder;
   }
 
@@ -76,6 +74,15 @@ class ArchivesFolder {
 
 it("shows that this process's own file calls take an archive for a folder", async () => {
   assert.deepEqual([(await lstat(shipped)).isDirectory(), (await files.lstat(shipped)).isFile()], [true, true]);
+});
+
+it("takes a checkpoint of a folder whose one archive is an app's own", async t => {
+  const { harness } = await ArchivesFolder.startAsync(t, []);
+  await files.copyFile(shipped, path.join(harness.folder, "app.asar"));
+
+  const checkpoint = await harness.checkpointAsync(null);
+
+  assert.equal((await harness.contentAsync(checkpoint, "files/app.asar")).equals(await files.readFile(shipped)), true);
 });
 
 it("keeps an archive byte for byte, a file that is no archive, an empty one and a folder with that ending", async t => {
