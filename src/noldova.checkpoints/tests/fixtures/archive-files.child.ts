@@ -7,19 +7,21 @@
  */
 
 import assert from "node:assert/strict";
+import { lstat } from "node:fs/promises";
 import path from "node:path";
 import { it, type TestContext } from "node:test";
 
 import "@noldova/context.core";
 import { RestoreOutcome } from "@noldova/checkpoints.protocol";
 
-import { DiskFiles } from "../../src/services/disk-files.ts";
 import { CheckpointsHarness } from "./checkpoints-harness.fixture.ts";
 
-// Runs in an Electron process as Node, whose own file calls show an archive as a folder.
+// Runs in an Electron process as Node, whose own file calls show an archive as a folder and, once they have, keep it open, so
+// that Windows neither moves nor deletes it. The tests make, read and remove their archives with Electron's untouched calls.
 const archive = "build/app/resources/app.asar";
 const names: readonly string[] = [archive, "broken.asar", "empty.asar", "folder.asar/in.txt", "a.txt"];
-const files = DiskFiles.promises;
+const files = (process.getBuiltinModule("original-fs") ?? assert.fail("This process isn't Electron's.")).promises;
+const shipped = path.join(path.dirname(process.execPath), process.platform === "darwin" ? path.join("..", "Resources") : "resources", "default_app.asar");
 
 class ArchivesFolder {
   public readonly content: Buffer;
@@ -38,8 +40,7 @@ class ArchivesFolder {
         await files.rm(harness.folder, { recursive: true, force: true });
     });
     harness = await CheckpointsHarness.startAsync(t);
-    const resources = process.platform === "darwin" ? path.join("..", "Resources") : "resources";
-    const folder = new ArchivesFolder(harness, await files.readFile(path.join(path.dirname(process.execPath), resources, "default_app.asar")));
+    const folder = new ArchivesFolder(harness, await files.readFile(shipped));
     await folder.writeAsync(archive, folder.content);
     await folder.writeAsync("broken.asar", "no archive");
     await folder.writeAsync("empty.asar", "");
@@ -73,12 +74,8 @@ class ArchivesFolder {
   }
 }
 
-it("shows that this process's own file calls take an archive for a folder", async t => {
-  const { harness } = await ArchivesFolder.startAsync(t);
-  const { lstat } = await import("node:fs/promises");
-
-  assert.equal((await lstat(path.join(harness.folder, ...archive.split("/")))).isDirectory(), true);
-  assert.equal((await files.lstat(path.join(harness.folder, ...archive.split("/")))).isFile(), true);
+it("shows that this process's own file calls take an archive for a folder", async () => {
+  assert.deepEqual([(await lstat(shipped)).isDirectory(), (await files.lstat(shipped)).isFile()], [true, true]);
 });
 
 it("keeps an archive byte for byte, a file that is no archive, an empty one and a folder with that ending", async t => {

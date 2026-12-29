@@ -102,19 +102,15 @@ export class CheckpointCapture {
   }
 
   public async logTimesAsync(store: FolderStore, times: PhaseTimes, signal: AbortSignal, capture: (times: PhaseTimes) => Promise<CaptureResult>): Promise<CaptureResult> {
-    let outcome: string = Resources.stoppedOutcome;
+    const log = (outcome: string): void => this.log.write(Resources.formatCaptureTimes(store.identity, outcome, times.format()));
     try {
       const result = await capture(times);
-      outcome = result.outcome.value;
+      log(result.outcome.value);
       return result;
     }
     catch (error) {
-      if (!signal.aborted)
-        outcome = Resources.formatFailedOutcome(Failures.kindOf(error));
+      log(signal.aborted ? Resources.stoppedOutcome : Resources.formatFailedOutcome(Failures.kindOf(error)));
       throw error;
-    }
-    finally {
-      this.log.write(Resources.formatCaptureTimes(store.identity, outcome, times.format()));
     }
   }
 
