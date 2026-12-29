@@ -6,9 +6,9 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import { stat, statfs } from "node:fs/promises";
 
 import { Resources } from "../resources.ts";
+import { DiskFiles } from "./disk-files.ts";
 
 export class FreeSpace {
   public static async hasRoomAsync(folder: string, store: string, staged: number, kept: number): Promise<boolean> {
@@ -24,11 +24,11 @@ export class FreeSpace {
   }
 
   public static async readAsync(location: string): Promise<number> {
-    const stats = await statfs(location, { bigint: true });
+    const stats = await DiskFiles.promises.statfs(location, { bigint: true });
     return Number(stats.bavail * stats.bsize);
   }
 
   private static async deviceOfAsync(location: string): Promise<bigint> {
-    return (await stat(location, { bigint: true })).dev;
+    return (await DiskFiles.promises.stat(location, { bigint: true })).dev;
   }
 }

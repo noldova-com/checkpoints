@@ -32,6 +32,10 @@ describe("Failures", { concurrency: true }, () => {
     assert.deepEqual([failing("ENOENT"), failing("ENOTDIR"), failing("EACCES")].map(t => Failures.isAbsent(t)), [true, true, false]);
   });
 
+  it("gives an error's name and code, and never its message, which may hold a path", () => {
+    assert.deepEqual([new TypeError("/a/path"), failing("ENOENT"), "/a/path"].map(t => Failures.kindOf(t)), ["TypeError", `${failing("ENOENT").name} ENOENT`, "string"]);
+  });
+
   it("gives an error's message, and anything else as text", () => {
     assert.deepEqual([Failures.messageOf(new Error("broken")), Failures.messageOf("broken"), Failures.messageOf(5)], ["broken", "broken", "5"]);
   });

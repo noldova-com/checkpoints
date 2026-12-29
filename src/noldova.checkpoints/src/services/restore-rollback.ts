@@ -7,7 +7,7 @@
  */
 
 import type { BigIntStats } from "node:fs";
-import { mkdir, rename, rm, rmdir, unlink, type link } from "node:fs/promises";
+import type { link } from "node:fs/promises";
 import path from "node:path";
 
 import "@noldova/context.core";
@@ -30,6 +30,7 @@ import { StagedBlob } from "../models/staged-blob.ts";
 import { StagedStep } from "../models/staged-step.ts";
 import { Resources } from "../resources.ts";
 import type { BlobStager } from "./blob-stager.ts";
+import { DiskFiles } from "./disk-files.ts";
 import { Failures } from "./failures.ts";
 import { RelativePath } from "./relative-path.ts";
 import { RestoreLeftovers } from "./restore-leftovers.ts";
@@ -144,7 +145,7 @@ export class RestoreRollback {
         await run.guard.checkAsync(step.path);
         if (!await RestorePaths.retryAsync(step.path, () => RestoreRollback.isAsPlacedAsync(run, step, record, there)))
           throw new RestorePathChangedException(step.path);
-        await RestorePaths.retryAsync(step.path, () => unlink(run.locationOf(step.path)));
+        await RestorePaths.retryAsync(step.path, () => DiskFiles.promises.unlink(run.locationOf(step.path)));
       }
     }
     else if (record.type === JournalRecordType.Renamed) {
@@ -152,7 +153,7 @@ export class RestoreRollback {
       if (!made.has(record.readPath()) && RestorePaths.isFolder(await RestorePaths.lstatAsync(target)) && await RestorePaths.hasExactNameAsync(target))
         await RestorePaths.retryAsync(record.readPath(), async () => {
           await run.guard.checkFolderAsync(record.readPath());
-          await rename(target, run.locationOf(record.readFrom()));
+          await DiskFiles.promises.rename(target, run.locationOf(record.readFrom()));
         });
     }
     else if (record.type === JournalRecordType.Created) {
@@ -161,7 +162,7 @@ export class RestoreRollback {
         const fileId = made.get(record.readPath()) ?? null;
         await RestorePaths.retryAsync(record.readPath(), async () => {
           await (Object.isNull(fileId) ? run.guard.checkAsync(record.readPath()) : run.guard.checkFolderAsync(record.readPath()));
-          await rmdir(target);
+          await DiskFiles.promises.rmdir(target);
         });
       }
     }
@@ -211,7 +212,7 @@ export class RestoreRollback {
   private static async makeFolderAsync(run: RestoreRun, relativePath: string): Promise<void> {
     await run.journal.appendAsync(JournalRecord.ofPath(JournalRecordType.Made, relativePath));
     await run.guard.checkAsync(relativePath);
-    await RestorePaths.retryAsync(relativePath, () => mkdir(run.locationOf(relativePath)));
+    await RestorePaths.retryAsync(relativePath, () => DiskFiles.promises.mkdir(run.locationOf(relativePath)));
     await run.guard.renewAsync(relativePath);
   }
 
@@ -273,9 +274,9 @@ export class RestoreRollback {
   private async stageAsync(run: RestoreRun, blobs: readonly StagedBlob[]): Promise<void> {
     if (!RestorePaths.isFolder(await RestorePaths.lstatAsync(run.locationOf(run.script.staging)))) {
       await run.guard.checkAsync(run.script.staging);
-      await mkdir(run.locationOf(run.script.staging));
+      await DiskFiles.promises.mkdir(run.locationOf(run.script.staging));
     }
-    await Promise.all(blobs.map(t => rm(t.location, { force: true })));
+    await Promise.all(blobs.map(t => DiskFiles.promises.rm(t.location, { force: true })));
     await this.stager.stageAsync(run.store, blobs);
   }
 }

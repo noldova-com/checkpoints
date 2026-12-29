@@ -6,7 +6,6 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import { lstat, readdir, readlink } from "node:fs/promises";
 import path from "node:path";
 
 import "@noldova/context.core";
@@ -23,6 +22,7 @@ import { UnhashedFile } from "../models/unhashed-file.ts";
 import { Resources } from "../resources.ts";
 import type { AppDatabases } from "./app-databases.ts";
 import type { CommandDeadline } from "./command-deadline.ts";
+import { DiskFiles } from "./disk-files.ts";
 import { FolderFileReader } from "./folder-file.reader.ts";
 import type { FolderLimit } from "./folder-limit.ts";
 import type { GitRunner } from "./git-runner.ts";
@@ -84,7 +84,7 @@ export class CheckpointFileReader {
   }
 
   private static async findAsync<T>(location: string, name: string, read: (location: string) => Promise<T>): Promise<T | ReadFailure> {
-    return await readdir(location)
+    return await DiskFiles.promises.readdir(location)
       .then(async (t): Promise<T | ReadFailure> => t.includes(name) ? await read(path.join(location, name)) : ReadFailure.Gone)
       .catch((t: unknown) => ReadFailure.of(t));
   }
@@ -115,13 +115,13 @@ export class CheckpointFileReader {
   }
 
   private async fileOfAsync(location: string): Promise<FolderFile | UnhashedFile | ReadOutcome | null> {
-    const stats = await lstat(location, { bigint: true });
+    const stats = await DiskFiles.promises.lstat(location, { bigint: true });
     const kind = EntryKind.ofStats(this.platform, stats);
     const fileId = Resources.formatFileId(stats.dev, stats.ino);
     if (Object.isNull(kind))
       return null;
     if (kind === EntryKind.Link)
-      return new FolderFile(kind, FolderFileReader.linkIdOf(await readlink(location, Resources.bufferEncoding)), location, Number(stats.size), fileId);
+      return new FolderFile(kind, FolderFileReader.linkIdOf(await DiskFiles.promises.readlink(location, Resources.bufferEncoding)), location, Number(stats.size), fileId);
     return (await this.databases.fileIdsAsync()).has(fileId) ? ReadOutcome.Unknown : new UnhashedFile(location, fileId);
   }
 
@@ -132,7 +132,7 @@ export class CheckpointFileReader {
 
     let location = folder;
     for (const name of names.slice(0, -1)) {
-      const found = await CheckpointFileReader.findAsync(location, name, t => lstat(t, { bigint: true }));
+      const found = await CheckpointFileReader.findAsync(location, name, t => DiskFiles.promises.lstat(t, { bigint: true }));
       if (found instanceof ReadFailure)
         return CheckpointFileReader.unknownOf(found);
       if (!found.isDirectory())

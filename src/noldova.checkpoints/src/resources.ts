@@ -499,6 +499,10 @@ export class Resources {
     return BigInt(`0x${digits.slice(0, 12)}${digits.slice(13, 16)}`);
   }
 
+  public static formatFailedOutcome(kind: string): string {
+    return `${Resources.failedOutcome} (${kind})`;
+  }
+
   public static formatCaptureTimes(identity: string, outcome: string, times: string): string {
     return `Capture of the folder ${identity}: ${outcome}${times === "" ? "" : `; ${times}`}.`;
   }

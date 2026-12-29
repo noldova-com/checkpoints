@@ -6,11 +6,11 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import { lstat } from "node:fs/promises";
 import path from "node:path";
 
 import { ReadFailure } from "../models/read-failure.ts";
 import { Resources } from "../resources.ts";
+import { DiskFiles } from "./disk-files.ts";
 import { RepositoryName } from "./repository-name.ts";
 
 export class CaseProbe {
@@ -30,7 +30,7 @@ export class CaseProbe {
   }
 
   private static async readIdAsync(location: Buffer): Promise<string | ReadFailure> {
-    const stats = await lstat(location, { bigint: true }).catch((t: unknown) => ReadFailure.of(t));
+    const stats = await DiskFiles.promises.lstat(location, { bigint: true }).catch((t: unknown) => ReadFailure.of(t));
     return stats instanceof ReadFailure ? stats : Resources.formatFileId(stats.dev, stats.ino);
   }
 }

@@ -7,7 +7,6 @@
  */
 
 import type { BigIntStats, Dirent } from "node:fs";
-import { lstat, readdir, stat } from "node:fs/promises";
 import path from "node:path";
 
 import "@noldova/context.core";
@@ -27,6 +26,7 @@ import { Resources } from "../resources.ts";
 import type { AppDatabases } from "./app-databases.ts";
 import { CaseProbe } from "./case-probe.ts";
 import type { CommandDeadline } from "./command-deadline.ts";
+import { DiskFiles } from "./disk-files.ts";
 import { Failures } from "./failures.ts";
 import { FolderLimit } from "./folder-limit.ts";
 import { IgnoreFileReader } from "./ignore-file.reader.ts";
@@ -65,7 +65,7 @@ export class FolderWalker {
 
   private async countFolderAsync(
     folder: string, mode: CaptureMode, scope: RestoreScope | null, counts: (entry: WalkedEntry) => boolean, limit: number, deadline: CommandDeadline): Promise<number> {
-    const names = await readdir(folder, Resources.bufferEncoding);
+    const names = await DiskFiles.promises.readdir(folder, Resources.bufferEncoding);
     const result = new WalkResult(mode === CaptureMode.IgnoreFiles ? new IgnoreRules(await CaseProbe.ignoresCaseAsync(folder, names, this.platform)) : null);
     const databases = await this.databases?.fileIdsAsync() ?? null;
     const files: UncountedPath[] = [];
@@ -79,7 +79,7 @@ export class FolderWalker {
     while (folders.length > 0) {
       const inner: UncountedPath[] = [];
       await FolderWalker.eachAsync(new SpreadQueue(folders), folders.length, deadline, isOver, async at => {
-        const stats = await lstat(at.location, { bigint: true });
+        const stats = await DiskFiles.promises.lstat(at.location, { bigint: true });
         if (!stats.isDirectory() && Object.isNull(at.scope))
           files.push(at);
         if (stats.isDirectory() && !FolderWalker.leavesOut(stats, at.path, at.repositories, result))
@@ -95,7 +95,7 @@ export class FolderWalker {
 
   private async countFileAsync(
     file: UncountedPath, databases: ReadonlySet<string> | null, counts: (entry: WalkedEntry) => boolean, result: WalkResult): Promise<number> {
-    const stats = await lstat(file.location, { bigint: true });
+    const stats = await DiskFiles.promises.lstat(file.location, { bigint: true });
     const kind = EntryKind.ofStats(this.platform, stats);
     if (Object.isNull(kind) || FolderWalker.leavesOut(stats, file.path, file.repositories, result))
       return 0;
@@ -104,12 +104,12 @@ export class FolderWalker {
   }
 
   private async walkFolderAsync(folder: string, mode: CaptureMode, scope: RestoreScope | null, deadline: CommandDeadline): Promise<WalkResult> {
-    const names = (await readdir(folder, Resources.bufferEncoding)).sort(Buffer.compare);
+    const names = (await DiskFiles.promises.readdir(folder, Resources.bufferEncoding)).sort(Buffer.compare);
     const result = new WalkResult(mode === CaptureMode.IgnoreFiles ? new IgnoreRules(await CaseProbe.ignoresCaseAsync(folder, names, this.platform)) : null);
-    const root = await stat(folder, { bigint: true });
+    const root = await DiskFiles.promises.stat(folder, { bigint: true });
     result.addFolder("", FolderWalker.idOf(root), FolderWalker.timeOf(root));
     await this.walkNamesAsync(folder, "", names, scope, result, deadline);
-    result.addFolder("", FolderWalker.idOf(root), FolderWalker.timeOf(await stat(folder, { bigint: true })));
+    result.addFolder("", FolderWalker.idOf(root), FolderWalker.timeOf(await DiskFiles.promises.stat(folder, { bigint: true })));
     if (!Object.isNull(this.databases))
       result.leaveOut(await this.databases.fileIdsAsync(), ReadFailure.Denied);
     return result;
@@ -120,10 +120,10 @@ export class FolderWalker {
   }
 
   private static async readChildAsync(location: string, leavesOut: (stats: BigIntStats) => boolean): Promise<WalkedChild | null> {
-    const stats = await lstat(location, { bigint: true });
+    const stats = await DiskFiles.promises.lstat(location, { bigint: true });
     if (leavesOut(stats))
       return null;
-    return new WalkedChild(stats, stats.isDirectory() ? (await readdir(location, Resources.bufferEncoding)).sort(Buffer.compare) : null);
+    return new WalkedChild(stats, stats.isDirectory() ? (await DiskFiles.promises.readdir(location, Resources.bufferEncoding)).sort(Buffer.compare) : null);
   }
 
   // Takes up to `count` paths from the queue, many at a time, until `isDone`; a path that can't be read is passed over, as the
@@ -148,7 +148,7 @@ export class FolderWalker {
   // Windows gives a folder that is a mounted volume or a cloud drive's as a link.
   private static async listUncountedAsync(
     location: string, folderPath: string, scope: RestoreScope | null, result: WalkResult, files: UncountedPath[]): Promise<UncountedPath[]> {
-    const found = await readdir(location, { encoding: Resources.bufferEncoding, withFileTypes: true });
+    const found = await DiskFiles.promises.readdir(location, { encoding: Resources.bufferEncoding, withFileTypes: true });
     const decode = (entries: readonly Dirent<Buffer>[]): readonly string[] => NameDecoder.decode(entries.map(t => t.name), folderPath, result);
     const otherNames = decode(found.filter(t => !t.isFile()));
     const fileNames = decode(found.filter(t => t.isFile()));
@@ -181,7 +181,7 @@ export class FolderWalker {
   }
 
   private static async readLinkKindAsync(location: string): Promise<LinkKind | ReadFailure> {
-    const target = await stat(location).catch((t: unknown) => ReadFailure.of(t));
+    const target = await DiskFiles.promises.stat(location).catch((t: unknown) => ReadFailure.of(t));
     if (target === ReadFailure.Gone || target === ReadFailure.Changing)
       return LinkKind.File;
     if (target instanceof ReadFailure)
@@ -190,7 +190,7 @@ export class FolderWalker {
   }
 
   private static async readRepositoryIdsAsync(location: string, names: readonly string[]): Promise<ReadonlySet<string>> {
-    const read = await Promise.all(names.map(t => lstat(path.join(location, t), { bigint: true }).catch(ReadFailure.of)));
+    const read = await Promise.all(names.map(t => DiskFiles.promises.lstat(path.join(location, t), { bigint: true }).catch(ReadFailure.of)));
     return new Set(read.filter((t): t is BigIntStats => !(t instanceof ReadFailure)).map(t => FolderWalker.idOf(t)));
   }
 
@@ -217,7 +217,7 @@ export class FolderWalker {
       result.addFolder(childPath, FolderWalker.idOf(stats), FolderWalker.timeOf(stats));
       if (!await this.walkNamesAsync(location, childPath, names, scope, result, deadline))
         result.addEmptyFolder(childPath);
-      const after = await lstat(location, { bigint: true }).catch((t: unknown) => ReadFailure.of(t));
+      const after = await DiskFiles.promises.lstat(location, { bigint: true }).catch((t: unknown) => ReadFailure.of(t));
       if (after instanceof ReadFailure)
         result.forgetFolderTime(childPath);
       else

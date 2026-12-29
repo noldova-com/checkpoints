@@ -8,7 +8,6 @@
 
 import { randomUUID } from "node:crypto";
 import type { RmOptions } from "node:fs";
-import { mkdir, readdir } from "node:fs/promises";
 import path from "node:path";
 import timers from "node:timers/promises";
 
@@ -16,6 +15,7 @@ import type { IModuleLog } from "@noldova/desktop.runtime";
 
 import type { FolderStore } from "../models/folder-store.ts";
 import { Resources } from "../resources.ts";
+import { DiskFiles } from "./disk-files.ts";
 import { Failures } from "./failures.ts";
 import type { StoreReads } from "./store-reads.ts";
 
@@ -39,7 +39,7 @@ export class FolderDeleter {
   public async deleteAsync(store: FolderStore, signal: AbortSignal): Promise<void> {
     signal.throwIfAborted();
     const target = path.join(this.deleted, Resources.formatDeletedName(path.basename(store.folder), randomUUID()));
-    await mkdir(this.deleted, { recursive: true });
+    await DiskFiles.promises.mkdir(this.deleted, { recursive: true });
     this.removing.add(target);
     try {
       if (await this.reads.moveAsync(path.basename(store.folder), () => this.renameAsync(store.folder, target, signal, 1)))
@@ -53,7 +53,7 @@ export class FolderDeleter {
   public async sweepAsync(signal: AbortSignal): Promise<void> {
     let names: string[];
     try {
-      names = await readdir(this.deleted);
+      names = await DiskFiles.promises.readdir(this.deleted);
     }
     catch (error) {
       if (Failures.codeOf(error) !== Resources.missingCode)

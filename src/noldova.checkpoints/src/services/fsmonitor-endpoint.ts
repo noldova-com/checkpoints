@@ -6,13 +6,13 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import { mkdtemp, realpath, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
 import "@noldova/context.core";
 
 import { Resources } from "../resources.ts";
+import { DiskFiles } from "./disk-files.ts";
 import { FsmonitorClient } from "./fsmonitor-client.ts";
 
 // Where the watch reaches Git's fsmonitor daemon. A Unix socket's path holds at most 103 bytes on macOS and 107 on Linux,
@@ -30,16 +30,16 @@ export class FsmonitorEndpoint {
   }
 
   public static async openAsync(gitFolder: string, platform: string): Promise<FsmonitorEndpoint> {
-    const endpoint = FsmonitorClient.pathOf(await realpath(gitFolder), platform);
+    const endpoint = FsmonitorClient.pathOf(await DiskFiles.promises.realpath(gitFolder), platform);
     if (platform === Resources.windowsPlatform || Buffer.byteLength(endpoint) <= Resources.socketPathLimit)
       return new FsmonitorEndpoint(endpoint, null);
-    const linkFolder = await mkdtemp(path.join(FsmonitorEndpoint.linkBaseOf(tmpdir()), Resources.socketLinkPrefix));
+    const linkFolder = await DiskFiles.promises.mkdtemp(path.join(FsmonitorEndpoint.linkBaseOf(tmpdir()), Resources.socketLinkPrefix));
     const link = path.join(linkFolder, Resources.fsmonitorIpcFile);
     try {
-      await symlink(endpoint, link);
+      await DiskFiles.promises.symlink(endpoint, link);
     }
     catch (error) {
-      await rm(linkFolder, { recursive: true, force: true });
+      await DiskFiles.promises.rm(linkFolder, { recursive: true, force: true });
       throw error;
     }
     return new FsmonitorEndpoint(link, linkFolder);
@@ -54,6 +54,6 @@ export class FsmonitorEndpoint {
 
   public async closeAsync(): Promise<void> {
     if (!Object.isNull(this.linkFolder))
-      await rm(this.linkFolder, { recursive: true, force: true });
+      await DiskFiles.promises.rm(this.linkFolder, { recursive: true, force: true });
   }
 }

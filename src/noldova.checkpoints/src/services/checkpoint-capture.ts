@@ -31,6 +31,7 @@ import type { CheckpointIdSource } from "./checkpoint-id-source.ts";
 import type { CheckpointLister } from "./checkpoint-lister.ts";
 import { Clock } from "./clock.ts";
 import { EntryReader } from "./entry.reader.ts";
+import { Failures } from "./failures.ts";
 import { FastImportLeftovers } from "./fast-import-leftovers.ts";
 import type { FolderLimit } from "./folder-limit.ts";
 import type { FolderWalker } from "./folder-walker.ts";
@@ -101,14 +102,15 @@ export class CheckpointCapture {
   }
 
   public async logTimesAsync(store: FolderStore, times: PhaseTimes, signal: AbortSignal, capture: (times: PhaseTimes) => Promise<CaptureResult>): Promise<CaptureResult> {
-    let outcome = Resources.failedOutcome;
+    const log = (outcome: string): void => this.log.write(Resources.formatCaptureTimes(store.identity, outcome, times.format()));
     try {
       const result = await capture(times);
-      outcome = result.outcome.value;
+      log(result.outcome.value);
       return result;
     }
-    finally {
-      this.log.write(Resources.formatCaptureTimes(store.identity, signal.aborted && outcome === Resources.failedOutcome ? Resources.stoppedOutcome : outcome, times.format()));
+    catch (error) {
+      log(signal.aborted ? Resources.stoppedOutcome : Resources.formatFailedOutcome(Failures.kindOf(error)));
+      throw error;
     }
   }
 

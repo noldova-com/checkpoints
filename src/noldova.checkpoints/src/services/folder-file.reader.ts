@@ -8,7 +8,6 @@
 
 import { createHash } from "node:crypto";
 import type { BigIntStats } from "node:fs";
-import { lstat, open, readlink, realpath } from "node:fs/promises";
 import path from "node:path";
 
 import "@noldova/context.core";
@@ -18,6 +17,7 @@ import { FolderFile } from "../models/folder-file.ts";
 import { ReadFailure } from "../models/read-failure.ts";
 import type { UnhashedFile } from "../models/unhashed-file.ts";
 import { Resources } from "../resources.ts";
+import { DiskFiles } from "./disk-files.ts";
 
 export class FolderFileReader {
   public static async readAsync(folder: string, file: FolderFile | UnhashedFile, keep: number, answered: () => void = () => undefined): Promise<Buffer | ReadFailure> {
@@ -29,17 +29,17 @@ export class FolderFileReader {
   }
 
   public static async objectIdOfAsync(location: string, isLink: boolean): Promise<string> {
-    return isLink ? FolderFileReader.linkIdOf(await readlink(location, Resources.bufferEncoding)) : await FolderFileReader.blobIdOfAsync(location);
+    return isLink ? FolderFileReader.linkIdOf(await DiskFiles.promises.readlink(location, Resources.bufferEncoding)) : await FolderFileReader.blobIdOfAsync(location);
   }
 
   // Whether a file holds nothing but the start of another's content, or all of it.
   public static async isStartOfAsync(location: string, whole: string): Promise<boolean> {
-    const { size } = await lstat(location, { bigint: true });
-    return size <= (await lstat(whole, { bigint: true })).size && await FolderFileReader.blobIdOfAsync(location, size) === await FolderFileReader.blobIdOfAsync(whole, size);
+    const { size } = await DiskFiles.promises.lstat(location, { bigint: true });
+    return size <= (await DiskFiles.promises.lstat(whole, { bigint: true })).size && await FolderFileReader.blobIdOfAsync(location, size) === await FolderFileReader.blobIdOfAsync(whole, size);
   }
 
   private static async blobIdOfAsync(location: string, limit: bigint | null = null): Promise<string> {
-    const handle = await open(location, Resources.noFollowNonBlockingReadFlags);
+    const handle = await DiskFiles.promises.open(location, Resources.noFollowNonBlockingReadFlags);
     try {
       const size = limit ?? (await handle.stat({ bigint: true })).size;
       const hash = createHash(Resources.objectHashAlgorithm).update(Resources.formatBlobHeader(size));
@@ -63,7 +63,7 @@ export class FolderFileReader {
   }
 
   private static async readFileAsync(location: string, fileId: string, keep: number, answered: () => void): Promise<Buffer | null> {
-    const handle = await open(location, Resources.noFollowNonBlockingReadFlags);
+    const handle = await DiskFiles.promises.open(location, Resources.noFollowNonBlockingReadFlags);
     try {
       const stats = await handle.stat({ bigint: true });
       if (!stats.isFile() || FolderFileReader.idOf(stats) !== fileId)
@@ -90,13 +90,13 @@ export class FolderFileReader {
     const content = file instanceof FolderFile && file.kind === PathKind.Link
       ? await FolderFileReader.readLinkAsync(file.location, file.fileId, file.objectId)
       : await FolderFileReader.readFileAsync(file.location, file.fileId, keep, answered);
-    const [root, parent] = await Promise.all([realpath(folder), realpath(path.dirname(file.location))]);
+    const [root, parent] = await Promise.all([DiskFiles.promises.realpath(folder), DiskFiles.promises.realpath(path.dirname(file.location))]);
     return !Object.isNull(content) && (parent === root || parent.startsWith(path.join(root, path.sep))) ? content : ReadFailure.Changing;
   }
 
   private static async readLinkAsync(location: string, fileId: string, objectId: string): Promise<Buffer | null> {
-    const target = await readlink(location, Resources.bufferEncoding);
-    const stats = await lstat(location, { bigint: true });
+    const target = await DiskFiles.promises.readlink(location, Resources.bufferEncoding);
+    const stats = await DiskFiles.promises.lstat(location, { bigint: true });
     return stats.isSymbolicLink() && FolderFileReader.idOf(stats) === fileId && FolderFileReader.linkIdOf(target) === objectId ? target : null;
   }
 }

@@ -248,6 +248,10 @@ The module walks the folder itself, reading names as bytes, and never follows a 
 - **Every file**, once the person turns `checkpoints.followIgnoreFiles` off: every file, link and folder, except each `.git`; a person's saved value, on or off, holds over the default.
 - Each checkpoint records its mode, and the setting is read as each capture starts.
 - A link is stored as a link, with its target as bytes; on Windows `checkpoint.json` records whether it was a file link, a folder link or a junction.
+- An `.asar` file, such as the archive inside a built Electron app, is kept, compared and restored as the file it is, whether it holds an archive or not.
+  The module runs in an Electron process, whose own `fs` shows such a file as a folder with the archive's content, and fails on one that holds no archive; so every file call of the module goes through `DiskFiles`, which takes Electron's `original-fs` there and Node's `fs` elsewhere.
+  Only `GitBuildLocator` reads with Node's `fs`, since the Git package's manifest it reads may lie inside the app's own archive.
+  Tests: "lets a checkpoint, a compare, a restore and its undo treat .asar files as plain files in an Electron process"; "takes Node's own file calls in a process that isn't Electron's".
 - A folder with nothing in it is listed in `checkpoint.json`, since Git keeps no empty folders.
 - The executable bit is kept on macOS and Linux; other attributes, extended attributes, times and hard links are not, and a restored file gets the restore's time.
 - A name Git can't hold, such as a Windows name with an unpaired surrogate, is listed among the paths that couldn't be read.
@@ -344,7 +348,7 @@ The module walks the folder itself, reading names as bytes, and never follows a 
 - An interrupted or cancelled capture leaves no reference, so no checkpoint; its stray objects are removed by the next pruning ([Cancelling](#cancelling)).
 - A folder with no files gives a checkpoint whose `files/` is empty.
 - A capture that finds nothing changed still gives a new checkpoint, with its own label, sharing all its content with the last.
-- Each capture writes one line to the module's log, naming the folder's identity, never a path, its outcome, or `failed` or `stopped`, each phase it ended with its time in milliseconds, and its counts, as in `Capture of the folder project-1: Captured; wait 0 ms, recovery 0 ms, open 2 ms, index read 380 ms, count 760 ms, walk 2514 ms, records 4 ms, read 20336 ms, commit 143 ms, index write 109 ms; paths walked 26000, files read 26000, bytes read 106496000.`
+- Each capture writes one line to the module's log, naming the folder's identity, never a path, its outcome, or `failed` with the name and code of its error, as in `failed (TypeError ERR_INVALID_ARG_TYPE)`, or `stopped`, each phase it ended with its time in milliseconds, and its counts, as in `Capture of the folder project-1: Captured; wait 0 ms, recovery 0 ms, open 2 ms, index read 380 ms, count 760 ms, walk 2514 ms, records 4 ms, read 20336 ms, commit 143 ms, index write 109 ms; paths walked 26000, files read 26000, bytes read 106496000.`
   The phases are waiting for the folder's earlier operations, checking for an interrupted restore, opening the store, reading the index, counting the new and changed files, the walk, named `watched walk` when it walks only the paths a watch saw change ([Comparing with the folder through a watch](#comparing-with-the-folder-through-a-watch)), reading the earlier checkpoints' records, reading and sending the files, `fast-import`'s commit and reference, and writing the index.
   A walk of a watch's paths that is given up for one of the whole folder is named `given up walk`, and the count before the whole one is named again.
   A capture that stops early names only the phases it ended, so one stopped while it waits behind the folder's earlier operations names none, and a restore's own capture starts at the store's opening.

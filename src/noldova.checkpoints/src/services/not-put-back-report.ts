@@ -6,7 +6,6 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import { mkdir, readdir, readFile, rm } from "node:fs/promises";
 import path from "node:path";
 
 import "@noldova/context.core";
@@ -14,6 +13,7 @@ import { FilesNotPutBackEvent } from "@noldova/checkpoints.protocol";
 import type { EventChannel, IModuleLog } from "@noldova/desktop.runtime";
 
 import { Resources } from "../resources.ts";
+import { DiskFiles } from "./disk-files.ts";
 import { Failures } from "./failures.ts";
 import { FolderQueue } from "./folder-queue.ts";
 import { NotPutBackListener } from "./not-put-back-listener.ts";
@@ -108,8 +108,8 @@ export class NotPutBackReport {
       await this.files.runAsync(identity, async () => {
         const owed = this.owed.get(identity);
         if (Object.isUndefined(owed))
-          return await rm(file, { force: true });
-        await mkdir(this.folder, { recursive: true });
+          return await DiskFiles.promises.rm(file, { force: true });
+        await DiskFiles.promises.mkdir(this.folder, { recursive: true });
         await StoreFile.writeAsync(file, owed.toJson());
       }, Resources.neverCancelled);
     }
@@ -119,12 +119,12 @@ export class NotPutBackReport {
   }
 
   private async readAsync(): Promise<void> {
-    for (const name of await Failures.recoverAsync(readdir(this.folder), t => t instanceof Error, [])) {
+    for (const name of await Failures.recoverAsync(DiskFiles.promises.readdir(this.folder), t => t instanceof Error, [])) {
       const identity = path.basename(name, Resources.notPutBackNoteSuffix);
       if (name === identity || this.owed.has(identity))
         continue;
       try {
-        const text = await readFile(path.join(this.folder, name), Resources.utf8Encoding);
+        const text = await DiskFiles.promises.readFile(path.join(this.folder, name), Resources.utf8Encoding);
         const event = StoreFile.parse(name, text, t => FilesNotPutBackEvent.fromJson(t));
         if (!this.owed.has(identity))
           this.owed.set(identity, event);

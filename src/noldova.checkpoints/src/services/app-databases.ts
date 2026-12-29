@@ -6,7 +6,6 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import { readdir, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 
 import "@noldova/context.core";
@@ -15,6 +14,7 @@ import { DataDirectory } from "@noldova/desktop.runtime";
 import { DatabasePlaces } from "../models/database-places.ts";
 import { ReadFailure } from "../models/read-failure.ts";
 import { Resources } from "../resources.ts";
+import { DiskFiles } from "./disk-files.ts";
 
 // The databases the app keeps open in its data directory. On Linux and macOS, closing any handle of a file drops every lock the
 // process holds on it, SQLite's too, so nothing in the module may open one of them.
@@ -36,17 +36,17 @@ export class AppDatabases {
   }
 
   private static async fileIdOfAsync(location: string): Promise<string | null> {
-    const found = await stat(location, { bigint: true }).catch((t: unknown) => ReadFailure.of(t));
+    const found = await DiskFiles.promises.stat(location, { bigint: true }).catch((t: unknown) => ReadFailure.of(t));
     return found instanceof ReadFailure ? null : Resources.formatFileId(found.dev, found.ino);
   }
 
   private static async namesInAsync(folder: string): Promise<readonly string[]> {
-    const names = await readdir(folder).catch((t: unknown) => ReadFailure.of(t));
+    const names = await DiskFiles.promises.readdir(folder).catch((t: unknown) => ReadFailure.of(t));
     return names instanceof ReadFailure ? [] : names;
   }
 
   private static async resolveAsync(folder: string): Promise<string> {
-    const found = await realpath(folder).catch((t: unknown) => ReadFailure.of(t));
+    const found = await DiskFiles.promises.realpath(folder).catch((t: unknown) => ReadFailure.of(t));
     return found instanceof ReadFailure ? folder : found;
   }
 

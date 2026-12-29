@@ -6,7 +6,6 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import { readdir, rm, stat } from "node:fs/promises";
 import path from "node:path";
 
 import "@noldova/context.core";
@@ -17,6 +16,7 @@ import { HousekeepingRecord } from "../models/housekeeping-record.ts";
 import { ObjectCounts } from "../models/object-counts.ts";
 import { Resources } from "../resources.ts";
 import { Clock } from "./clock.ts";
+import { DiskFiles } from "./disk-files.ts";
 import { Failures } from "./failures.ts";
 import type { FreeSpace } from "./free-space.ts";
 import type { GitRunner } from "./git-runner.ts";
@@ -37,7 +37,7 @@ export class StoreHousekeeping {
   }
 
   public async runAsync(store: FolderStore, signal: AbortSignal): Promise<boolean> {
-    if (!await Failures.recoverAsync(stat(store.gitFolder).then(t => t.isDirectory()), t => Failures.isAbsent(t), false))
+    if (!await Failures.recoverAsync(DiskFiles.promises.stat(store.gitFolder).then(t => t.isDirectory()), t => Failures.isAbsent(t), false))
       return false;
     const times = new PhaseTimes(this.clock);
     let outcome = Resources.failedOutcome;
@@ -127,9 +127,9 @@ export class StoreHousekeeping {
 
   private async removeTemporaryFilesAsync(store: FolderStore): Promise<void> {
     const folder = path.join(store.gitFolder, Resources.objectsFolder, Resources.packFolder);
-    for (const name of await readdir(folder))
+    for (const name of await DiskFiles.promises.readdir(folder))
       if (Resources.temporaryPackPrefixes.some(t => name.startsWith(t)) || name.endsWith(Resources.keepSuffix))
-        await rm(path.join(folder, name), { force: true, maxRetries: Resources.removeRetries, retryDelay: Resources.retryDelayMilliseconds });
+        await DiskFiles.promises.rm(path.join(folder, name), { force: true, maxRetries: Resources.removeRetries, retryDelay: Resources.retryDelayMilliseconds });
   }
 
   /**
@@ -138,11 +138,11 @@ export class StoreHousekeeping {
    */
   private static async removeReferenceLocksAsync(store: FolderStore): Promise<void> {
     const locks = [path.join(store.gitFolder, Resources.packedRefsLockFile)];
-    for (const entry of await readdir(path.join(store.gitFolder, Resources.refsFolder), { recursive: true, withFileTypes: true }))
+    for (const entry of await DiskFiles.promises.readdir(path.join(store.gitFolder, Resources.refsFolder), { recursive: true, withFileTypes: true }))
       if (entry.isFile() && entry.name.endsWith(Resources.lockSuffix))
         locks.push(path.join(entry.parentPath, entry.name));
     for (const lock of locks)
-      await rm(lock, { force: true, maxRetries: Resources.removeRetries, retryDelay: Resources.retryDelayMilliseconds });
+      await DiskFiles.promises.rm(lock, { force: true, maxRetries: Resources.removeRetries, retryDelay: Resources.retryDelayMilliseconds });
   }
 
   // The lengths of the loose objects' files, in KiB. Git counts the space they take on the disk instead, which is 4 KiB for the
@@ -150,24 +150,24 @@ export class StoreHousekeeping {
   private static async measureLooseAsync(store: FolderStore, signal: AbortSignal): Promise<number> {
     const objects = path.join(store.gitFolder, Resources.objectsFolder);
     let bytes = 0;
-    for (const folder of await readdir(objects)) {
+    for (const folder of await DiskFiles.promises.readdir(objects)) {
       if (!Resources.looseFolderPattern.test(folder))
         continue;
       signal.throwIfAborted();
-      const files = await readdir(path.join(objects, folder));
-      const read = await Promise.all(files.filter(t => Resources.looseObjectPattern.test(t)).map(t => stat(path.join(objects, folder, t))));
+      const files = await DiskFiles.promises.readdir(path.join(objects, folder));
+      const read = await Promise.all(files.filter(t => Resources.looseObjectPattern.test(t)).map(t => DiskFiles.promises.stat(path.join(objects, folder, t))));
       bytes += read.reduce((sum, t) => sum + t.size, 0);
     }
     return Math.floor(bytes / Resources.bytesPerKibibyte);
   }
 
   private async removeCrashReportsAsync(store: FolderStore, time: number): Promise<void> {
-    for (const name of await readdir(store.gitFolder)) {
+    for (const name of await DiskFiles.promises.readdir(store.gitFolder)) {
       if (!name.startsWith(Resources.fastImportCrashPrefix))
         continue;
       const report = path.join(store.gitFolder, name);
-      if (time - (await stat(report)).mtimeMs >= Resources.unreachableAge)
-        await rm(report, { force: true, maxRetries: Resources.removeRetries, retryDelay: Resources.retryDelayMilliseconds });
+      if (time - (await DiskFiles.promises.stat(report)).mtimeMs >= Resources.unreachableAge)
+        await DiskFiles.promises.rm(report, { force: true, maxRetries: Resources.removeRetries, retryDelay: Resources.retryDelayMilliseconds });
     }
   }
 }
