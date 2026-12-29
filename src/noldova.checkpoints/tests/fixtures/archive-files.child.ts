@@ -102,7 +102,8 @@ it("compares archives as files, with the folder and with another checkpoint", as
 
   assert.deepEqual(unchanged.changes, []);
   for (const result of [now, between])
-    assert.deepEqual([result.changes.map(u => u.path).sort(), result.unknownPaths], [names.filter(u => u !== "a.txt").sort(), []]);
+    assert.deepEqual(result.changes.map(u => `${u.path} ${u.status.value}`).sort(),
+      ["broken.asar Deleted", "build/app/resources/app.asar Modified", "empty.asar Modified", "folder.asar/in.txt Deleted"]);
 });
 
 it("restores archives that were changed or deleted, and undoes that restore", async t => {
