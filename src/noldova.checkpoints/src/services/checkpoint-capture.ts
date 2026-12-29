@@ -24,6 +24,7 @@ import type { NewestCheckpoint } from "../models/newest-checkpoint.ts";
 import type { PathEntry } from "../models/path-entry.ts";
 import type { WalkResult } from "../models/walk-result.ts";
 import type { WalkedEntry } from "../models/walked-entry.ts";
+import { WatchedPaths } from "../models/watched-paths.ts";
 import { WatchedWalk } from "../models/watched-walk.ts";
 import { Resources } from "../resources.ts";
 import type { CheckpointIdSource } from "./checkpoint-id-source.ts";
@@ -143,7 +144,24 @@ export class CheckpointCapture {
     const index = await StoreFile.readAsync(store.indexFile, t => FolderIndex.fromJson(t)) ?? FolderIndex.Empty;
     times.end(Resources.indexReadPhase);
     const newest = await this.lister.findNewestCheckpointAsync(store, signal);
-    const watched = await this.walkWatchedAsync(store, folder, mode, index, newest, watch, signal);
+    const cutoff = Object.isNull(asOf) ? null : BigInt(asOf.getTime()) * Resources.nanosecondsPerMillisecond - Resources.racyWindowNanoseconds;
+    // Counts what the capture would add before each walk, which reads one entry at a time and so takes minutes in a folder of
+    // very many files, and answers the size once it's over the limit.
+    const countAsync = async (counted: readonly string[] | null): Promise<number | null> => {
+      const size = await this.walker.countAsync(folder, mode, signal, counted, t => CheckpointCapture.needsRead(t, index, cutoff), Resources.maximumCaptureContent);
+      times.end(Resources.countPhase);
+      return size > Resources.maximumCaptureContent ? size : null;
+    };
+    const since = await this.findWatchedAsync(store, mode, index, newest, watch, signal);
+    const tooLargeSince = Object.isNull(since) ? null : await countAsync(since.paths);
+    if (!Object.isNull(tooLargeSince))
+      return CheckpointCapture.tooLarge(tooLargeSince);
+    const watched = Object.isNull(since) ? null : await this.walkWatchedAsync(store, folder, mode, since, signal);
+    if (!Object.isNull(since) && Object.isNull(watched))
+      times.end(Resources.givenUpWalkPhase);
+    const tooLarge = Object.isNull(watched) ? await countAsync(paths) : null;
+    if (!Object.isNull(tooLarge))
+      return CheckpointCapture.tooLarge(tooLarge);
     const walk = watched?.walk ?? await this.walker.walkAsync(folder, mode, signal, paths);
     times.end(Object.isNull(watched) ? Resources.walkPhase : Resources.watchedWalkPhase);
     if (Object.isNull(walk))
@@ -152,7 +170,6 @@ export class CheckpointCapture {
     const walkedPaths = watched?.paths ?? paths;
     const parent = CheckpointCapture.commitOf(newest);
     const base = newest?.isOf(index.checkpoint) === true ? index.entries : null;
-    const cutoff = Object.isNull(asOf) ? null : BigInt(asOf.getTime()) * Resources.nanosecondsPerMillisecond - Resources.racyWindowNanoseconds;
     const settledBefore = Object.isNull(cutoff) ? start - Resources.racyWindowNanoseconds : cutoff;
     const scope = new RestoreScope(walkedPaths);
     const isInScope = (entry: PathEntry): boolean => scope.includes(entry.path);
@@ -160,7 +177,7 @@ export class CheckpointCapture {
     const entries = walk.entries.filter(isInScope);
     const adding = entries.reduce((sum, t) => CheckpointCapture.needsRead(t, index, cutoff) ? sum + t.size : sum, 0);
     if (adding > Resources.maximumCaptureContent)
-      return new CaptureResult(CaptureOutcome.TooLarge, null, null, null, adding, Resources.maximumCaptureContent);
+      return CheckpointCapture.tooLarge(adding);
     const free = await this.readFreeAsync(store.folder);
     if (free < Resources.spaceMargin + adding)
       return new CaptureResult(CaptureOutcome.LowDiskSpace, null, free, Resources.spaceMargin + adding);
@@ -304,11 +321,11 @@ export class CheckpointCapture {
   // the paths the watch saw change and those the base couldn't read or record, such as a large file not yet settled, as a
   // walk of the whole folder would try them again, and takes the rest from that base, as a compare does; null to walk the
   // whole folder, as after a restore's recovery wrote a newer checkpoint, when the base has no kept paths of its own, so
-  // the walk keeps them again for a preview, or when a folder that came or went changes the ignore files or repositories
-  // under those paths.
-  private async walkWatchedAsync(
-    store: FolderStore, folder: string, mode: CaptureMode, index: FolderIndex, newest: NewestCheckpoint | null, watch: FolderWatch | null, signal: AbortSignal
-  ): Promise<WatchedWalk | null> {
+  // the walk keeps them again for a preview, or, once it has walked them, when a folder that came or went changes the
+  // ignore files or repositories under those paths.
+  private async findWatchedAsync(
+    store: FolderStore, mode: CaptureMode, index: FolderIndex, newest: NewestCheckpoint | null, watch: FolderWatch | null, signal: AbortSignal
+  ): Promise<WatchedPaths | null> {
     const changes = watch?.changes() ?? null;
     if (Object.isNull(changes) || changes.checkpoint !== index.checkpoint || newest?.isOf(index.checkpoint) !== true)
       return null;
@@ -317,7 +334,11 @@ export class CheckpointCapture {
     const base = await this.loader.readRecordAsync(store, changes.checkpoint, signal);
     if (base?.checkpoint.mode !== mode)
       return null;
-    const paths = [...new Set([...changes.paths, ...base.checkpoint.unreadPaths.map(t => t.path)])];
+    return new WatchedPaths([...new Set([...changes.paths, ...base.checkpoint.unreadPaths.map(t => t.path)])], base);
+  }
+
+  private async walkWatchedAsync(store: FolderStore, folder: string, mode: CaptureMode, since: WatchedPaths, signal: AbortSignal): Promise<WatchedWalk | null> {
+    const { base, paths } = since;
     const walk = await this.walker.walkAsync(folder, mode, signal, paths);
     if (Object.isNull(walk))
       return null;
@@ -363,6 +384,10 @@ export class CheckpointCapture {
 
   private static isAtOrAfter(entry: WalkedEntry | IndexEntry, cutoff: bigint | null): boolean {
     return !Object.isNull(cutoff) && (entry.modified >= cutoff || entry.changed >= cutoff);
+  }
+
+  private static tooLarge(size: number): CaptureResult {
+    return new CaptureResult(CaptureOutcome.TooLarge, null, null, null, size, Resources.maximumCaptureContent);
   }
 
   private static needsRead(entry: WalkedEntry, index: FolderIndex, cutoff: bigint | null): boolean {
