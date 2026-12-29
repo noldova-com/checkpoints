@@ -72,7 +72,8 @@ export class FolderWalker {
     let folders = await FolderWalker.listUncountedAsync(folder, "", scope, result, files);
     let size = 0;
     const addAsync = async (file: UncountedPath): Promise<void> => {
-      size += await this.countFileAsync(file, databases, counts, result);
+      const added = await this.countFileAsync(file, databases, counts, result);
+      size += added;
     };
     const isOver = (): boolean => size > limit;
     while (folders.length > 0) {
