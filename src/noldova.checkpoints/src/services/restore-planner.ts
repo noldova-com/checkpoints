@@ -6,7 +6,6 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import { access } from "node:fs/promises";
 
 import "@noldova/context.core";
 import {
@@ -39,6 +38,7 @@ import type { WalkKeeps } from "../models/walk-keeps.ts";
 import { Resources } from "../resources.ts";
 import type { AppDatabases } from "./app-databases.ts";
 import type { ChangeDescriber } from "./change-describer.ts";
+import { DiskFiles } from "./disk-files.ts";
 import { Failures } from "./failures.ts";
 import type { FolderLimit } from "./folder-limit.ts";
 import type { FolderWatches } from "./folder-watches.ts";
@@ -83,7 +83,7 @@ export class RestorePlanner {
   private async planWithAsync(
     store: FolderStore, folder: FolderReference, checkpoint: string, paths: readonly string[] | null, watched: boolean, signal: AbortSignal
   ): Promise<PlannedRestore | NoPlan> {
-    if (await Failures.recoverAsync(access(store.restoreFile).then(() => true), t => Failures.isAbsent(t), false))
+    if (await Failures.recoverAsync(DiskFiles.promises.access(store.restoreFile).then(() => true), t => Failures.isAbsent(t), false))
       return NoPlan.HeldUp;
     const record = await StoreOpener.existsAsync(store) ? await this.loader.readRecordAsync(store, checkpoint, signal) : null;
     if (Object.isNull(record))

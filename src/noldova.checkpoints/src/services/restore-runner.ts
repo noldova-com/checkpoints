@@ -7,7 +7,6 @@
  */
 
 import { randomBytes } from "node:crypto";
-import { mkdir, readFile } from "node:fs/promises";
 
 import "@noldova/context.core";
 import {
@@ -51,6 +50,7 @@ import { StagedBlob } from "../models/staged-blob.ts";
 import { Resources } from "../resources.ts";
 import type { BlobStager } from "./blob-stager.ts";
 import type { CheckpointCapture } from "./checkpoint-capture.ts";
+import { DiskFiles } from "./disk-files.ts";
 import { Failures } from "./failures.ts";
 import type { FolderLimit } from "./folder-limit.ts";
 import type { FreeSpace } from "./free-space.ts";
@@ -151,7 +151,7 @@ export class RestoreRunner {
     await journal.createAsync(script);
     const run = new RestoreRun(store, request.folder.path, script, journal, new PathGuard(request.folder.path, script.folders), index);
     try {
-      await mkdir(run.locationOf(script.staging));
+      await DiskFiles.promises.mkdir(run.locationOf(script.staging));
       await this.stager.stageAsync(store, script.steps.filter(t => !Object.isNull(t.stage)).map(t =>
         new StagedBlob(t.readObjectId(), run.locationOf(t.readStage()), t.readKind(), t.linkKind)));
       await journal.appendAsync(JournalRecord.applying(await RestoreMark.writeAsync(run)));
@@ -417,7 +417,7 @@ export class RestoreRunner {
   }
 
   private static async readFolderIndexAsync(store: FolderStore): Promise<FolderIndex> {
-    return StoreFile.parse(Resources.indexFile, await readFile(store.indexFile, Resources.utf8Encoding), t => FolderIndex.fromJson(t));
+    return StoreFile.parse(Resources.indexFile, await DiskFiles.promises.readFile(store.indexFile, Resources.utf8Encoding), t => FolderIndex.fromJson(t));
   }
 
   private static scriptOf(planned: PlannedRestore, before: Checkpoint): RestoreScript {

@@ -6,7 +6,6 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import { link, lstat, rename, rm } from "node:fs/promises";
 import { homedir } from "node:os";
 
 import {
@@ -37,6 +36,7 @@ import { CheckpointsHost } from "./checkpoints-host.ts";
 import { HomeFolder } from "../models/home-folder.ts";
 import type { WatchOpener } from "../models/watch-opener.ts";
 import type { Clock } from "./clock.ts";
+import { DiskFiles } from "./disk-files.ts";
 import { FreeSpace } from "./free-space.ts";
 import { GitBuildLocator } from "./git-build.locator.ts";
 import { RestoreJournal } from "./restore-journal.ts";
@@ -49,8 +49,8 @@ export class ModuleActivation {
     const notPutBack = context.declareEvent(FilesNotPutBackEvent.event);
     const paused = context.declareEvent(CapturePausedEvent.event);
     const resumed = context.declareEvent(CaptureResumedEvent.event);
-    const service = new CheckpointsHost(context, build, process.platform, restored, heldUp, notPutBack, paused, resumed, t => new RestoreJournal(t), FreeSpace.hasRoomAsync, link,
-      FreeSpace.readAsync, rename, rm, lstat, openWatch, new HomeFolder(homedir()), clock);
+    const service = new CheckpointsHost(context, build, process.platform, restored, heldUp, notPutBack, paused, resumed, t => new RestoreJournal(t), FreeSpace.hasRoomAsync, DiskFiles.promises.link,
+      FreeSpace.readAsync, DiskFiles.promises.rename, DiskFiles.promises.rm, DiskFiles.promises.lstat, openWatch, new HomeFolder(homedir()), clock);
     context.publishService(CheckpointsNames.service, service);
     context.registerMethod(CaptureRequest.method, { handleAsync: async t => (await service.captureAsync(ModuleActivation.request(() => CaptureRequest.fromJson(t.payload)), t.signal)).toJson() });
     context.registerMethod(ListRequest.method, { handleAsync: async t => (await service.listAsync(ModuleActivation.request(() => ListRequest.fromJson(t.payload)), t.signal)).toJson() });

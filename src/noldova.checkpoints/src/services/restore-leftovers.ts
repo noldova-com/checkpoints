@@ -7,7 +7,6 @@
  */
 
 import type { Dirent } from "node:fs";
-import { lstat, mkdir, readdir, rename, rm, rmdir, unlink } from "node:fs/promises";
 import path from "node:path";
 
 import "@noldova/context.core";
@@ -19,6 +18,7 @@ import { JournalRecord } from "../models/journal-record.ts";
 import type { RestoreRun } from "../models/restore-run.ts";
 import type { ScriptStep } from "../models/script-step.ts";
 import { Resources } from "../resources.ts";
+import { DiskFiles } from "./disk-files.ts";
 import { Failures } from "./failures.ts";
 import { RelativePath } from "./relative-path.ts";
 import { RestoreJournal } from "./restore-journal.ts";
@@ -33,7 +33,7 @@ export class RestoreLeftovers {
     let to = RestoreLeftovers.keptAt(run, 1, relativePath);
     for (let folder = 2; !await RestoreLeftovers.isFreeAsync(to); folder++)
       to = RestoreLeftovers.keptAt(run, folder, relativePath);
-    await RestorePaths.retryAsync(relativePath, () => rename(location, to));
+    await RestorePaths.retryAsync(relativePath, () => DiskFiles.promises.rename(location, to));
   }
 
   // Keeps the item at a location if there is one, but for folders with nothing in them, which it removes.
@@ -63,7 +63,7 @@ export class RestoreLeftovers {
 
   // The folders at a folder's root that may be a restore's own, told by their names, for when no journal says which one is.
   public static async ownFoldersAsync(folder: string): Promise<readonly string[]> {
-    const entries = await Failures.recoverAsync(readdir(folder, { withFileTypes: true }), t => Failures.isAbsent(t), []);
+    const entries = await Failures.recoverAsync(DiskFiles.promises.readdir(folder, { withFileTypes: true }), t => Failures.isAbsent(t), []);
     return entries.filter(t => t.isDirectory() && Resources.stagingPattern.test(t.name)).map(t => t.name);
   }
 
@@ -80,8 +80,8 @@ export class RestoreLeftovers {
     const staging = run.script.staging;
     if (!RestorePaths.isFolder(await RestorePaths.lstatAsync(run.locationOf(staging))))
       return;
-    await RestorePaths.retryAsync(staging, () => rm(RestoreMark.locationOf(run.folder, run.script), { force: true }));
-    await RestorePaths.retryAsync(staging, () => rmdir(run.locationOf(staging)));
+    await RestorePaths.retryAsync(staging, () => DiskFiles.promises.rm(RestoreMark.locationOf(run.folder, run.script), { force: true }));
+    await RestorePaths.retryAsync(staging, () => DiskFiles.promises.rmdir(run.locationOf(staging)));
   }
 
   // Empties the restore's own folder but for its mark, as endAsync does, so what may not be lost is out of it.
@@ -92,16 +92,16 @@ export class RestoreLeftovers {
     for (const step of run.script.steps) {
       if (!Object.isNull(step.aside)) {
         await RestoreLeftovers.keepAnyAsync(run, step.path, run.locationOf(step.aside));
-        await RestorePaths.retryAsync(step.path, () => rm(run.locationOf(`${step.readAside()}${Resources.temporarySuffix}`), { force: true }));
+        await RestorePaths.retryAsync(step.path, () => DiskFiles.promises.rm(run.locationOf(`${step.readAside()}${Resources.temporarySuffix}`), { force: true }));
       }
       if (!Object.isNull(step.stage))
         await RestoreLeftovers.endStageAsync(run, step, run.locationOf(step.stage), isWritten);
     }
     const isKept = (name: string): boolean => Resources.notPutBackPattern.test(name);
     const isOwnMark = !isWritten || await RestoreMark.isWholeAsync(run);
-    for (const name of (await readdir(run.locationOf(staging))).filter(t => !isKept(t) && !(isOwnMark && t === Resources.restoreMarkFile)))
+    for (const name of (await DiskFiles.promises.readdir(run.locationOf(staging))).filter(t => !isKept(t) && !(isOwnMark && t === Resources.restoreMarkFile)))
       await RestoreLeftovers.keepAnyAsync(run, name, run.locationOf(RelativePath.join(staging, name)));
-    for (const name of (await readdir(run.locationOf(staging))).filter(isKept))
+    for (const name of (await DiskFiles.promises.readdir(run.locationOf(staging))).filter(isKept))
       await RestoreLeftovers.moveOutAsync(run, run.locationOf(RelativePath.join(staging, name)));
   }
 
@@ -110,7 +110,7 @@ export class RestoreLeftovers {
   }
 
   private static async isFreeAsync(location: string): Promise<boolean> {
-    return await Failures.recoverAsync(mkdir(path.dirname(location), { recursive: true }).then(async () => Object.isNull(await RestorePaths.lstatAsync(location))),
+    return await Failures.recoverAsync(DiskFiles.promises.mkdir(path.dirname(location), { recursive: true }).then(async () => Object.isNull(await RestorePaths.lstatAsync(location))),
       t => Failures.hasCode(t, Resources.takenCodes), false);
   }
 
@@ -127,7 +127,7 @@ export class RestoreLeftovers {
   }
 
   private static async filesOfAsync(location: string): Promise<readonly string[]> {
-    const entries = await readdir(location, { recursive: true, withFileTypes: true });
+    const entries = await DiskFiles.promises.readdir(location, { recursive: true, withFileTypes: true });
     return entries.filter(t => !t.isDirectory()).map(t => RestoreLeftovers.pathOf(location, t)).sort();
   }
 
@@ -136,13 +136,13 @@ export class RestoreLeftovers {
   }
 
   private static async removeEmptyAsync(relativePath: string, location: string): Promise<boolean> {
-    const entries = await readdir(location, { recursive: true, withFileTypes: true });
+    const entries = await DiskFiles.promises.readdir(location, { recursive: true, withFileTypes: true });
     if (entries.some(t => !t.isDirectory()))
       return false;
     const folders = entries.map(t => RestoreLeftovers.pathOf(location, t));
     for (const folder of DepthOrder.DeepestFirst.sort(folders))
-      await RestorePaths.retryAsync(relativePath, () => rmdir(RestorePaths.locationOf(location, folder)));
-    await RestorePaths.retryAsync(relativePath, () => rmdir(location));
+      await RestorePaths.retryAsync(relativePath, () => DiskFiles.promises.rmdir(RestorePaths.locationOf(location, folder)));
+    await RestorePaths.retryAsync(relativePath, () => DiskFiles.promises.rmdir(location));
     return true;
   }
 
@@ -155,7 +155,7 @@ export class RestoreLeftovers {
     const there = await RestorePaths.lstatAsync(run.locationOf(step.path));
     const isLinked = !Object.isNull(there) && RestorePaths.fileIdOf(there) === RestorePaths.fileIdOf(staged);
     if (!isWritten || isLinked || await RestorePaths.retryAsync(step.path, () => RestorePaths.holdsAsync(stage, step.objectId, step.kind === PathKind.Link)))
-      await RestorePaths.retryAsync(step.path, () => unlink(stage));
+      await RestorePaths.retryAsync(step.path, () => DiskFiles.promises.unlink(stage));
     else
       await RestoreLeftovers.keepAnyAsync(run, step.path, stage);
   }
@@ -166,10 +166,10 @@ export class RestoreLeftovers {
     let folder = 1;
     while (!Object.isNull(await RestorePaths.lstatAsync(run.locationOf(Resources.formatNotPutBack(folder)))))
       folder++;
-    const stats = await lstat(kept, { bigint: true });
+    const stats = await DiskFiles.promises.lstat(kept, { bigint: true });
     await run.journal.appendAsync(JournalRecord.movedOut(Resources.formatNotPutBack(folder), RestorePaths.fileIdOf(stats)));
     await run.guard.checkAsync(Resources.formatNotPutBack(folder));
-    await RestorePaths.retryAsync(Resources.formatNotPutBack(folder), () => rename(kept, run.locationOf(Resources.formatNotPutBack(folder))));
+    await RestorePaths.retryAsync(Resources.formatNotPutBack(folder), () => DiskFiles.promises.rename(kept, run.locationOf(Resources.formatNotPutBack(folder))));
     await RestoreJournal.syncFolderAsync(run.folder);
   }
 }

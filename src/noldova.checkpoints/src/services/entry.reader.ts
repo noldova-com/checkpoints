@@ -8,7 +8,6 @@
 
 import { createHash } from "node:crypto";
 import type { BigIntStats } from "node:fs";
-import { lstat, open, readlink } from "node:fs/promises";
 
 import "@noldova/context.core";
 import { UnreadPath, UnreadReason } from "@noldova/checkpoints.protocol";
@@ -18,6 +17,7 @@ import { IndexEntry } from "../models/index-entry.ts";
 import { ReadFailure } from "../models/read-failure.ts";
 import { WalkedEntry } from "../models/walked-entry.ts";
 import { Resources } from "../resources.ts";
+import { DiskFiles } from "./disk-files.ts";
 import { FolderFileReader } from "./folder-file.reader.ts";
 import type { InputWriter } from "./input-writer.ts";
 
@@ -41,7 +41,7 @@ export class EntryReader {
       if (input.isStopped || attempt === Resources.maximumReadAttempts)
         return new UnreadPath(entry.path, UnreadReason.Changing, null);
 
-      const stats = await lstat(entry.location, { bigint: true }).catch((t: unknown) => ReadFailure.of(t));
+      const stats = await DiskFiles.promises.lstat(entry.location, { bigint: true }).catch((t: unknown) => ReadFailure.of(t));
       if (stats instanceof ReadFailure)
         return stats.unreadOf(entry.path);
       if (EntryKind.ofStats(this.platform, stats) !== entry.kind)
@@ -53,7 +53,7 @@ export class EntryReader {
   }
 
   private static async readFileAsync(input: InputWriter, entry: WalkedEntry): Promise<string | ReadFailure | null> {
-    const handle = await open(entry.location, Resources.noFollowNonBlockingReadFlags).catch((t: unknown) => ReadFailure.of(t));
+    const handle = await DiskFiles.promises.open(entry.location, Resources.noFollowNonBlockingReadFlags).catch((t: unknown) => ReadFailure.of(t));
     if (handle instanceof ReadFailure)
       return handle;
 
@@ -102,7 +102,7 @@ export class EntryReader {
   }
 
   private static async readTargetAsync(location: string): Promise<{ readonly stats: BigIntStats; readonly target: Buffer }> {
-    const target = await readlink(location, Resources.bufferEncoding);
-    return { stats: await lstat(location, { bigint: true }), target };
+    const target = await DiskFiles.promises.readlink(location, Resources.bufferEncoding);
+    return { stats: await DiskFiles.promises.lstat(location, { bigint: true }), target };
   }
 }

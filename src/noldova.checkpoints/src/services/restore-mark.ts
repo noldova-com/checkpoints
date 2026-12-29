@@ -7,7 +7,6 @@
  */
 
 import type { BigIntStats } from "node:fs";
-import { lstat, open, readFile } from "node:fs/promises";
 
 import "@noldova/context.core";
 
@@ -17,6 +16,7 @@ import type { JournalRecord } from "../models/journal-record.ts";
 import type { RestoreRun } from "../models/restore-run.ts";
 import type { RestoreScript } from "../models/restore-script.ts";
 import { Resources } from "../resources.ts";
+import { DiskFiles } from "./disk-files.ts";
 import { Failures } from "./failures.ts";
 import { RelativePath } from "./relative-path.ts";
 import { RestorePaths } from "./restore-paths.ts";
@@ -27,7 +27,7 @@ export class RestoreMark {
   // Writes the mark, and gives what the journal keeps of it: the file's own number and its change time.
   public static async writeAsync(run: RestoreRun): Promise<string> {
     const location = RestoreMark.locationOf(run.folder, run.script);
-    const handle = await open(location, Resources.exclusiveWriteFlag);
+    const handle = await DiskFiles.promises.open(location, Resources.exclusiveWriteFlag);
     try {
       await handle.writeFile(run.script.restoreId);
       await handle.sync();
@@ -35,7 +35,7 @@ export class RestoreMark {
     finally {
       await handle.close();
     }
-    return RestoreMark.identityOf(await lstat(location, { bigint: true }));
+    return RestoreMark.identityOf(await DiskFiles.promises.lstat(location, { bigint: true }));
   }
 
   // The change of the drive's number since the journal was written, when the folder is the same one under another number, and null
@@ -57,7 +57,7 @@ export class RestoreMark {
 
   // Whether the mark holds only what the restore wrote.
   public static async isWholeAsync(run: RestoreRun): Promise<boolean> {
-    return await Failures.recoverAsync(readFile(RestoreMark.locationOf(run.folder, run.script), Resources.utf8Encoding).then(t => t === run.script.restoreId),
+    return await Failures.recoverAsync(DiskFiles.promises.readFile(RestoreMark.locationOf(run.folder, run.script), Resources.utf8Encoding).then(t => t === run.script.restoreId),
       t => t instanceof Error, false);
   }
 

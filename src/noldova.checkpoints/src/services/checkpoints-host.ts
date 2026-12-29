@@ -7,7 +7,7 @@
  */
 
 import type { RmOptions, Stats } from "node:fs";
-import { readdir, type link } from "node:fs/promises";
+import type { link } from "node:fs/promises";
 
 import {
   CaptureMode,
@@ -57,6 +57,7 @@ import { CheckpointFileReader } from "./checkpoint-file.reader.ts";
 import { CheckpointIdSource } from "./checkpoint-id-source.ts";
 import { CheckpointLister } from "./checkpoint-lister.ts";
 import type { Clock } from "./clock.ts";
+import { DiskFiles } from "./disk-files.ts";
 import { EntryReader } from "./entry.reader.ts";
 import { Failures } from "./failures.ts";
 import { FolderDeleter } from "./folder-deleter.ts";
@@ -154,7 +155,7 @@ export class CheckpointsHost extends CheckpointsService {
       this.notPutBack, context.log, journals, hasRoomAsync, limit);
     const reads = new StoreReads();
     this.deleter = new FolderDeleter(context.moduleFolder, context.log, renameFolderAsync, removeFolderAsync, reads);
-    this.storage = new StorageReader(t => readdir(t, { withFileTypes: true }), statFileAsync, reads, t => this.runner.isStoppedAsync(t));
+    this.storage = new StorageReader(t => DiskFiles.promises.readdir(t, { withFileTypes: true }), statFileAsync, reads, t => this.runner.isStoppedAsync(t));
     this.fileReader = new CheckpointFileReader(git, loader, objects, platform, limit, databases);
     this.moduleFolder = context.moduleFolder;
     this.schedule = new HousekeepingSchedule(this.queue, new StoreHousekeeping(git, readFreeAsync, context.log, clock), context.log, context, clock);

@@ -6,8 +6,8 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import { createReadStream, type BigIntStats } from "node:fs";
-import { lstat, open, readdir, readlink, rename, stat, symlink, unlink, type link } from "node:fs/promises";
+import type { BigIntStats } from "node:fs";
+import type { link } from "node:fs/promises";
 import path from "node:path";
 import timers from "node:timers/promises";
 
@@ -16,6 +16,7 @@ import "@noldova/context.core";
 import { RestoreStepFailedException } from "../exceptions/restore-step-failed.exception.ts";
 import { RestoreStepException } from "../exceptions/restore-step.exception.ts";
 import { Resources } from "../resources.ts";
+import { DiskFiles } from "./disk-files.ts";
 import { Failures } from "./failures.ts";
 import { FolderFileReader } from "./folder-file.reader.ts";
 
@@ -25,7 +26,7 @@ export class RestorePaths {
   }
 
   public static async lstatAsync(location: string): Promise<BigIntStats | null> {
-    return await Failures.recoverAsync(lstat(location, { bigint: true }), t => Failures.isAbsent(t), null);
+    return await Failures.recoverAsync(DiskFiles.promises.lstat(location, { bigint: true }), t => Failures.isAbsent(t), null);
   }
 
   public static fileIdOf(stats: BigIntStats): string {
@@ -37,7 +38,7 @@ export class RestorePaths {
   }
 
   public static async isEmptyFolderAsync(location: string): Promise<boolean> {
-    return RestorePaths.isFolder(await RestorePaths.lstatAsync(location)) && (await readdir(location)).length === 0;
+    return RestorePaths.isFolder(await RestorePaths.lstatAsync(location)) && (await DiskFiles.promises.readdir(location)).length === 0;
   }
 
   public static async folderIdAsync(location: string): Promise<string | null> {
@@ -46,7 +47,7 @@ export class RestorePaths {
   }
 
   public static async hasExactNameAsync(location: string): Promise<boolean> {
-    return (await readdir(path.dirname(location))).includes(path.basename(location));
+    return (await DiskFiles.promises.readdir(path.dirname(location))).includes(path.basename(location));
   }
 
   public static async placeAsync(
@@ -62,7 +63,7 @@ export class RestorePaths {
       await RestorePaths.retryAsync(relativePath, async () => {
         if (!Object.isNull(await RestorePaths.lstatAsync(to)))
           throw new taken(relativePath);
-        await rename(from, to);
+        await DiskFiles.promises.rename(from, to);
       });
       return;
     }
@@ -70,7 +71,7 @@ export class RestorePaths {
     const made = await RestorePaths.retryAsync(relativePath, async () => {
       const earlier = await RestorePaths.lstatAsync(to);
       if (!moving.isSymbolicLink() && !Object.isNull(earlier) && own.includes(RestorePaths.fileIdOf(earlier)) && await RestorePaths.isCutOffCopyAsync(to, earlier, from))
-        await unlink(to);
+        await DiskFiles.promises.unlink(to);
       return await RestorePaths.makeAsync(from, moving, to, createLink, async copy => {
         own.push(RestorePaths.fileIdOf(copy));
         await created(copy);
@@ -79,7 +80,7 @@ export class RestorePaths {
     const there = await RestorePaths.lstatAsync(to);
     if (Object.isNull(there) || (!made && !await RestorePaths.isSameAsync(from, moving, to, there)))
       throw new taken(relativePath);
-    await RestorePaths.retryAsync(relativePath, () => unlink(from));
+    await RestorePaths.retryAsync(relativePath, () => DiskFiles.promises.unlink(from));
   }
 
   // Whether a location holds exactly the file or link of an object id, and nothing changed it while it was read. Windows gives a
@@ -123,10 +124,10 @@ export class RestorePaths {
   }
 
   private static async relinkAsync(from: string, to: string, created: (copy: BigIntStats) => Promise<void>): Promise<void> {
-    const target = await readlink(from, Resources.bufferEncoding);
-    const pointed = await Failures.recoverAsync(stat(path.resolve(path.dirname(to), target.toString(Resources.utf8Encoding))), t => RestorePaths.isUnresolved(t), null);
-    return await symlink(target, to, pointed?.isDirectory() === true ? Resources.folderLinkType : Resources.fileLinkType)
-      .then(async () => await lstat(to, { bigint: true }))
+    const target = await DiskFiles.promises.readlink(from, Resources.bufferEncoding);
+    const pointed = await Failures.recoverAsync(DiskFiles.promises.stat(path.resolve(path.dirname(to), target.toString(Resources.utf8Encoding))), t => RestorePaths.isUnresolved(t), null);
+    return await DiskFiles.promises.symlink(target, to, pointed?.isDirectory() === true ? Resources.folderLinkType : Resources.fileLinkType)
+      .then(async () => await DiskFiles.promises.lstat(to, { bigint: true }))
       .then(created);
   }
 
@@ -144,7 +145,7 @@ export class RestorePaths {
       if (!Failures.hasCode(error, Resources.noHardLinkCodes))
         throw error;
     }
-    const copy = await open(to, Resources.exclusiveWriteFlag);
+    const copy = await DiskFiles.promises.open(to, Resources.exclusiveWriteFlag);
     const empty = await copy.stat({ bigint: true });
     try {
       await created(empty);
@@ -152,11 +153,11 @@ export class RestorePaths {
     catch (error) {
       await copy.close();
       if (await RestorePaths.isCutOffCopyAsync(to, empty, from))
-        await unlink(to);
+        await DiskFiles.promises.unlink(to);
       throw error;
     }
     try {
-      await copy.writeFile(createReadStream(from));
+      await copy.writeFile(DiskFiles.createReadStream(from));
       await copy.utimes(moving.atime, moving.mtime);
       await copy.chmod(Number(moving.mode & Resources.modeBits));
       await copy.sync();
@@ -173,7 +174,7 @@ export class RestorePaths {
   private static async isSameAsync(from: string, moving: BigIntStats, to: string, there: BigIntStats): Promise<boolean> {
     if (RestorePaths.fileIdOf(there) === RestorePaths.fileIdOf(moving))
       return true;
-    return moving.isSymbolicLink() && there.isSymbolicLink() && (await readlink(to, Resources.bufferEncoding)).equals(await readlink(from, Resources.bufferEncoding));
+    return moving.isSymbolicLink() && there.isSymbolicLink() && (await DiskFiles.promises.readlink(to, Resources.bufferEncoding)).equals(await DiskFiles.promises.readlink(from, Resources.bufferEncoding));
   }
 
   private static isUnchanged(before: BigIntStats, after: BigIntStats | null): boolean {
@@ -182,7 +183,7 @@ export class RestorePaths {
   }
 
   private static async linkIdsOfAsync(location: string): Promise<readonly string[]> {
-    const target = await readlink(location, Resources.bufferEncoding);
+    const target = await DiskFiles.promises.readlink(location, Resources.bufferEncoding);
     const written = Buffer.from(target.toString(Resources.latin1Encoding).replaceAll(path.sep, Resources.relativePathSeparator), Resources.latin1Encoding);
     return [target, written].map(t => FolderFileReader.linkIdOf(t));
   }

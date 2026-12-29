@@ -32,6 +32,14 @@ export class Failures {
     return Failures.hasCode(error, Resources.absentCodes);
   }
 
+  // The error's name and code, such as `TypeError ERR_INVALID_ARG_TYPE`, which hold no path as a message may.
+  public static kindOf(error: unknown): string {
+    if (!(error instanceof Error))
+      return typeof error;
+    const code = Failures.codeOf(error);
+    return Object.isNull(code) ? error.name : `${error.name} ${code}`;
+  }
+
   public static messageOf(error: unknown): string {
     return error instanceof Error ? error.message : String(error);
   }

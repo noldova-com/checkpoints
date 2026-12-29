@@ -7,7 +7,7 @@
  */
 
 import type { BigIntStats } from "node:fs";
-import { mkdir, rename, rmdir, unlink, type link } from "node:fs/promises";
+import type { link } from "node:fs/promises";
 
 import "@noldova/context.core";
 import { CaptureMode } from "@noldova/checkpoints.protocol";
@@ -24,6 +24,7 @@ import type { RestoreScript } from "../models/restore-script.ts";
 import type { ScriptStep } from "../models/script-step.ts";
 import { WalkedEntry } from "../models/walked-entry.ts";
 import { Resources } from "../resources.ts";
+import { DiskFiles } from "./disk-files.ts";
 import { Failures } from "./failures.ts";
 import type { FolderWalker } from "./folder-walker.ts";
 import { RelativePath } from "./relative-path.ts";
@@ -119,7 +120,7 @@ export class RestoreApplier {
       const aside = run.locationOf(step.readAside());
       const stats = await RestorePaths.lstatAsync(aside);
       if (!Object.isNull(stats) && !RestorePaths.isFolder(stats) && await this.isWhollyAsBeforeAsync(run, step, stats))
-        await RestorePaths.retryAsync(step.path, () => unlink(aside));
+        await RestorePaths.retryAsync(step.path, () => DiskFiles.promises.unlink(aside));
       else
         await RestoreLeftovers.keepAnyAsync(run, step.path, aside);
     }
@@ -157,7 +158,7 @@ export class RestoreApplier {
       if (Object.isNull(await RestorePaths.lstatAsync(target)))
         return;
       await run.guard.checkAsync(step.path);
-      await RestorePaths.retryAsync(step.path, () => rename(target, aside));
+      await RestorePaths.retryAsync(step.path, () => DiskFiles.promises.rename(target, aside));
       await run.guard.checkAsync(step.path);
     }
     if (!await this.isWhollyAsBeforeAsync(run, step, await RestorePaths.lstatAsync(aside)))
@@ -183,7 +184,7 @@ export class RestoreApplier {
       await run.journal.appendAsync(renamed);
       await RestorePaths.retryAsync(relativePath, async () => {
         await run.guard.checkFolderAsync(twin, relativePath);
-        await rename(run.locationOf(twin), target);
+        await DiskFiles.promises.rename(run.locationOf(twin), target);
       });
       run.carryRenamed([renamed]);
       await run.guard.checkFolderAsync(relativePath);
@@ -191,7 +192,7 @@ export class RestoreApplier {
     }
     if (!isThere) {
       await run.guard.checkAsync(relativePath);
-      await RestorePaths.retryAsync(relativePath, () => mkdir(target));
+      await RestorePaths.retryAsync(relativePath, () => DiskFiles.promises.mkdir(target));
       const fileId = await run.guard.renewAsync(relativePath);
       if (records.some(t => t.type === JournalRecordType.Renamed && t.path === relativePath)) {
         await run.journal.appendAsync(JournalRecord.created(relativePath, fileId));
@@ -256,6 +257,6 @@ export class RestoreApplier {
       created.has(await RestorePaths.folderIdAsync(target)))
       return;
     await run.guard.checkAsync(relativePath);
-    await RestorePaths.retryAsync(relativePath, () => rmdir(target));
+    await RestorePaths.retryAsync(relativePath, () => DiskFiles.promises.rmdir(target));
   }
 }

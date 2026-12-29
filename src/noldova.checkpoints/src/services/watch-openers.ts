@@ -6,12 +6,12 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import { realpath, statfs } from "node:fs/promises";
 
 import "@noldova/context.core";
 
 import type { WatchOpener } from "../models/watch-opener.ts";
 import type { Clock } from "./clock.ts";
+import { DiskFiles } from "./disk-files.ts";
 import { FolderLimit } from "./folder-limit.ts";
 import { FsmonitorClient } from "./fsmonitor-client.ts";
 import { FsmonitorEndpoint } from "./fsmonitor-endpoint.ts";
@@ -28,8 +28,8 @@ export class WatchOpeners {
     // given the link never sees its cookie file's event and answers that anything may have changed to every query.
     const limit = new FolderLimit(clock);
     return async (git, store, folder, note, lose, signal) => {
-      const fileSystemType = (await limit.runAsync(folder, signal, () => statfs(folder))).type;
-      const [gitFolder, workTree] = await limit.runAsync(folder, signal, () => Promise.all([realpath(store.gitFolder), realpath(folder)]));
+      const fileSystemType = (await limit.runAsync(folder, signal, () => DiskFiles.promises.statfs(folder))).type;
+      const [gitFolder, workTree] = await limit.runAsync(folder, signal, () => Promise.all([DiskFiles.promises.realpath(store.gitFolder), DiskFiles.promises.realpath(folder)]));
       return await FsmonitorWatch.openAsync(async () => await git.startDaemonAsync(store, gitFolder, workTree), await FsmonitorEndpoint.openAsync(gitFolder, platform),
         async (endpoint, token) => await FsmonitorClient.queryAsync(endpoint, token), note, lose, clock, fileSystemType);
     };
