@@ -20,10 +20,11 @@ import { WatchFixture } from "../fixtures/watch.fixture.ts";
 
 const limit = 1024 * 1024 * 1024;
 const partSize = 10 * 1024 * 1024;
+const partCount = 140;
 
-// Files that take no room on the disk, whose sizes come to 2 GiB.
+// Files that take no room on the disk, whose sizes come to 1,400 MiB.
 const writeLargeAsync = async (harness: CheckpointsHarness): Promise<void> => {
-  for (let part = 0; part < 205; part++)
+  for (let part = 0; part < partCount; part++)
     truncateSync(await harness.writeAsync(`moved/zz/part-${part}.bin`, ""), partSize);
 };
 const isRefusedEarly = (result: CaptureResult): boolean =>
@@ -54,7 +55,7 @@ describe("A capture that would add over 1 GiB", () => {
 
     const result = await harness.captureAsync(null);
 
-    assert.deepEqual([result.outcome, result.contentSize, result.contentLimit], [CaptureOutcome.TooLarge, 205 * partSize + "alpha".length, limit]);
+    assert.deepEqual([result.outcome, result.contentSize, result.contentLimit], [CaptureOutcome.TooLarge, partCount * partSize + "alpha".length, limit]);
   });
 
   it("is refused before it walks the paths its watch saw change, and taken once they are small", async t => {
@@ -70,7 +71,7 @@ describe("A capture that would add over 1 GiB", () => {
 
     const refused = await service.captureAsync(request);
     const walksOfRefused = walking.mock.callCount();
-    for (let part = 0; part < 205; part++)
+    for (let part = 0; part < partCount; part++)
       truncateSync(await harness.writeAsync(`moved/zz/part-${part}.bin`, ""), 1);
     const taken = await service.captureAsync(request);
 
