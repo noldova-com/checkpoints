@@ -121,7 +121,12 @@ modules/checkpoints/
 ```
 
 - One repository per folder keeps each folder's space used and its deletion separate.
-- Operations on one folder run one at a time in the runtime part; a request that arrives during one waits for it, and one cancelled while it waits never runs ([Cancelling](#cancelling)).
+- Operations of one identity run one at a time in the runtime part, in the order they arrive; a request that arrives during one waits for it, and one cancelled while it waits never runs ([Cancelling](#cancelling)).
+- Two modules may keep checkpoints of one folder under two identities, so what uses the folder itself also waits for the other identities of it: a capture, a compare and a preview share it, and a restore, or the end of a stopped one, has it alone, since a checkpoint made in between would lack what the restore has moved aside and hold its temporary files.
+  The folder is told by its file id, so its path through a link or in another letter case is the same folder; a folder inside another counts as a folder of its own.
+  Before a capture, compare, preview or restore, the stopped restores of the other identities of the folder are ended first, as its own is ([An interrupted restore](#an-interrupted-restore)): each store's journal holds the folder's file id, and is read without cutting off its last record, as its own identity may be writing it. While one can't be ended, the capture and the restore answer `HeldUp`.
+  A list, a read and a delete use only the store, so they wait only when a restore of their own identity stopped.
+  Tests: "makes a whole checkpoint while a restore of the other identity is held, by the same path"; "ends a restore of the other identity that stopped before it makes a checkpoint, by a path through a link"; "ends such a restore too when the folder's drive got another number since"; "makes no checkpoint and restores nothing while a stopped restore of the other identity can't be ended, and lists its own"; "leaves a restore alone that stopped in another folder, or whose journal can't be read"; "runs the operations that share a folder side by side, and one that runs alone after them and before the ones that come later".
   Each first reads any journal an interrupted restore left ([An interrupted restore](#an-interrupted-restore)).
   No file lock is needed: one runtime owns each data directory, as Noldova Desktop's `documents/RUNTIME.md` says, and only its runtime part opens the store.
 - The module writes `git/config` itself each time it opens a repository, so an edited configuration never lasts.

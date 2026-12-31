@@ -8,6 +8,7 @@
 
 import type { RmOptions, Stats } from "node:fs";
 import type { link } from "node:fs/promises";
+import path from "node:path";
 
 import {
   CaptureMode,
@@ -40,7 +41,10 @@ import {
 } from "@noldova/checkpoints.protocol";
 import type { EventChannel, IModuleLog, IModuleSettings, IRuntimePartContext } from "@noldova/desktop.runtime";
 
+import { FolderAnswer } from "../models/folder-answer.ts";
+import type { FolderPlace } from "../models/folder-place.ts";
 import { FolderStore } from "../models/folder-store.ts";
+import { FolderUse } from "../models/folder-use.ts";
 import type { GitBuild } from "../models/git-build.ts";
 import { GitLimits } from "../models/git-limits.ts";
 import type { HomeFolder } from "../models/home-folder.ts";
@@ -77,6 +81,7 @@ import { RestorePlanner } from "./restore-planner.ts";
 import { RestoreRollback } from "./restore-rollback.ts";
 import { RestoreRunner } from "./restore-runner.ts";
 import { SideLoader } from "./side-loader.ts";
+import { StoppedRestores } from "./stopped-restores.ts";
 import { StorageReader } from "./storage-reader.ts";
 import { StoreHousekeeping } from "./store-housekeeping.ts";
 import { StoreOpener } from "./store-opener.ts";
@@ -86,6 +91,7 @@ import { TreeLister } from "./tree-lister.ts";
 export class CheckpointsHost extends CheckpointsService {
   private readonly capture: CheckpointCapture;
   private readonly clock: Clock;
+  private readonly folders: FolderQueue = new FolderQueue();
   private readonly pause: CapturePause;
   private readonly comparer: CheckpointComparer;
   private readonly deleter: FolderDeleter;
@@ -96,12 +102,15 @@ export class CheckpointsHost extends CheckpointsService {
   private readonly log: IModuleLog;
   private readonly moduleFolder: string;
   private readonly notPutBack: NotPutBackReport;
+  private readonly limit: FolderLimit;
   private readonly operations: Set<Promise<unknown>> = new Set();
+  private readonly order: FolderQueue = new FolderQueue();
   private readonly planner: RestorePlanner;
   private readonly queue: FolderQueue = new FolderQueue();
   private readonly runner: RestoreRunner;
   private readonly schedule: HousekeepingSchedule;
   private readonly settings: IModuleSettings;
+  private readonly stopped: StoppedRestores;
   private readonly stopping: AbortController = new AbortController();
   private readonly watches: FolderWatches;
   private readonly storage: StorageReader;
@@ -137,6 +146,7 @@ export class CheckpointsHost extends CheckpointsService {
     this.git = git;
     this.log = context.log;
     const limit = new FolderLimit(clock);
+    this.limit = limit;
     const databases = new AppDatabases(context.moduleFolder);
     const walker = new FolderWalker(platform, limit, databases);
     this.watches = new FolderWatches(Object.isNull(openWatch) ? null : async (store, folder, note, lose, signal) => await openWatch(git, store, folder, note, lose, signal),
@@ -153,6 +163,7 @@ export class CheckpointsHost extends CheckpointsService {
     this.notPutBack = new NotPutBackReport(notPutBack, context.moduleFolder, context.log);
     this.runner = new RestoreRunner(this.planner, this.capture, stager, new RestoreApplier(walker, platform, hardLinkAsync), new RestoreRollback(loader, stager, context.log, hardLinkAsync), restored, heldUp,
       this.notPutBack, context.log, journals, hasRoomAsync, limit);
+    this.stopped = new StoppedRestores(context.moduleFolder, journals, t => this.runner.isStoppedAsync(t));
     const reads = new StoreReads();
     this.deleter = new FolderDeleter(context.moduleFolder, context.log, renameFolderAsync, removeFolderAsync, reads);
     this.storage = new StorageReader(t => DiskFiles.promises.readdir(t, { withFileTypes: true }), statFileAsync, reads, t => this.runner.isStoppedAsync(t));
@@ -167,11 +178,11 @@ export class CheckpointsHost extends CheckpointsService {
       return new CaptureResult(CaptureOutcome.HomeFolder, null, null, null);
     const store = new FolderStore(this.moduleFolder, request.folder.identity);
     const workStopped = new AbortController();
-    return await this.capture.logTimesAsync(store, new PhaseTimes(this.clock), AbortSignal.any([this.stoppedSignalOf(signal), workStopped.signal]), times => this.runAsync(store,
-      request.folder.identity, true, Resources.formatCaptureWork(request.folder.path), async stopped => {
+    return await this.capture.logTimesAsync(store, new PhaseTimes(this.clock), AbortSignal.any([this.stoppedSignalOf(signal), workStopped.signal]), times => this.runInFolderAsync(store,
+      request.folder, FolderUse.Reads, true, Resources.formatCaptureWork(request.folder.path), async (stopped, isFree) => {
         try {
           times.end(Resources.waitPhase);
-          const recovered = await this.runner.recoverAsync(store, request.folder.identity, request.folder.path);
+          const recovered = isFree && await this.runner.recoverAsync(store, request.folder.identity, request.folder.path);
           times.end(Resources.recoveryPhase);
           if (!recovered)
             return new CaptureResult(CaptureOutcome.HeldUp, null, null, null);
@@ -191,7 +202,7 @@ export class CheckpointsHost extends CheckpointsService {
     if (this.home.isWithin(request.folder.path))
       return new CompareResult(CompareOutcome.HomeFolder, []);
     const store = new FolderStore(this.moduleFolder, request.folder.identity);
-    return await this.runAsync(store, request.folder.identity, false, null, async stopped => {
+    return await this.runInFolderAsync(store, request.folder, FolderUse.Reads, false, null, async stopped => {
       await this.runner.recoverAsync(store, request.folder.identity, request.folder.path);
       return await this.comparer.compareAsync(store, request, stopped);
     }, signal);
@@ -199,7 +210,7 @@ export class CheckpointsHost extends CheckpointsService {
 
   public override async deleteFolderAsync(request: DeleteFolderRequest, signal: AbortSignal = Resources.neverCancelled): Promise<DeleteFolderResult> {
     const store = new FolderStore(this.moduleFolder, request.folder.identity);
-    return await this.runAsync(store, request.folder.identity, false, Resources.formatDeleteWork(request.folder.path), async stopped => {
+    return await this.runInFolderAsync(store, request.folder, FolderUse.Store, false, Resources.formatDeleteWork(request.folder.path), async stopped => {
       if (request.givesUpRestore)
         return await this.giveUpAsync(store, request, stopped);
       if (!await this.runner.recoverAsync(store, request.folder.identity, request.folder.path))
@@ -216,13 +227,13 @@ export class CheckpointsHost extends CheckpointsService {
 
   public override async finishRestoreAsync(request: FinishRestoreRequest, signal: AbortSignal = Resources.neverCancelled): Promise<FinishRestoreResult> {
     const store = new FolderStore(this.moduleFolder, request.folder.identity);
-    return await this.runAsync(store, request.folder.identity, true, Resources.formatRestoreWork(request.folder.path), () =>
+    return await this.runInFolderAsync(store, request.folder, FolderUse.Changes, true, Resources.formatRestoreWork(request.folder.path), () =>
       this.runner.finishStoppedAsync(store, request.folder.identity, request.folder.path), signal);
   }
 
   public override async listAsync(request: ListRequest, signal: AbortSignal = Resources.neverCancelled): Promise<CheckpointList> {
     const store = new FolderStore(this.moduleFolder, request.folder.identity);
-    return new CheckpointList(await this.runAsync(store, request.folder.identity, false, null, async stopped => {
+    return new CheckpointList(await this.runInFolderAsync(store, request.folder, FolderUse.Store, false, null, async stopped => {
       await this.runner.recoverAsync(store, request.folder.identity, request.folder.path);
       return await this.lister.listAsync(store, stopped);
     }, signal));
@@ -232,7 +243,7 @@ export class CheckpointsHost extends CheckpointsService {
     if (this.home.isWithin(request.folder.path))
       return new PreviewResult(PreviewOutcome.HomeFolder, null);
     const store = new FolderStore(this.moduleFolder, request.folder.identity);
-    const planned = await this.runAsync(store, request.folder.identity, false, null, async stopped => {
+    const planned = await this.runInFolderAsync(store, request.folder, FolderUse.Reads, false, null, async stopped => {
       await this.runner.recoverAsync(store, request.folder.identity, request.folder.path);
 
       return await this.planner.previewAsync(store, request.folder, request.checkpoint, request.paths, stopped);
@@ -242,7 +253,7 @@ export class CheckpointsHost extends CheckpointsService {
 
   public override async readAsync(request: ReadRequest, signal: AbortSignal = Resources.neverCancelled): Promise<ReadResult> {
     const store = new FolderStore(this.moduleFolder, request.folder.identity);
-    return await this.runAsync(store, request.folder.identity, false, null, async stopped => {
+    return await this.runInFolderAsync(store, request.folder, FolderUse.Store, false, null, async stopped => {
       await this.runner.recoverAsync(store, request.folder.identity, request.folder.path);
       return await this.fileReader.readAsync(store, request, stopped);
     }, signal);
@@ -260,8 +271,8 @@ export class CheckpointsHost extends CheckpointsService {
     if (this.home.isWithin(request.folder.path))
       return new RestoreResult(RestoreOutcome.HomeFolder, null, null);
     const store = new FolderStore(this.moduleFolder, request.folder.identity);
-    return await this.runAsync(store, request.folder.identity, true, Resources.formatRestoreWork(request.folder.path), stopped => this.runner.restoreAsync(store, request, stopped),
-      signal);
+    return await this.runInFolderAsync(store, request.folder, FolderUse.Changes, true, Resources.formatRestoreWork(request.folder.path), async (stopped, isFree) =>
+      isFree ? await this.runner.restoreAsync(store, request, stopped) : new RestoreResult(RestoreOutcome.HeldUp, null, null), signal);
   }
 
   public override async storageAsync(signal: AbortSignal = Resources.neverCancelled): Promise<StorageList> {
@@ -297,9 +308,62 @@ export class CheckpointsHost extends CheckpointsService {
 
   private async runAsync<T>(store: FolderStore, identity: string, writes: boolean, work: string | null, operation: (signal: AbortSignal) => Promise<T>,
     signal: AbortSignal): Promise<T> {
+    return await this.enterAsync(store, identity, writes, stopped => this.runAloneAsync(store, identity, work, operation, stopped), signal);
+  }
+
+  // Runs a call that uses a folder. The calls of one identity run one at a time, in the order they came. Those of all identities of one folder,
+  // whatever name they give it, share it while they only read it, and one that changes it has it alone, as a checkpoint made meanwhile would
+  // hold a half-done restore. A restore that stopped in the folder under another identity is ended before; the operation is told whether each is.
+  private async runInFolderAsync<T>(store: FolderStore, folder: FolderReference, use: FolderUse, writes: boolean, work: string | null,
+    operation: (signal: AbortSignal, isFree: boolean) => Promise<T>, signal: AbortSignal): Promise<T> {
+    return await this.enterAsync(store, folder.identity, writes, async stopped => {
+      const runAsync = async (isFree: boolean): Promise<T> => await this.runAloneAsync(store, folder.identity, work, t => operation(t, isFree), stopped);
+      const hasOwn = await this.runner.isStoppedAsync(store);
+      if (use === FolderUse.Store && !hasOwn)
+        return await runAsync(true);
+      const place = await this.limit.runAsync(folder.path, stopped, () => StoppedRestores.placeOfAsync(folder.path));
+      const key = place?.id ?? path.resolve(folder.path);
+      if (use === FolderUse.Reads && !hasOwn) {
+        const shared = await this.folders.shareAsync(key, async () =>
+          (await this.findOthersAsync(folder, place, stopped)).length === 0 ? new FolderAnswer(await runAsync(true)) : null, stopped);
+        if (!Object.isNull(shared))
+          return shared.value;
+      }
+      return await this.folders.runAsync(key, async () => await runAsync(await this.endOthersAsync(folder, place, stopped)), stopped);
+    }, signal);
+  }
+
+  private async findOthersAsync(folder: FolderReference, place: FolderPlace | null, signal: AbortSignal): Promise<readonly FolderStore[]> {
+    return Object.isNull(place) ? [] : await this.limit.runAsync(folder.path, signal, () => this.stopped.findAsync(place, folder.identity));
+  }
+
+  private async endOthersAsync(folder: FolderReference, place: FolderPlace | null, signal: AbortSignal): Promise<boolean> {
+    let isFree = true;
+    if (!Object.isNull(place))
+      for (const other of await this.findOthersAsync(folder, place, signal))
+        isFree = await this.endOtherAsync(other, place.path, signal) && isFree;
+    return isFree;
+  }
+
+  private async endOtherAsync(other: FolderStore, folder: string, signal: AbortSignal): Promise<boolean> {
+    try {
+      return await this.schedule.runAsync(other, other.identity, true, () =>
+        this.runAloneAsync(other, other.identity, null, () => this.runner.recoverAsync(other, other.identity, folder), signal));
+    }
+    catch (error) {
+      this.log.write(Resources.formatRestoreNotEnded(other.identity, Failures.messageOf(error)));
+      return false;
+    }
+  }
+
+  private async enterAsync<T>(store: FolderStore, identity: string, writes: boolean, operation: (stopped: AbortSignal) => Promise<T>, signal: AbortSignal): Promise<T> {
     const stopped = this.stoppedSignalOf(signal);
     this.notPutBack.handOver(identity);
-    return await this.trackAsync(this.schedule.runAsync(store, identity, writes, () => this.queue.runAsync(identity, async () => {
+    return await this.trackAsync(this.schedule.runAsync(store, identity, writes, () => this.order.runAsync(identity, () => operation(stopped), stopped)));
+  }
+
+  private async runAloneAsync<T>(store: FolderStore, identity: string, work: string | null, operation: (signal: AbortSignal) => Promise<T>, stopped: AbortSignal): Promise<T> {
+    return await this.queue.runAsync(identity, async () => {
       const item = Object.isNull(work) ? null : this.work.beginWork(work);
       const ending = Object.isNull(item) ? stopped : AbortSignal.any([stopped, item.signal]);
       try {
@@ -310,7 +374,7 @@ export class CheckpointsHost extends CheckpointsService {
         if (ending.aborted)
           await this.git.stopStoreAsync(store);
       }
-    }, stopped)));
+    }, stopped);
   }
 
   // Closes a watch its idle timer found unused, in the folder's turn so no capture or compare is using it. The close logs

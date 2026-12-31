@@ -83,6 +83,17 @@ export class RestoreJournal {
   }
 
   public async readAsync(): Promise<JournalReading | null> {
+    const reading = await this.scanAsync(async whole => await RestoreJournal.truncateAsync(this.file, whole));
+    this.written.splice(0, this.written.length, ...reading?.records ?? []);
+    return reading;
+  }
+
+  // What the journal holds, told without cutting off a last record that isn't whole, as another call may be writing it.
+  public async peekAsync(): Promise<JournalReading | null> {
+    return await this.scanAsync(async () => await Promise.resolve());
+  }
+
+  private async scanAsync(cutAsync: (whole: number) => Promise<void>): Promise<JournalReading | null> {
     const bytes = await DiskFiles.promises.readFile(this.file).catch((t: unknown) => {
       if (Failures.codeOf(t) === Resources.missingCode)
         return null;
@@ -97,18 +108,17 @@ export class RestoreJournal {
     for (const line of lines) {
       if (!RestoreJournal.isWhole(line)) {
         if (records.length === 0 || records.length + 1 < lines.length)
-          return this.unreadable();
+          return RestoreJournal.unreadable();
         break;
       }
       const record = RestoreJournal.parse(line);
       if (Object.isNull(record))
-        return this.unreadable();
+        return RestoreJournal.unreadable();
       records.push(record);
       whole += Buffer.byteLength(line) + 1;
     }
     if (whole < bytes.length)
-      await RestoreJournal.truncateAsync(this.file, whole);
-    this.written.splice(0, this.written.length, ...records);
+      await cutAsync(whole);
     return new JournalReading(records, true);
   }
 
@@ -148,8 +158,7 @@ export class RestoreJournal {
     return createHash(Resources.sumAlgorithm).update(json).digest(Resources.hexEncoding);
   }
 
-  private unreadable(): JournalReading {
-    this.written.splice(0, this.written.length);
+  private static unreadable(): JournalReading {
     return new JournalReading([], false);
   }
 

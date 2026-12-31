@@ -150,4 +150,57 @@ describe("FolderQueue", { concurrency: true }, () => {
 
     assert.deepEqual([before, await operation], [false, "ended"]);
   });
+
+  it("runs the operations that share a folder side by side, and one that runs alone after them and before the ones that come later", async () => {
+    const queue = new FolderQueue();
+    const order: string[] = [];
+    const { promise: held, resolve: release } = Promise.withResolvers<void>();
+    const { promise: bothRun, resolve: ran } = Promise.withResolvers<void>();
+
+    const first = queue.shareAsync("a", async () => {
+      order.push("first");
+      await held;
+    }, uncancelled);
+    const second = queue.shareAsync("a", async () => {
+      order.push("second");
+      ran();
+      await held;
+    }, uncancelled);
+    const alone = queue.runAsync("a", async () => {
+      order.push("alone started");
+      await Promise.resolve();
+      order.push("alone ended");
+    }, uncancelled);
+    const later = queue.shareAsync("a", async () => {
+      order.push("later");
+    }, uncancelled);
+    await bothRun;
+    const whileShared = [...order];
+    release();
+    await Promise.all([first, second, alone, later]);
+
+    assert.deepEqual([whileShared, order], [["first", "second"], ["first", "second", "alone started", "alone ended", "later"]]);
+    assert.equal(await queue.runAsync("a", async () => "again", uncancelled), "again");
+  });
+
+  it("runs one alone only after every operation that shares the folder, also when some ended before", async () => {
+    const queue = new FolderQueue();
+    const order: string[] = [];
+    const { promise: held, resolve: release } = Promise.withResolvers<void>();
+
+    const long = queue.shareAsync("a", async () => {
+      await held;
+      order.push("held");
+    }, uncancelled);
+    await queue.shareAsync("a", async () => {
+      order.push("short");
+    }, uncancelled);
+    const alone = queue.runAsync("a", async () => {
+      order.push("alone");
+    }, uncancelled);
+    release();
+    await Promise.all([long, alone]);
+
+    assert.deepEqual(order, ["short", "held", "alone"]);
+  });
 });

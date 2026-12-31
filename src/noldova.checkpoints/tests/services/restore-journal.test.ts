@@ -88,6 +88,9 @@ describe("RestoreJournal", { concurrency: true }, () => {
     assert.ok(!Object.isUndefined(second));
 
     await appendFile(journal.file, second.slice(0, 20));
+    const torn = await readFile(journal.file, "utf8");
+    assert.equal((await journal.peekAsync())?.records.length, 2);
+    assert.equal(await readFile(journal.file, "utf8"), torn);
     assert.equal((await journal.readAsync())?.records.length, 2);
     assert.equal(await readFile(journal.file, "utf8"), whole);
     await journal.appendAsync(JournalRecord.Cleaning);
