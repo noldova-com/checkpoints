@@ -31,6 +31,7 @@ import {
   type FinishRestoreRequest,
   type FinishRestoreResult,
   type FilesNotPutBackEvent,
+  type FolderReference,
   type ListRequest,
   type PreviewRequest,
   type ReadRequest,
