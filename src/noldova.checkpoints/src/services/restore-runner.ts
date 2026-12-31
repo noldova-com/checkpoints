@@ -150,15 +150,22 @@ export class RestoreRunner {
     const journal = this.journals(store.restoreFile);
     await journal.createAsync(script);
     const run = new RestoreRun(store, request.folder.path, script, journal, new PathGuard(request.folder.path, script.folders), index);
+    let isMade = false;
     try {
+      await run.guard.checkFolderAsync("");
       await DiskFiles.promises.mkdir(run.locationOf(script.staging));
+      isMade = true;
+      await run.guard.checkFolderAsync("");
       await this.stager.stageAsync(store, script.steps.filter(t => !Object.isNull(t.stage)).map(t =>
         new StagedBlob(t.readObjectId(), run.locationOf(t.readStage()), t.readKind(), t.linkKind)));
+      await run.guard.checkFolderAsync("");
       await journal.appendAsync(JournalRecord.applying(await RestoreMark.writeAsync(run)));
     }
     catch (error) {
       this.log.write(Resources.formatRestoreFailed(request.folder.identity, Failures.messageOf(error)));
-      const discarded = await this.discardAsync(run, request.folder.identity);
+      const discarded = await this.discardAsync(run, request.folder.identity, await RestoreRunner.isOnlyInOtherFolderAsync(run, isMade));
+      if (discarded.outcome === RestoreOutcome.MovedOn || discarded.outcome === RestoreOutcome.FolderMissing)
+        return new RestoreResult(discarded.outcome, null, null);
       return discarded.isClosed ? new RestoreResult(RestoreOutcome.RolledBack, before, null, null, null, null, discarded.notPutBack)
         : new RestoreResult(RestoreOutcome.HeldUp, null, null);
     }
@@ -271,7 +278,7 @@ export class RestoreRunner {
     if (!await this.isInPlaceAsync(run, identity))
       return FinishedRestore.HeldUp;
     if (!reading.records.some(t => t.type === JournalRecordType.Applying))
-      return await this.discardAsync(run, identity);
+      return await this.discardAsync(run, identity, false);
     return await this.finishAsync(run, identity, journal.records);
   }
 
@@ -379,7 +386,14 @@ export class RestoreRunner {
     return id;
   }
 
-  private async discardAsync(run: RestoreRun, identity: string): Promise<FinishedRestore> {
+  // Whether another folder, or none, took the place of the restored one while a restore was prepared, and the restored one holds nothing of it:
+  // the restore hadn't made its own folder yet, or made it in that other one.
+  private static async isOnlyInOtherFolderAsync(run: RestoreRun, isMade: boolean): Promise<boolean> {
+    const isSame = await Failures.recoverAsync(run.guard.checkFolderAsync("").then(() => true), t => t instanceof RestoreFolderChangedException, false);
+    return !isSame && (!isMade || RestorePaths.isFolder(await RestorePaths.lstatAsync(run.locationOf(run.script.staging))));
+  }
+
+  private async discardAsync(run: RestoreRun, identity: string, isOnlyInOtherFolder: boolean): Promise<FinishedRestore> {
     try {
       await RestoreLeftovers.endAsync(run, false);
     }
@@ -387,6 +401,10 @@ export class RestoreRunner {
       this.log.write(Resources.formatDiscardFailed(identity, Failures.messageOf(error)));
       this.heldUp.publish(new RestoreHeldUpEvent(identity, [run.script.staging]).toJson());
       return new FinishedRestore(RestoreOutcome.HeldUp, null, false, [], [run.script.staging]);
+    }
+    if (isOnlyInOtherFolder) {
+      await run.journal.removeAsync();
+      return new FinishedRestore(Object.isNull(await RestorePaths.lstatAsync(run.folder)) ? RestoreOutcome.FolderMissing : RestoreOutcome.MovedOn, null, true, []);
     }
     return await this.closeAsync(run, identity, RestoreOutcome.RolledBack, null);
   }

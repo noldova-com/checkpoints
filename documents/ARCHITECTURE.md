@@ -554,6 +554,9 @@ The restore writes only where the plan says, never through a link and never into
    When the checkpoint would add over 1 GiB, it isn't taken, and the restore ends with `TooLarge`, with that size and the limit, before it changes anything.
 3. Write the journal, `restore.json`, with the whole script ([The journal](#the-journal)).
 4. Stage: write each new content into a folder of the restore's own at the folder's root, `.~<restore id>/`, as `<step>`, and flush each staged file to disk.
+   The folder is checked to be the one the plan was made for before that folder is made, right after it, and again once every file is staged, before the journal is marked as applying.
+   When another folder took its place, or none, what the restore made there is removed, and it ends with `MovedOn`, or `FolderMissing`; when the restored folder itself holds the staged files, the journal stays and the restore answers `HeldUp`, so they are removed once that folder is back.
+   Tests: "writes nothing into another folder that took its place while the journal was created, and says the folder changed"; "removes its own folder again when the other one took the place just before it was made"; "leaves the other folder alone when it took the place once the files were prepared, and removes them once the restored folder is back".
    The temporary names don't grow with the targets' names, so a target whose name is at the system's limit restores too.
    A target on another volume than the folder's root fails its placement, and the restore rolls back.
 5. Mark the journal as applying, then apply in order, writing each action's record first:
