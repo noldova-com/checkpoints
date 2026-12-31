@@ -556,14 +556,13 @@ The restore writes only where the plan says, never through a link and never into
 3. Write the journal, `restore.json`, with the whole script ([The journal](#the-journal)).
 4. Stage: write each new content into a folder of the restore's own at the folder's root, `.~<restore id>/`, as `<step>`, and flush each staged file to disk.
    The folder is checked to be the one the plan was made for before that folder is made, right after it, and again once every file is staged, before the journal is marked as applying.
-   When another folder took its place before the restore made its own folder, or none did, nothing is made, and the restore ends with `MovedOn`, or `FolderMissing`.
-   When its own folder was made in that other one, the journal records the file ids of both, the restore goes no further, the empty folder is removed, and the restore ends with `MovedOn`.
-   Each try of that removal checks that both folders are the ones recorded and that nothing is in the restore's own; while that isn't so, or another program holds it, the journal stays, the restore answers `HeldUp`, and the next call tries again.
-   Once the restored folder is back, its calls go on, and that journal only waits for the other folder: it ends when that one is there again, at the next restore, or when the restore is finished or given up.
-   Another folder counts as the one it was made in only when it is older than the checkpoint taken before the restore: a newer one may be a copy of the restored folder, made since, with the restore's own folder in it.
-   Once the restored folder may hold the restore's own one, another folder in its place isn't touched, whatever it holds, as it may be a copy with the same names: the journal stays and the restore answers `HeldUp`, so the staged files are removed once the restored folder is back.
-   A folder that can't be read is held up the same way.
-   Tests: "writes nothing into another folder that took its place while the journal was created, and says the folder changed"; "says the folder is missing when it was moved away then and nothing took its place"; "removes its own folder from another one that took the place just before it was made, and touches nothing where it may not have made it"; "leaves another folder alone that took the place once the files were prepared, and removes them once the restored folder is back"; "removes its own folder from the other one only while both are the ones it knows, and goes on trying until then"; "holds the folder up when it can't be read as the restore makes its own folder there, and ends once it can".
+   When another folder took its place, the restore goes no further and removes its own folder there while it is empty: its name is random, so nobody else has one, whether it was made there or came with a copy.
+   Then the restore ends with `MovedOn`, or with `FolderMissing` when nothing took the place.
+   When its own folder there isn't empty, as in a copy made once files were staged, or another program holds it, nothing there is touched, the restore answers `HeldUp`, and the next call tries again.
+   The restored folder may hold one too, so the journal stays until that folder is back, whose next call removes both; meanwhile the calls on the other folder go on, and its next restore, or finishing or giving up this one, ends the journal too.
+   When the restored folder is back before the empty folder could be removed from the other one, that empty folder stays there.
+   A folder that can't be read is held up, with its journal kept.
+   Tests: "writes nothing into another folder that took its place while the journal was created, and says the folder changed"; "says the folder is missing when it was moved away then and nothing took its place"; "leaves its own folder neither in another one that took the place as it was made nor in the restored one once that is back"; "touches nothing in another folder that took the place once the files were prepared, and removes them once the restored folder is back"; "goes on trying to remove its own folder from another one until the restored one is back, also after a stop"; "holds the folder up when it can't be read as the restore makes its own folder there, and ends once it can".
    A write that takes only part of what it is given, as on a disk that fills up, goes on with the rest; when the system takes nothing more, the restore ends before anything moves.
    The temporary names don't grow with the targets' names, so a target whose name is at the system's limit restores too.
    A target on another volume than the folder's root fails its placement, and the restore rolls back.
@@ -602,7 +601,6 @@ The restore writes only where the plan says, never through a link and never into
 - The journal's first record holds the whole script: each step with its staged file and its moved-aside name, the folders created and removed, and the file id of each folder on the steps' way.
 - Each record after it names one action before it runs: the journal marked as applying, a target moved aside, a folder created or renamed to the checkpoint's case, a staged item placed, with its file id, and its copy's or new link's once it is created, before its content is written, a folder removed, the journal marked as cleaning, the changed moved-aside items kept, with the id of the checkpoint that keeps them, the rollback begun, each folder the rollback makes again, and each copy it creates, before its content is written, of a moved-aside item it moves back or of a file it writes again from the checkpoint taken before the restore.
   One record comes after its action: where the restore resumes and the folder it was to rename to the checkpoint's case is gone, it makes the folder and then records it with its file id, so a rollback removes only that folder. A stop between the two leaves the empty folder.
-  So does the record that the restore's own folder was made in another folder than the restored one ([Carrying it out](#carrying-it-out)).
 - It is written ahead: each record is appended and flushed to disk before the action it names runs, and each record carries a SHA-256 checksum, so a torn last record, even one that lacks only its line feed, is ignored, and cut off when the journal is read, so the next record follows the last whole one.
   Only an append is torn, and only at the journal's end, so a first record that isn't whole, or a record that isn't whole before the last one, leaves the journal unreadable, as it is, and the folder held up.
 - A write that writes only part of a record, as a nearly full disk does, writes the rest, so the record is written whole or the write fails, and the journal is created or appended to only with whole records.
@@ -631,15 +629,16 @@ The journal makes a restore finish whole or not at all.
   - the module tries again at each operation on the folder;
   - meanwhile it refuses captures and restores of that folder with `HeldUp`, and previews with `HeldUp`;
   - it raises `checkpoints.restoreHeldUp`, naming the paths it couldn't change.
-- While the folder is gone, or is another one than the restore was changing, by its file id, the module changes nothing, neither at that path nor in the journal, and never makes the folder again.
+- While the folder is gone, or is another one than the restore had begun to change, by its file id, the module changes nothing, neither at that path nor in the journal, and never makes the folder again.
   It checks this before it finishes, undoes or discards a stopped restore, and again before it removes the journal, so a folder that goes away meanwhile is noticed too.
   It holds the folder up the same way, with no paths in the event, and goes on from where the restore stopped once the folder is back.
+  A restore that stopped before it began has nothing to put right, so there the calls go on, and only its own folder is removed ([Carrying it out](#carrying-it-out)).
 - A system can give a drive another number after a restart, or when the drive is connected again, and a file id holds that number.
   So before a restore begins to change the folder, it writes a small file of its own, `mark`, into its `.~…` folder, and its `Applying` record keeps that file's own number and change time.
   When the folder has the same number of its own but its drive has another one, and the mark is that same file, the module gives the index and the journal the new number, each in one rename, and goes on.
   A copy of the folder has another mark, so it stays untouched, and so does a folder whose mark is gone, or whose restore an earlier version began, which wrote none.
   A restore that stopped before it began has no mark yet, so its `.~…` folder, whose name is random, has to be there instead: the folder's own number alone doesn't tell it, as the roots of all drives of one kind have the same.
-  The mark goes last, just before the `.~…` folder, so together with another number two short moments still hold the folder up: a stop before that folder is made, and one between the mark's or that folder's removal and the journal's.
+  The mark goes last, just before the `.~…` folder, so together with another number one short moment still holds the folder up: a stop between the mark's removal and the journal's.
   Two copies can't be told from the first one: a drive copied block by block, and on FAT32 and exFAT, which keep no change time of their own, a copy that keeps the times and happens to get the same numbers.
 - `finishRestore` does on request what every other call does first, and tells how it ended, so an app can offer it and say which files are in the way.
   Its result names what couldn't be put back, and `checkpoints.filesNotPutBack` does too.

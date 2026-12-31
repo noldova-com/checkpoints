@@ -17,12 +17,12 @@ import { BlobStager } from "../../src/services/blob-stager.ts";
 import { RestoreFolder } from "../fixtures/restore-folder.fixture.ts";
 import { SwappedFolder } from "../fixtures/swapped-folder.fixture.ts";
 
-it("leaves another folder alone that took the place once the files were prepared, and removes them once the restored folder is back", async t => {
+it("touches nothing in another folder that took the place once the files were prepared, and removes them once the restored folder is back", async t => {
   const cases = [
-    { name: "another folder", isCopy: false },
-    { name: "a copy with the prepared files in it", isCopy: true }
+    { name: "another folder", isCopy: false, outcome: RestoreOutcome.MovedOn },
+    { name: "a copy with the prepared files in it", isCopy: true, outcome: RestoreOutcome.HeldUp }
   ];
-  for (const { name, isCopy } of cases)
+  for (const { name, isCopy, outcome } of cases)
     await t.test(name, async u => {
       const folder = await SwappedFolder.prepareAsync(u);
       const { harness, plan, now, moved } = folder;
@@ -35,7 +35,7 @@ it("leaves another folder alone that took the place once the files were prepared
         await cp(moved, harness.folder, { recursive: true });
       });
 
-      assert.equal((await harness.restoreAsync(plan)).outcome, RestoreOutcome.HeldUp);
+      assert.equal((await harness.restoreAsync(plan)).outcome, outcome);
       await harness.listAsync();
 
       const there = await harness.snapshotAsync();

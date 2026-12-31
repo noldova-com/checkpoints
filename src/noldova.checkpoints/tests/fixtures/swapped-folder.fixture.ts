@@ -53,11 +53,6 @@ export class SwappedFolder {
     return folder;
   }
 
-  // Has the module's clock pass the time the other folder was made, so the restore knows it is the older one.
-  public age(): void {
-    this.harness.clock.tick(60_000);
-  }
-
   public async swapAsync(): Promise<void> {
     await rename(this.harness.folder, this.moved);
     await rename(this.other, this.harness.folder);

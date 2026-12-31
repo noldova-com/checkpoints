@@ -60,11 +60,6 @@ export class JournalRecord {
     return new JournalRecord(JournalRecordType.Begin, script, null, null, null, null, null);
   }
 
-  // The record that the restore's own folder was made in another folder than the restored one, by the file ids of that other folder and its own.
-  public static elsewhere(folder: string, fileId: string): JournalRecord {
-    return new JournalRecord(JournalRecordType.Elsewhere, null, null, null, folder, fileId, null);
-  }
-
   public static keeping(checkpoint: string): JournalRecord {
     return new JournalRecord(JournalRecordType.Keeping, null, null, null, null, null, checkpoint);
   }

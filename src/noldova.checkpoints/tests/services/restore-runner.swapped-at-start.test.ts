@@ -26,7 +26,10 @@ describe("RestoreRunner in a folder that is replaced while its journal is create
     const result = await harness.restoreAsync(plan, service);
 
     assert.deepEqual([result.outcome, result.before], [RestoreOutcome.MovedOn, null]);
-    assert.deepEqual([await readdir(harness.folder), await harness.snapshotAsync(moved), folder.isJournalThere], [["other.txt"], now, false]);
+    assert.deepEqual([await readdir(harness.folder), await harness.snapshotAsync(moved), folder.isJournalThere], [["other.txt"], now, true]);
+    await folder.swapBackAsync();
+    await harness.listAsync();
+    assert.deepEqual([await harness.snapshotAsync(), folder.isJournalThere], [now, false]);
   });
 
   it("says the folder is missing when it was moved away then and nothing took its place", async t => {
@@ -36,6 +39,9 @@ describe("RestoreRunner in a folder that is replaced while its journal is create
 
     assert.equal((await harness.restoreAsync(plan, service)).outcome, RestoreOutcome.FolderMissing);
 
-    assert.deepEqual([existsSync(harness.folder), await harness.snapshotAsync(moved), folder.isJournalThere], [false, now, false]);
+    assert.deepEqual([existsSync(harness.folder), await harness.snapshotAsync(moved), folder.isJournalThere], [false, now, true]);
+    await rename(moved, harness.folder);
+    await harness.listAsync();
+    assert.deepEqual([await harness.snapshotAsync(), folder.isJournalThere], [now, false]);
   });
 });

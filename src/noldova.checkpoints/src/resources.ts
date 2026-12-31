@@ -119,7 +119,6 @@ export class Resources {
   public static readonly diffTreeCommand: string = "diff-tree";
   public static readonly diffTreeNamesArguments: readonly string[] = [...Resources.diffTreeArguments, "--name-only"];
   public static readonly driveColon: string = ":";
-  public static readonly elsewhereRecord: string = "Elsewhere";
   public static readonly emptyFile: string = "empty";
   public static readonly earlierPathsField: string = "earlierPaths";
   public static readonly fsmonitorDaemonCommand: string = "fsmonitor--daemon";

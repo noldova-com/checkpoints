@@ -7,68 +7,52 @@
  */
 
 import assert from "node:assert/strict";
-import { cp, readdir, rename } from "node:fs/promises";
+import { cp, mkdir, readdir, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { it } from "node:test";
 
-import { RestoreOutcome } from "@noldova/checkpoints.protocol";
+import { CaptureOutcome, RestoreOutcome } from "@noldova/checkpoints.protocol";
 
-import { JournalRecordType } from "../../src/models/journal-record-type.ts";
 import { RestoreFolder } from "../fixtures/restore-folder.fixture.ts";
-import { ScriptedJournal } from "../fixtures/scripted-journal.fixture.ts";
-import { ServiceSeams } from "../fixtures/service-seams.fixture.ts";
 import { SwappedFolder } from "../fixtures/swapped-folder.fixture.ts";
 
-it("removes its own folder from another one that took the place just before it was made, and touches nothing where it may not have made it", async t => {
-  await t.test("the other folder took the place before", async u => {
-    const folder = await SwappedFolder.prepareAsync(u);
-    const { harness, plan, now, moved } = folder;
-    folder.age();
-    const made = SwappedFolder.watchMaking(u, async () => await folder.swapAsync(), SwappedFolder.doNothingAsync);
+it("leaves its own folder neither in another one that took the place as it was made nor in the restored one once that is back", async t => {
+  const cases = [
+    { name: "a fresh folder just before", isBefore: true, isFresh: true, isCopy: false },
+    { name: "an older folder just before", isBefore: true, isFresh: false, isCopy: false },
+    { name: "a fresh copy just after", isBefore: false, isFresh: true, isCopy: true },
+    { name: "a copy into an older folder just after", isBefore: false, isFresh: false, isCopy: true }
+  ];
+  for (const { name, isBefore, isFresh, isCopy } of cases)
+    await t.test(name, async u => {
+      const folder = await SwappedFolder.prepareAsync(u);
+      const { harness, plan, now, moved } = folder;
+      let owned = 0;
+      const swapAsync = async (): Promise<void> => {
+        if (isFresh) {
+          await rename(folder.other, path.join(harness.root, "older"));
+          await rename(harness.folder, moved);
+          await mkdir(harness.folder);
+          await writeFile(path.join(harness.folder, "other.txt"), "of the other folder");
+        }
+        else
+          await folder.swapAsync();
+        if (isCopy)
+          await cp(moved, harness.folder, { recursive: true });
+        owned = (await readdir(harness.folder)).filter(v => SwappedFolder.isOwnFolder(v)).length;
+      };
+      const made = SwappedFolder.watchMaking(u, isBefore ? swapAsync : SwappedFolder.doNothingAsync, isBefore ? SwappedFolder.doNothingAsync : swapAsync);
 
-    const result = await harness.restoreAsync(plan);
+      const result = await harness.restoreAsync(plan);
 
-    assert.deepEqual([result.outcome, made()], [RestoreOutcome.MovedOn, 1]);
-    assert.deepEqual([await readdir(harness.folder), await harness.snapshotAsync(moved), folder.isJournalThere], [["other.txt"], now, false]);
-  });
-
-  await t.test("a copy with that folder in it took the place just after", async u => {
-    const folder = await SwappedFolder.prepareAsync(u);
-    const { harness, plan, now, moved } = folder;
-    const copy = path.join(harness.root, "copy");
-    SwappedFolder.watchMaking(u, SwappedFolder.doNothingAsync, async () => {
-      await rename(harness.folder, moved);
-      await cp(moved, harness.folder, { recursive: true });
+      const other = [["other.txt", Buffer.from("of the other folder").toString("base64")] as const, ...isCopy ? now : []];
+      const there = other.toSorted(([v], [w]) => v < w ? -1 : 1);
+      assert.deepEqual([result.outcome, result.before, made(), owned], [RestoreOutcome.MovedOn, null, 1, isBefore ? 0 : 1]);
+      assert.deepEqual([(await harness.snapshotAsync()).toSorted(([v], [w]) => v < w ? -1 : 1), folder.isJournalThere], [there, true]);
+      assert.equal((await harness.captureAsync(null)).outcome, CaptureOutcome.Captured);
+      await folder.swapBackAsync();
+      await harness.listAsync();
+      assert.deepEqual([await harness.snapshotAsync(), (await readdir(folder.other)).some(v => SwappedFolder.isOwnFolder(v))], [now, false]);
+      await RestoreFolder.of(harness).assertCleanAsync();
     });
-
-    assert.equal((await harness.restoreAsync(plan)).outcome, RestoreOutcome.HeldUp);
-    await harness.listAsync();
-
-    const copied = await harness.snapshotAsync();
-    assert.ok(copied.some(([v]) => SwappedFolder.isOwnFolder(v)));
-    assert.deepEqual([copied, folder.isJournalThere], [await harness.snapshotAsync(moved), true]);
-    await rename(harness.folder, copy);
-    await rename(moved, harness.folder);
-    await harness.listAsync();
-    assert.deepEqual([await harness.snapshotAsync(), await harness.snapshotAsync(copy)], [now, copied]);
-    await RestoreFolder.of(harness).assertCleanAsync();
-  });
-
-  await t.test("the restored folder came back while the journal took that down", async u => {
-    const folder = await SwappedFolder.prepareAsync(u);
-    const { harness, plan, now, other } = folder;
-    folder.age();
-    SwappedFolder.watchMaking(u, async () => await folder.swapAsync(), SwappedFolder.doNothingAsync);
-    const service = await harness.createServiceAsync(ServiceSeams.system.withJournals(file => new ScriptedJournal(file, async record => {
-      if (record.type === JournalRecordType.Elsewhere)
-        await folder.swapBackAsync();
-    })));
-
-    assert.equal((await harness.restoreAsync(plan, service)).outcome, RestoreOutcome.MovedOn);
-
-    assert.deepEqual([await harness.snapshotAsync(), (await readdir(other)).length, folder.isJournalThere], [now, 2, true]);
-    await folder.swapAsync();
-    await harness.listAsync();
-    assert.deepEqual([await readdir(harness.folder), folder.isJournalThere], [["other.txt"], false]);
-  });
 });

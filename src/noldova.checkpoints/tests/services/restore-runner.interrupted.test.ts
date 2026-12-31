@@ -140,7 +140,8 @@ describe("RestoreRunner, interrupted", { concurrency: true }, () => {
     await stopRollbackAsync(t, StopPoint.atRemoval());
   });
 
-  const waitForFolderAsync = async (t: TestContext, stop: StopPoint, action: string, finishes: boolean): Promise<void> => {
+  // While a restore that had begun waits for its folder, captures are refused. One that hadn't begun has nothing to put right, so they go on.
+  const waitForFolderAsync = async (t: TestContext, stop: StopPoint, action: string, finishes: boolean, begun: boolean = true): Promise<void> => {
     const { harness, prepared, now } = await StoppedRun.stopAsync(t, stop, action);
     const journal = path.join(harness.store, "restore.json");
     const stopped = await readFile(journal, "utf8");
@@ -148,14 +149,14 @@ describe("RestoreRunner, interrupted", { concurrency: true }, () => {
     await rename(harness.folder, moved);
 
     await harness.listAsync();
-    assert.equal((await harness.captureAsync(null)).outcome, CaptureOutcome.HeldUp);
+    assert.equal((await harness.captureAsync(null)).outcome, begun ? CaptureOutcome.HeldUp : CaptureOutcome.FolderMissing);
     assert.deepEqual([await RestoreFolder.existsAsync(harness.folder), await readFile(journal, "utf8")], [false, stopped]);
-    assert.deepEqual(harness.context.events.get("checkpoints.restoreHeldUp")?.at(-1), { identity: CheckpointsHarness.identity, paths: [] });
+    assert.deepEqual(harness.context.events.get("checkpoints.restoreHeldUp")?.at(-1), begun ? { identity: CheckpointsHarness.identity, paths: [] } : undefined);
 
     await mkdir(harness.folder);
     await writeFile(path.join(harness.folder, "a.txt"), "another folder's");
     await harness.listAsync();
-    assert.equal((await harness.captureAsync(null)).outcome, CaptureOutcome.HeldUp);
+    assert.equal((await harness.captureAsync(null)).outcome, begun ? CaptureOutcome.HeldUp : CaptureOutcome.Captured);
     assert.deepEqual([await readdir(harness.folder), await harness.fileTextAsync("a.txt"), await readFile(journal, "utf8")], [["a.txt"], "another folder's", stopped]);
 
     await rm(harness.folder, { recursive: true });
@@ -166,7 +167,7 @@ describe("RestoreRunner, interrupted", { concurrency: true }, () => {
   };
 
   it("changes nothing while the folder of a restore that stopped before it began is gone or another, and removes what it staged once the folder is back", async t => {
-    await waitForFolderAsync(t, StopPoint.before(0), "none", false);
+    await waitForFolderAsync(t, StopPoint.before(0), "none", false, false);
   });
 
   it("changes nothing while the folder of a restore that stopped as it began is gone or another, and finishes it once the folder is back", async t => {
@@ -210,7 +211,8 @@ describe("RestoreRunner, interrupted", { concurrency: true }, () => {
     await goOnAsync(t, StopPoint.afterFirst(JournalRecordType.RollingBack), "loseStageOnPlacing", false);
   });
 
-  const waitWithoutMarkAsync = async (t: TestContext, stop: StopPoint, changeAsync: (mark: string, journal: RestoreJournal) => Promise<void>): Promise<void> => {
+  const waitWithoutMarkAsync = async (t: TestContext, stop: StopPoint, changeAsync: (mark: string, journal: RestoreJournal) => Promise<void>,
+    captured: CaptureOutcome = CaptureOutcome.HeldUp): Promise<void> => {
     const { harness } = await StoppedRun.stopAsync(t, stop);
     await RestoreFolder.of(harness).renumberAsync();
     await changeAsync(RestoreFolder.of(harness).locationOf(`${await RestoreFolder.of(harness).stagingAsync()}/mark`), new RestoreJournal(path.join(harness.store, "restore.json")));
@@ -218,7 +220,7 @@ describe("RestoreRunner, interrupted", { concurrency: true }, () => {
     const journal = await readFile(path.join(harness.store, "restore.json"), "utf8");
 
     await harness.listAsync();
-    assert.equal((await harness.captureAsync(null)).outcome, CaptureOutcome.HeldUp);
+    assert.equal((await harness.captureAsync(null)).outcome, captured);
 
     assert.deepEqual([await harness.snapshotAsync(), await readFile(path.join(harness.store, "restore.json"), "utf8")], [stopped, journal]);
   };
@@ -239,7 +241,7 @@ describe("RestoreRunner, interrupted", { concurrency: true }, () => {
   });
 
   it("changes nothing in another folder of the same number on a drive with another one, when the restore stopped before it began", async t => {
-    await waitWithoutMarkAsync(t, StopPoint.before(0), async mark => await rm(path.dirname(mark), { recursive: true }));
+    await waitWithoutMarkAsync(t, StopPoint.before(0), async mark => await rm(path.dirname(mark), { recursive: true }), CaptureOutcome.Captured);
   });
 
   const tellAsync = async (t: TestContext, stop: StopPoint): Promise<void> => {
