@@ -72,6 +72,11 @@ export class JournalRecord {
     return new JournalRecord(type, null, step, null, null, fileId, null);
   }
 
+  // The record of a file's copy: of the type that made it once it is there, still empty, and that all of it is written after that.
+  public static ofCopy(type: JournalRecordType, step: number, fileId: string, isFinished: boolean): JournalRecord {
+    return JournalRecord.ofFile(isFinished ? JournalRecordType.Copied : type, step, fileId);
+  }
+
   public static ofPath(type: JournalRecordType, path: string): JournalRecord {
     return new JournalRecord(type, null, null, path, null, null, null);
   }

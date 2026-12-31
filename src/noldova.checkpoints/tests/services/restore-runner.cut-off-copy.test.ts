@@ -1,0 +1,93 @@
+/**
+ * @license
+ * Copyright (c) Noldova.
+ *
+ * This source code is licensed under the license found in the
+ * LICENSE file in the root directory of this source tree.
+ */
+
+import assert from "node:assert/strict";
+import { chmod, readFile, truncate } from "node:fs/promises";
+import path from "node:path";
+import { Readable } from "node:stream";
+import { describe, it, type TestContext } from "node:test";
+
+import { FilesNotPutBack, RestoreOutcome, type RestorePlan } from "@noldova/checkpoints.protocol";
+
+import { JournalRecordType } from "../../src/models/journal-record-type.ts";
+import { DiskFiles } from "../../src/services/disk-files.ts";
+import { CheckpointsHarness } from "../fixtures/checkpoints-harness.fixture.ts";
+import { FailureFixture } from "../fixtures/failure.fixture.ts";
+import { RestoreFolder } from "../fixtures/restore-folder.fixture.ts";
+import { ScriptedJournal } from "../fixtures/scripted-journal.fixture.ts";
+import { ServiceSeams } from "../fixtures/service-seams.fixture.ts";
+import { StopPoint } from "../fixtures/stop-point.fixture.ts";
+import { StoppedRestore } from "../fixtures/stopped-restore.fixture.ts";
+
+describe("RestoreRunner's copies where the volume makes no hard link", () => {
+  const prepareAsync = async (t: TestContext, mode: number): Promise<{ readonly harness: CheckpointsHarness; readonly plan: RestorePlan }> => {
+    const harness = await CheckpointsHarness.startAsync(t);
+    await harness.writeAsync("a.txt", "the earlier text");
+    await chmod(path.join(harness.folder, "a.txt"), mode);
+    const checkpoint = await harness.checkpointAsync(null);
+    await harness.writeAsync("a.txt", "the later text");
+    return { harness, plan: await harness.planAsync(checkpoint) };
+  };
+
+  for (const { kind, mode } of [{ kind: "an ordinary file", mode: 0o644 }, { kind: "an executable file", mode: 0o755 }])
+    it(`takes away a copy of ${kind} that stopped partway, and puts the file back that was there`, async t => {
+      const { harness, plan } = await prepareAsync(t, mode);
+      const now = await harness.snapshotAsync();
+      const createReadStream = DiskFiles.createReadStream.bind(DiskFiles);
+      let cut = 0;
+      t.mock.method(DiskFiles, "createReadStream", (location: string): Readable => {
+        if (location.endsWith(".old"))
+          return createReadStream(location);
+        cut++;
+        return Readable.from(async function* () {
+          yield (await readFile(location)).subarray(0, 5);
+          throw new FailureFixture("ENOSPC: no space left on device", "ENOSPC");
+        }());
+      });
+
+      const result = await harness.restoreAsync(plan, await harness.createServiceAsync(ServiceSeams.system.withoutHardLinks()));
+
+      assert.deepEqual([result.outcome, result.notPutBack, cut], [RestoreOutcome.RolledBack, [], 1]);
+      assert.deepEqual(await harness.snapshotAsync(), now);
+      await RestoreFolder.of(harness).assertCleanAsync();
+    });
+
+  for (const { way, length } of [{ way: "emptied", length: 0 }, { way: "shortened", length: 5 }])
+    for (const { when, type } of [
+      { when: "right after its copy was finished", type: JournalRecordType.Copied },
+      { when: "once every file was in place", type: JournalRecordType.Cleaning }
+    ])
+      it(`leaves a file someone ${way} ${when}, and keeps the earlier one beside it`, async t => {
+        const { harness, plan } = await prepareAsync(t, 0o644);
+        const location = path.join(harness.folder, "a.txt");
+        const service = await harness.createServiceAsync(ServiceSeams.system.withJournals(file => new ScriptedJournal(file, async record => {
+          if (record.type !== type)
+            return;
+          await truncate(location, length);
+          throw new FailureFixture("EIO: i/o error", "EIO");
+        })).withoutHardLinks());
+
+        const result = await harness.restoreAsync(plan, service);
+
+        assert.equal(result.outcome, RestoreOutcome.RolledBack);
+        assert.deepEqual(result.notPutBack.map(u => u.toJson()), [new FilesNotPutBack("Files not put back", ["a.txt"]).toJson()]);
+        assert.equal(await readFile(location, "utf8"), "the earlier text".slice(0, length));
+        assert.equal(await readFile(path.join(harness.folder, "Files not put back", "a.txt"), "utf8"), "the later text");
+        await RestoreFolder.of(harness).assertCleanAsync();
+      });
+
+  it("finishes a restore that stopped right after a copy was finished", async t => {
+    const { harness, plan } = await prepareAsync(t, 0o644);
+
+    await StoppedRestore.stopAsync(harness, plan, StopPoint.afterFirst(JournalRecordType.Copied), "none", true);
+    await harness.listAsync();
+
+    assert.equal(await readFile(path.join(harness.folder, "a.txt"), "utf8"), "the earlier text");
+    await RestoreFolder.of(harness).assertCleanAsync();
+  });
+});

@@ -13,6 +13,8 @@ import { describe, it } from "node:test";
 import { EntryKind } from "../../src/models/entry-kind.ts";
 import { FolderStore } from "../../src/models/folder-store.ts";
 import { IndexEntry } from "../../src/models/index-entry.ts";
+import { JournalRecordType } from "../../src/models/journal-record-type.ts";
+import { JournalRecord } from "../../src/models/journal-record.ts";
 import { RestoreRun } from "../../src/models/restore-run.ts";
 import { RestoreScript } from "../../src/models/restore-script.ts";
 import { PathGuard } from "../../src/services/path-guard.ts";
@@ -37,5 +39,23 @@ describe("RestoreRun", { concurrency: true }, () => {
 
   it("gives the folder itself as the location of the empty path", () => {
     assert.equal(run.locationOf(""), folder);
+  });
+
+  it("tells a step's copies that were finished from those that may be cut off, also one that got the id of an earlier finished copy", () => {
+    const records = [
+      JournalRecord.ofStep(JournalRecordType.Placing, 1),
+      JournalRecord.ofFile(JournalRecordType.Placing, 1, "1:1"),
+      JournalRecord.ofCopy(JournalRecordType.Placed, 1, "1:2", false),
+      JournalRecord.ofCopy(JournalRecordType.Placed, 1, "1:2", true),
+      JournalRecord.ofCopy(JournalRecordType.Placed, 1, "1:3", false),
+      JournalRecord.ofCopy(JournalRecordType.Placed, 1, "1:3", true),
+      JournalRecord.ofCopy(JournalRecordType.Placed, 1, "1:3", false),
+      JournalRecord.ofCopy(JournalRecordType.Returned, 1, "1:4", false),
+      JournalRecord.ofCopy(JournalRecordType.Returned, 1, "1:4", true),
+      JournalRecord.ofCopy(JournalRecordType.Placed, 2, "1:5", false)
+    ];
+
+    assert.deepEqual([...RestoreRun.copiesOf(records, 1, [JournalRecordType.Placing, JournalRecordType.Placed])], [["1:1", false], ["1:2", true], ["1:3", false]]);
+    assert.deepEqual([...RestoreRun.copiesOf(records, 1, [JournalRecordType.Returned])], [["1:4", true]]);
   });
 });

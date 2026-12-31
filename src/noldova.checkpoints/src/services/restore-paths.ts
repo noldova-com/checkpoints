@@ -56,9 +56,9 @@ export class RestorePaths {
     moving: BigIntStats,
     to: string,
     taken: new (relativePath: string) => RestoreStepException,
-    created: (copy: BigIntStats) => Promise<void>,
+    record: (copy: BigIntStats, isFinished: boolean) => Promise<void>,
     createLink: typeof link,
-    recorded: readonly (string | null)[]): Promise<void> {
+    recorded: ReadonlyMap<string, boolean>): Promise<void> {
     if (moving.isDirectory()) {
       await RestorePaths.retryAsync(relativePath, async () => {
         if (!Object.isNull(await RestorePaths.lstatAsync(to)))
@@ -67,14 +67,16 @@ export class RestorePaths {
       });
       return;
     }
-    const own = [...recorded];
+    const own = new Map(recorded);
     const made = await RestorePaths.retryAsync(relativePath, async () => {
       const earlier = await RestorePaths.lstatAsync(to);
-      if (!moving.isSymbolicLink() && !Object.isNull(earlier) && own.includes(RestorePaths.fileIdOf(earlier)) && await RestorePaths.isCutOffCopyAsync(to, earlier, from))
+      const isFinished = Object.isNull(earlier) ? undefined : own.get(RestorePaths.fileIdOf(earlier));
+      if (!moving.isSymbolicLink() && !Object.isNull(earlier) && !Object.isUndefined(isFinished) && (!isFinished || earlier.size === moving.size) &&
+        await RestorePaths.isCutOffCopyAsync(to, earlier, from))
         await DiskFiles.promises.unlink(to);
-      return await RestorePaths.makeAsync(from, moving, to, createLink, async copy => {
-        own.push(RestorePaths.fileIdOf(copy));
-        await created(copy);
+      return await RestorePaths.makeAsync(from, moving, to, createLink, async (copy, isWritten) => {
+        own.set(RestorePaths.fileIdOf(copy), isWritten);
+        await record(copy, isWritten);
       });
     });
     const there = await RestorePaths.lstatAsync(to);
@@ -116,9 +118,9 @@ export class RestorePaths {
     moving: BigIntStats,
     to: string,
     createLink: typeof link,
-    created: (copy: BigIntStats) => Promise<void>): Promise<boolean> {
+    record: (copy: BigIntStats, isFinished: boolean) => Promise<void>): Promise<boolean> {
     try {
-      await (moving.isSymbolicLink() ? RestorePaths.relinkAsync(from, to, created) : RestorePaths.linkOrCopyAsync(from, moving, to, createLink, created));
+      await (moving.isSymbolicLink() ? RestorePaths.relinkAsync(from, to, record) : RestorePaths.linkOrCopyAsync(from, moving, to, createLink, record));
       return true;
     }
     catch (error) {
@@ -128,12 +130,12 @@ export class RestorePaths {
     }
   }
 
-  private static async relinkAsync(from: string, to: string, created: (copy: BigIntStats) => Promise<void>): Promise<void> {
+  private static async relinkAsync(from: string, to: string, record: (copy: BigIntStats, isFinished: boolean) => Promise<void>): Promise<void> {
     const target = await DiskFiles.promises.readlink(from, Resources.bufferEncoding);
     const pointed = await Failures.recoverAsync(DiskFiles.promises.stat(path.resolve(path.dirname(to), target.toString(Resources.utf8Encoding))), t => RestorePaths.isUnresolved(t), null);
     return await DiskFiles.promises.symlink(target, to, pointed?.isDirectory() === true ? Resources.folderLinkType : Resources.fileLinkType)
       .then(async () => await DiskFiles.promises.lstat(to, { bigint: true }))
-      .then(created);
+      .then(async made => await record(made, false));
   }
 
   private static async linkOrCopyAsync(
@@ -141,7 +143,7 @@ export class RestorePaths {
     moving: BigIntStats,
     to: string,
     createLink: typeof link,
-    created: (copy: BigIntStats) => Promise<void>): Promise<void> {
+    record: (copy: BigIntStats, isFinished: boolean) => Promise<void>): Promise<void> {
     try {
       await createLink(from, to);
       return;
@@ -153,7 +155,7 @@ export class RestorePaths {
     const copy = await DiskFiles.promises.open(to, Resources.exclusiveWriteFlag);
     const empty = await copy.stat({ bigint: true });
     try {
-      await created(empty);
+      await record(empty, false);
     }
     catch (error) {
       await copy.close();
@@ -170,6 +172,7 @@ export class RestorePaths {
     finally {
       await copy.close();
     }
+    await record(empty, true);
   }
 
   private static isUnresolved(error: unknown): boolean {

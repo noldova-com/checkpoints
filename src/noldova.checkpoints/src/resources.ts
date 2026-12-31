@@ -102,6 +102,7 @@ export class Resources {
   public static readonly countedAtOnce: number = 16;
   public static readonly countedPerLevel: number = 500;
   public static readonly crashReportsPhase: string = "crash reports";
+  public static readonly copiedRecord: string = "Copied";
   public static readonly createdRecord: string = "Created";
   public static readonly createField: string = "create";
   public static readonly cruftRepackPhase: string = "cruft repack";

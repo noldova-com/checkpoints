@@ -230,26 +230,23 @@ export class RestoreApplier {
   }
 
   private async placeAsync(run: RestoreRun, step: ScriptStep, records: readonly JournalRecord[]): Promise<void> {
-    const ids = RestoreApplier.placedIdsOf(records, step.index);
+    const copies = RestoreRun.copiesOf(records, step.index, [JournalRecordType.Placing, JournalRecordType.Placed]);
     const stage = run.locationOf(step.readStage());
     const target = run.locationOf(step.path);
     const staged = await RestorePaths.lstatAsync(stage);
     if (Object.isNull(staged)) {
       const there = await RestorePaths.lstatAsync(target);
-      if (!Object.isNull(there) && ids.includes(RestorePaths.fileIdOf(there)))
+      if (!Object.isNull(there) && copies.has(RestorePaths.fileIdOf(there)))
         return;
       throw new StagedFileMissingException(step.path);
     }
-    if (ids.length === 0)
+    if (copies.size === 0)
       await run.journal.appendAsync(JournalRecord.ofFile(JournalRecordType.Placing, step.index, RestorePaths.fileIdOf(staged)));
     await run.guard.checkAsync(step.path);
     await RestorePaths.placeAsync(step.path, stage, staged, target, RestorePathInTheWayException,
-      async copy => await run.journal.appendAsync(JournalRecord.ofFile(JournalRecordType.Placed, step.index, RestorePaths.fileIdOf(copy))), this.hardLinkAsync, ids);
+      async (copy, isFinished) => await run.journal.appendAsync(JournalRecord.ofCopy(JournalRecordType.Placed, step.index, RestorePaths.fileIdOf(copy), isFinished)),
+      this.hardLinkAsync, copies);
     await run.guard.checkAsync(step.path);
-  }
-
-  private static placedIdsOf(records: readonly JournalRecord[], step: number): readonly (string | null)[] {
-    return records.filter(t => t.step === step && (t.type === JournalRecordType.Placing || t.type === JournalRecordType.Placed)).map(t => t.fileId);
   }
 
   // A folder to remove that is one the restore puts back under another name stays, by its file id.

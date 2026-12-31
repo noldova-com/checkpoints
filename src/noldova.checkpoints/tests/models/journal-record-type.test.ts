@@ -14,14 +14,15 @@ import { JournalRecordType } from "../../src/models/journal-record-type.ts";
 
 describe("JournalRecordType", { concurrency: true }, () => {
   const types = [
-    JournalRecordType.Applying, JournalRecordType.Aside, JournalRecordType.Begin, JournalRecordType.Cleaning, JournalRecordType.Created,
+    JournalRecordType.Applying, JournalRecordType.Aside, JournalRecordType.Begin, JournalRecordType.Cleaning, JournalRecordType.Copied,
+    JournalRecordType.Created,
     JournalRecordType.Keeping, JournalRecordType.Made, JournalRecordType.MovedOut, JournalRecordType.Placed, JournalRecordType.Placing,
     JournalRecordType.Removing, JournalRecordType.Renamed, JournalRecordType.Returned, JournalRecordType.RollingBack
   ];
 
   it("writes each type as the text the journal holds, and reads it back", () => {
     assert.deepEqual(types.map(t => t.toJson()), [
-      "Applying", "Aside", "Begin", "Cleaning", "Created", "Keeping", "Made", "MovedOut", "Placed", "Placing", "Removing", "Renamed", "Returned", "RollingBack"
+      "Applying", "Aside", "Begin", "Cleaning", "Copied", "Created", "Keeping", "Made", "MovedOut", "Placed", "Placing", "Removing", "Renamed", "Returned", "RollingBack"
     ]);
     for (const type of types)
       assert.equal(JournalRecordType.fromJson(type.toJson()), type);

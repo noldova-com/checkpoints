@@ -28,7 +28,8 @@ describe("JournalRecord", { concurrency: true }, () => {
       JournalRecord.created("dir", "1:8"),
       JournalRecord.renamed("docs", "Docs"),
       JournalRecord.ofFile(JournalRecordType.Placing, 4, "1:9"),
-      JournalRecord.ofFile(JournalRecordType.Placed, 4, "1:10"),
+      JournalRecord.ofCopy(JournalRecordType.Placed, 4, "1:10", false),
+      JournalRecord.ofCopy(JournalRecordType.Placed, 4, "1:10", true),
       JournalRecord.ofPath(JournalRecordType.Removing, "gone"),
       JournalRecord.Cleaning,
       JournalRecord.keeping("01890a5d-ac96-774b-bcce-b302099a8059"),
@@ -43,6 +44,11 @@ describe("JournalRecord", { concurrency: true }, () => {
       assert.deepEqual(JournalRecord.fromJson(JSON.parse(JSON.stringify(record.toJson()))).toJson(), record.toJson());
     assert.deepEqual(JournalRecord.renamed("docs", "Docs").toJson(), { type: "Renamed", script: null, step: null, path: "docs", from: "Docs", fileId: null, checkpoint: null });
     assert.equal(JournalRecord.keeping("01890a5d-ac96-774b-bcce-b302099a8059").toJson()["checkpoint"], "01890a5d-ac96-774b-bcce-b302099a8059");
+  });
+
+  it("records a copy by the type that made it, and as copied once all of it is written", () => {
+    assert.deepEqual([false, true].map(t => JournalRecord.ofCopy(JournalRecordType.Returned, 4, "1:10", t).toJson()),
+      [JournalRecordType.Returned, JournalRecordType.Copied].map(t => JournalRecord.ofFile(t, 4, "1:10").toJson()));
   });
 
   it("names the same action by its type and its step or path, whatever its file id", () => {
