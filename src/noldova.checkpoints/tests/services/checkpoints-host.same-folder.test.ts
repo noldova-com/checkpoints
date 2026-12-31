@@ -261,9 +261,12 @@ describe("CheckpointsHost with two identities of one folder", () => {
     const { promise: peeked, resolve: peek } = Promise.withResolvers<void>();
     const { promise: released, resolve: release } = Promise.withResolvers<void>();
     const { readAsync, peekAsync } = RestoreJournal.prototype;
+    let held: string | null = null;
     t.mock.method(RestoreJournal.prototype, "readAsync", async function (this: RestoreJournal): Promise<JournalReading | null> {
+      held ??= this.file;
       look();
-      await released;
+      if (this.file === held)
+        await released;
       return await readAsync.call(this);
     });
     const plan = new RestorePlan(prepared.checkpoint.id, [], [], 0, 0, "0".repeat(64), null);
