@@ -7,7 +7,6 @@
  */
 
 import { createHash } from "node:crypto";
-import type { FileHandle } from "node:fs/promises";
 import path from "node:path";
 
 import "@noldova/context.core";
@@ -23,6 +22,7 @@ import { DiskFiles } from "./disk-files.ts";
 import { Failures } from "./failures.ts";
 import { FolderSync } from "./folder-sync.ts";
 import { RestorePaths } from "./restore-paths.ts";
+import { WholeWrite } from "./whole-write.ts";
 
 export class RestoreJournal {
   private static readonly FOLDERS: FolderSync = new FolderSync(process.platform);
@@ -43,7 +43,7 @@ export class RestoreJournal {
     try {
       const { size } = await handle.stat();
       try {
-        await RestoreJournal.writeWholeAsync(handle, RestoreJournal.lineOf(record));
+        await WholeWrite.writeAsync(handle, Buffer.from(RestoreJournal.lineOf(record), Resources.utf8Encoding));
         await handle.sync();
       }
       catch (error) {
@@ -66,7 +66,7 @@ export class RestoreJournal {
     const temporary = `${this.file}${Resources.temporarySuffix}`;
     const handle = await DiskFiles.promises.open(temporary, Resources.writeFlag);
     try {
-      await RestoreJournal.writeWholeAsync(handle, records.map(t => RestoreJournal.lineOf(t)).join(""));
+      await WholeWrite.writeAsync(handle, Buffer.from(records.map(t => RestoreJournal.lineOf(t)).join(""), Resources.utf8Encoding));
       await handle.sync();
     }
     finally {
@@ -119,12 +119,6 @@ export class RestoreJournal {
 
   public static async syncFolderAsync(folder: string): Promise<void> {
     await RestoreJournal.FOLDERS.syncAsync(folder);
-  }
-
-  private static async writeWholeAsync(handle: FileHandle, text: string): Promise<void> {
-    const bytes = Buffer.from(text, Resources.utf8Encoding);
-    for (let written = 0; written < bytes.length;)
-      written += (await handle.write(bytes, written)).bytesWritten;
   }
 
   private static lineOf(record: JournalRecord): string {
