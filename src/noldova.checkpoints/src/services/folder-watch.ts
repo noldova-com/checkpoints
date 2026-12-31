@@ -7,6 +7,7 @@
  */
 
 import "@noldova/context.core";
+import type { CaptureMode } from "@noldova/checkpoints.protocol";
 
 import type { WatchHandle } from "../models/watch-opener.ts";
 import { WatchedChanges } from "../models/watched-changes.ts";
@@ -18,6 +19,7 @@ import { RepositoryName } from "./repository-name.ts";
 // before that walk.
 export class FolderWatch {
   private base: string | null = null;
+  private baseMode: CaptureMode | null = null;
   private readonly changed: Set<string> = new Set();
   private closing: Promise<string | null> = Promise.resolve(null);
   private failure: string | null = null;
@@ -54,19 +56,25 @@ export class FolderWatch {
 
   // Takes the capture's checkpoint as the base once its index is written: a whole capture holds the folder as it walked
   // it, so only what changed since its walk began differs; one of given paths or with a turn's start keeps earlier copies
-  // or paths it didn't walk, so what differed before still may, and with no earlier base nothing is known. A capture
-  // whose walk a missed change may have passed takes no base.
-  public keep(checkpoint: string, isWhole: boolean): void {
+  // or paths it didn't walk, so what differed before still may, and with no earlier base nothing is known. One of
+  // given paths in another mode than the base leaves no base, since the rest of the folder was walked in the base's mode,
+  // which leaves out other paths. A capture whose walk a missed change may have passed takes no base.
+  public keep(checkpoint: string, isWhole: boolean, mode: CaptureMode): void {
     const since = this.sinceWalk ?? new Set<string>();
     const isMissed = this.isWalkMissed;
     this.end();
     if (this.isLost || isMissed || (!isWhole && Object.isNull(this.base)))
       return;
+    if (!isWhole && mode !== this.baseMode) {
+      this.forget();
+      return;
+    }
     if (isWhole)
       this.changed.clear();
     for (const path of since)
       this.changed.add(path);
     this.base = checkpoint;
+    this.baseMode = mode;
   }
 
   // Ends a capture that took no checkpoint; what changed meanwhile is already among the changes.
