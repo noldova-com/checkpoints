@@ -569,6 +569,8 @@ The restore writes only where the plan says, never through a link and never into
      A rollback puts a moved-aside item back the same way, and a folder by a rename after a check of the name, made again before each retry, since no other program's file can take a folder's place in a rename.
      A removal of a file or link the restore put in place, moved aside or staged looks again before each try that the item still is what the restore left, by its file id and content, or by its times where a stop may have left it part written: another program that held it may have saved it before it let go.
      One that isn't stays, or is kept among the files not put back.
+     An item put back or in place loses its other name only while both names still are what the restore left there; when its path holds something else by then, the item is kept.
+     Each try of a removal, a rename or a new folder also checks that the restored folder and the restore's own folder in it are the same ones: in another folder, a copy with the same names too, nothing is changed, and the restore is held up until the restored one is back.
      On Windows a new link is a file link or a folder link by what its target is from its new place, so a junction moved aside comes back as a folder link;
    - remove each folder the checkpoint doesn't hold, deepest first, once it is empty; one that isn't empty holds what another program wrote, and stays.
    A folder that holds a `.git` at any depth, or one above it, is never moved aside or removed, so a nested repository's folder stays with its `.git` even when the checkpoint holds none of its files ([A repository's folders](#a-repositorys-folders)).

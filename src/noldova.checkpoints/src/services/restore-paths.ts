@@ -58,9 +58,11 @@ export class RestorePaths {
     taken: new (relativePath: string) => RestoreStepException,
     created: (copy: BigIntStats) => Promise<void>,
     createLink: typeof link,
-    recorded: readonly (string | null)[]): Promise<void> {
+    recorded: readonly (string | null)[],
+    check: () => Promise<void>): Promise<void> {
     if (moving.isDirectory()) {
       await RestorePaths.retryAsync(relativePath, async () => {
+        await check();
         if (!Object.isNull(await RestorePaths.lstatAsync(to)))
           throw new taken(relativePath);
         await DiskFiles.promises.rename(from, to);
@@ -69,6 +71,7 @@ export class RestorePaths {
     }
     const own = [...recorded];
     const made = await RestorePaths.retryAsync(relativePath, async () => {
+      await check();
       const earlier = await RestorePaths.lstatAsync(to);
       if (!moving.isSymbolicLink() && !Object.isNull(earlier) && own.includes(RestorePaths.fileIdOf(earlier)) && await RestorePaths.isCutOffCopyAsync(to, earlier, from))
         await DiskFiles.promises.unlink(to);
@@ -81,8 +84,12 @@ export class RestorePaths {
     if (Object.isNull(there) || (!made && !await RestorePaths.isSameAsync(from, moving, to, there)))
       throw new taken(relativePath);
     await RestorePaths.retryAsync(relativePath, async () => {
+      await check();
       const left = await RestorePaths.lstatAsync(from);
-      if (!Object.isNull(left) && RestorePaths.fileIdOf(left) !== RestorePaths.fileIdOf(there) && !RestorePaths.isUnchanged(moving, left))
+      const placed = await RestorePaths.lstatAsync(to);
+      const isPlaced = !Object.isNull(placed) && RestorePaths.fileIdOf(placed) === RestorePaths.fileIdOf(there);
+      const isShared = !Object.isNull(left) && RestorePaths.fileIdOf(left) === RestorePaths.fileIdOf(there);
+      if (!isPlaced || (!isShared && !RestorePaths.isUnchanged(moving, left)))
         throw new taken(relativePath);
       await DiskFiles.promises.unlink(from);
     });

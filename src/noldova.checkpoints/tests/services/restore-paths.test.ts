@@ -30,6 +30,7 @@ describe("RestorePaths", { concurrency: true }, () => {
     return folder;
   };
   const taken = RestorePathInTheWayException;
+  const noCheckAsync = async (): Promise<void> => undefined;
   const noRecordAsync = async (): Promise<void> => undefined;
   const noHardLinksAsync = async (): Promise<void> => {
     throw new FailureFixture("EPERM: operation not permitted, link", "EPERM");
@@ -90,7 +91,7 @@ describe("RestorePaths", { concurrency: true }, () => {
     const staged = await lstat(path.join(folder, "staged"), { bigint: true });
     const copies: BigIntStats[] = [];
 
-    await RestorePaths.placeAsync("a.txt", path.join(folder, "staged"), staged, path.join(folder, "a.txt"), taken, async u => void copies.push(u), link, []);
+    await RestorePaths.placeAsync("a.txt", path.join(folder, "staged"), staged, path.join(folder, "a.txt"), taken, async u => void copies.push(u), link, [], noCheckAsync);
 
     assert.deepEqual(await readdir(folder), ["a.txt"]);
     assert.equal(RestorePaths.fileIdOf(await lstat(path.join(folder, "a.txt"), { bigint: true })), RestorePaths.fileIdOf(staged));
@@ -103,12 +104,12 @@ describe("RestorePaths", { concurrency: true }, () => {
     await writeFile(path.join(folder, "a.txt"), "another program's");
     const staged = await lstat(path.join(folder, "staged"), { bigint: true });
 
-    await assert.rejects(RestorePaths.placeAsync("a.txt", path.join(folder, "staged"), staged, path.join(folder, "a.txt"), taken, noRecordAsync, link, []),
+    await assert.rejects(RestorePaths.placeAsync("a.txt", path.join(folder, "staged"), staged, path.join(folder, "a.txt"), taken, noRecordAsync, link, [], noCheckAsync),
       new RestorePathInTheWayException("a.txt"));
     assert.equal(await readFile(path.join(folder, "a.txt"), "utf8"), "another program's");
 
     await link(path.join(folder, "staged"), path.join(folder, "b.txt"));
-    await RestorePaths.placeAsync("b.txt", path.join(folder, "staged"), staged, path.join(folder, "b.txt"), taken, noRecordAsync, link, []);
+    await RestorePaths.placeAsync("b.txt", path.join(folder, "staged"), staged, path.join(folder, "b.txt"), taken, noRecordAsync, link, [], noCheckAsync);
     assert.deepEqual((await readdir(folder)).sort(), ["a.txt", "b.txt"]);
   });
 
@@ -124,7 +125,7 @@ describe("RestorePaths", { concurrency: true }, () => {
     await RestorePaths.placeAsync("a.txt", path.join(folder, "staged"), staged, path.join(folder, "a.txt"), taken, async u => {
       copies.push(u);
       created.push((await lstat(path.join(folder, "a.txt"), { bigint: true })).size);
-    }, noHardLinksAsync, []);
+    }, noHardLinksAsync, [], noCheckAsync);
 
     const placed = await lstat(path.join(folder, "a.txt"), { bigint: true });
     assert.deepEqual(await readdir(folder), ["a.txt"]);
@@ -144,7 +145,7 @@ describe("RestorePaths", { concurrency: true }, () => {
       throw new Error("the journal can't be written");
     };
 
-    await assert.rejects(RestorePaths.placeAsync("a.txt", path.join(folder, "staged"), staged, path.join(folder, "a.txt"), taken, failingAsync, noHardLinksAsync, []),
+    await assert.rejects(RestorePaths.placeAsync("a.txt", path.join(folder, "staged"), staged, path.join(folder, "a.txt"), taken, failingAsync, noHardLinksAsync, [], noCheckAsync),
       (error: unknown) => error instanceof RestoreStepFailedException && error.path === "a.txt"
       && error.cause instanceof Error && error.cause.message === "the journal can't be written");
 
@@ -161,13 +162,13 @@ describe("RestorePaths", { concurrency: true }, () => {
     const copies: BigIntStats[] = [];
 
     for (const name of ["same-size.txt", "same-bytes.txt"])
-      await assert.rejects(RestorePaths.placeAsync(name, path.join(folder, "staged"), staged, path.join(folder, name), taken, async u => void copies.push(u), noHardLinksAsync, []),
+      await assert.rejects(RestorePaths.placeAsync(name, path.join(folder, "staged"), staged, path.join(folder, name), taken, async u => void copies.push(u), noHardLinksAsync, [], noCheckAsync),
         (error: unknown) => error instanceof RestorePathInTheWayException);
     assert.deepEqual([await readFile(path.join(folder, "same-size.txt"), "utf8"), await readFile(path.join(folder, "same-bytes.txt"), "utf8")], ["old", "new"]);
     assert.deepEqual(copies, []);
 
     const part = RestorePaths.fileIdOf(await lstat(path.join(folder, "part.txt"), { bigint: true }));
-    await RestorePaths.placeAsync("part.txt", path.join(folder, "staged"), staged, path.join(folder, "part.txt"), taken, noRecordAsync, noHardLinksAsync, [RestorePaths.fileIdOf(staged), part]);
+    await RestorePaths.placeAsync("part.txt", path.join(folder, "staged"), staged, path.join(folder, "part.txt"), taken, noRecordAsync, noHardLinksAsync, [RestorePaths.fileIdOf(staged), part], noCheckAsync);
     assert.deepEqual((await readdir(folder)).sort(), ["part.txt", "same-bytes.txt", "same-size.txt"]);
     assert.equal(await readFile(path.join(folder, "part.txt"), "utf8"), "new");
   });
@@ -179,7 +180,7 @@ describe("RestorePaths", { concurrency: true }, () => {
     const staged = await lstat(path.join(folder, "staged"), { bigint: true });
     const copy = RestorePaths.fileIdOf(await lstat(path.join(folder, "a.txt"), { bigint: true }));
 
-    await assert.rejects(RestorePaths.placeAsync("a.txt", path.join(folder, "staged"), staged, path.join(folder, "a.txt"), taken, noRecordAsync, noHardLinksAsync, [copy]),
+    await assert.rejects(RestorePaths.placeAsync("a.txt", path.join(folder, "staged"), staged, path.join(folder, "a.txt"), taken, noRecordAsync, noHardLinksAsync, [copy], noCheckAsync),
       (error: unknown) => error instanceof RestorePathInTheWayException);
     assert.deepEqual([await readFile(path.join(folder, "a.txt"), "utf8"), await readFile(path.join(folder, "staged"), "utf8")], ["new, changed since", "new"]);
   });
@@ -193,7 +194,7 @@ describe("RestorePaths", { concurrency: true }, () => {
       throw new FailureFixture("ENOSPC: no space left on device", "ENOSPC");
     };
 
-    await assert.rejects(RestorePaths.placeAsync("a.txt", path.join(folder, "staged"), staged, path.join(folder, "a.txt"), taken, failAsync, noHardLinksAsync, []));
+    await assert.rejects(RestorePaths.placeAsync("a.txt", path.join(folder, "staged"), staged, path.join(folder, "a.txt"), taken, failAsync, noHardLinksAsync, [], noCheckAsync));
 
     assert.deepEqual([await readFile(path.join(folder, "a.txt"), "utf8"), await readFile(path.join(folder, "staged"), "utf8")], ["another program's", "new"]);
   });
@@ -223,9 +224,9 @@ describe("RestorePaths", { concurrency: true }, () => {
     const staged = await lstat(path.join(folder, "staged"), { bigint: true });
 
     await symlink(Buffer.from([0x63, 0x61, 0x66, 0xe8]), path.join(folder, "other"));
-    await assert.rejects(RestorePaths.placeAsync("other", path.join(folder, "staged"), staged, path.join(folder, "other"), taken, noRecordAsync, link, []),
+    await assert.rejects(RestorePaths.placeAsync("other", path.join(folder, "staged"), staged, path.join(folder, "other"), taken, noRecordAsync, link, [], noCheckAsync),
       (error: unknown) => error instanceof RestorePathInTheWayException);
-    await RestorePaths.placeAsync("n", path.join(folder, "staged"), staged, path.join(folder, "n"), taken, noRecordAsync, link, []);
+    await RestorePaths.placeAsync("n", path.join(folder, "staged"), staged, path.join(folder, "n"), taken, noRecordAsync, link, [], noCheckAsync);
 
     assert.deepEqual(await readlink(path.join(folder, "n"), "buffer"), target);
   });
@@ -237,7 +238,7 @@ describe("RestorePaths", { concurrency: true }, () => {
     const fileId = RestorePaths.fileIdOf(await lstat(path.join(folder, "link"), { bigint: true }));
 
     await assert.rejects(RestorePaths.placeAsync("link", path.join(folder, "staged"), await lstat(path.join(folder, "staged"), { bigint: true }), path.join(folder, "link"),
-      taken, noRecordAsync, link, [fileId]), (error: unknown) => error instanceof RestorePathInTheWayException);
+      taken, noRecordAsync, link, [fileId], noCheckAsync), (error: unknown) => error instanceof RestorePathInTheWayException);
 
     assert.equal((await lstat(path.join(folder, "link"))).isFile(), true);
   });
@@ -250,7 +251,7 @@ describe("RestorePaths", { concurrency: true }, () => {
     };
 
     await assert.rejects(RestorePaths.placeAsync("a.txt", path.join(folder, "staged"), await lstat(path.join(folder, "staged"), { bigint: true }), path.join(folder, "a.txt"),
-      taken, noRecordAsync, otherVolumeAsync, []), (error: unknown) => error instanceof RestoreStepFailedException && error.message.includes("EXDEV"));
+      taken, noRecordAsync, otherVolumeAsync, [], noCheckAsync), (error: unknown) => error instanceof RestoreStepFailedException && error.message.includes("EXDEV"));
     assert.deepEqual(await readdir(folder), ["staged"]);
   });
 
@@ -262,7 +263,7 @@ describe("RestorePaths", { concurrency: true }, () => {
     };
 
     await assert.rejects(RestorePaths.placeAsync("a.txt", path.join(folder, "staged"), await lstat(path.join(folder, "staged"), { bigint: true }), path.join(folder, "a.txt"),
-      taken, noRecordAsync, failingAsync, []), (error: unknown) => error instanceof RestoreStepFailedException && error.message.includes("EIO"));
+      taken, noRecordAsync, failingAsync, [], noCheckAsync), (error: unknown) => error instanceof RestoreStepFailedException && error.message.includes("EIO"));
     assert.deepEqual(await readdir(folder), ["staged"]);
   });
 
@@ -277,7 +278,7 @@ describe("RestorePaths", { concurrency: true }, () => {
 
     for (const [staged, name] of [["staged-file", "file"], ["staged-dir", "dir-link"], ["staged-missing", "missing"]] as const) {
       const moving = await lstat(path.join(folder, staged), { bigint: true });
-      await RestorePaths.placeAsync(name, path.join(folder, staged), moving, path.join(folder, name), taken, async u => void copies.push(RestorePaths.fileIdOf(u)), link, []);
+      await RestorePaths.placeAsync(name, path.join(folder, staged), moving, path.join(folder, name), taken, async u => void copies.push(RestorePaths.fileIdOf(u)), link, [], noCheckAsync);
     }
 
     assert.deepEqual((await readdir(folder)).sort(), ["dir", "dir-link", "file", "missing", "target.txt"]);
@@ -295,11 +296,11 @@ describe("RestorePaths", { concurrency: true }, () => {
     const moving = await lstat(path.join(folder, "staged-file"), { bigint: true });
 
     for (const name of ["a.txt", "b"])
-      await assert.rejects(RestorePaths.placeAsync(name, path.join(folder, "staged-file"), moving, path.join(folder, name), taken, noRecordAsync, link, []),
+      await assert.rejects(RestorePaths.placeAsync(name, path.join(folder, "staged-file"), moving, path.join(folder, name), taken, noRecordAsync, link, [], noCheckAsync),
         (error: unknown) => error instanceof RestorePathInTheWayException);
     assert.deepEqual([await readFile(path.join(folder, "a.txt"), "utf8"), await readlink(path.join(folder, "b"))], ["another program's", "other.txt"]);
 
-    await RestorePaths.placeAsync("c", path.join(folder, "staged-file"), moving, path.join(folder, "c"), taken, noRecordAsync, link, []);
+    await RestorePaths.placeAsync("c", path.join(folder, "staged-file"), moving, path.join(folder, "c"), taken, noRecordAsync, link, [], noCheckAsync);
     assert.deepEqual((await readdir(folder)).sort(), ["a.txt", "b", "c", "target.txt"]);
   });
 
@@ -314,7 +315,7 @@ describe("RestorePaths", { concurrency: true }, () => {
       await symlink(path.join(folder, target), path.join(folder, name), kind);
     await rmdir(path.join(folder, "gone"));
     const placeAsync = async (staged: string, name: string): Promise<void> =>
-      await RestorePaths.placeAsync(name, path.join(folder, staged), await lstat(path.join(folder, staged), { bigint: true }), path.join(folder, name), taken, noRecordAsync, link, []);
+      await RestorePaths.placeAsync(name, path.join(folder, staged), await lstat(path.join(folder, staged), { bigint: true }), path.join(folder, name), taken, noRecordAsync, link, [], noCheckAsync);
 
     for (const name of ["taken.txt", "taken-link"])
       await assert.rejects(placeAsync("staged-taken", name), new RestorePathInTheWayException(name));
@@ -334,7 +335,7 @@ describe("RestorePaths", { concurrency: true }, () => {
     await symlink(path.join("target.txt", "under"), path.join(folder, "staged-under"), "file");
 
     for (const [staged, name] of [["staged-missing", "missing"], ["staged-under", "under"]] as const)
-      await RestorePaths.placeAsync(name, path.join(folder, staged), await lstat(path.join(folder, staged), { bigint: true }), path.join(folder, name), taken, noRecordAsync, link, []);
+      await RestorePaths.placeAsync(name, path.join(folder, staged), await lstat(path.join(folder, staged), { bigint: true }), path.join(folder, name), taken, noRecordAsync, link, [], noCheckAsync);
 
     assert.deepEqual(await Promise.all(["missing", "under"].map(u => readlink(path.join(folder, u)))), ["missing.txt", path.join("target.txt", "under")]);
     assert.deepEqual((await readdir(folder)).sort(), ["missing", "staged-file", "target.txt", "under"]);
@@ -349,7 +350,7 @@ describe("RestorePaths", { concurrency: true }, () => {
     const moving = await lstat(path.join(folder, "staged-closed"), { bigint: true });
 
     await AccessFixture.whileDeniedAsync(path.join(folder, "closed"), async () => {
-      await RestorePaths.placeAsync("link", path.join(folder, "staged-closed"), moving, path.join(folder, "link"), taken, noRecordAsync, link, []);
+      await RestorePaths.placeAsync("link", path.join(folder, "staged-closed"), moving, path.join(folder, "link"), taken, noRecordAsync, link, [], noCheckAsync);
     });
 
     assert.equal(await readlink(path.join(folder, "link")), path.join("closed", "secret.txt"));
@@ -364,7 +365,7 @@ describe("RestorePaths", { concurrency: true }, () => {
     await symlink("loop-a", path.join(folder, "staged-loop"), "file");
 
     await RestorePaths.placeAsync("link", path.join(folder, "staged-loop"), await lstat(path.join(folder, "staged-loop"), { bigint: true }), path.join(folder, "link"),
-      taken, noRecordAsync, link, []);
+      taken, noRecordAsync, link, [], noCheckAsync);
 
     assert.equal(await readlink(path.join(folder, "link")), "loop-a");
     assert.deepEqual((await readdir(folder)).sort(), ["link", "loop-a", "loop-b", "staged-file"]);
@@ -376,7 +377,7 @@ describe("RestorePaths", { concurrency: true }, () => {
     await symlink("x".repeat(300), path.join(folder, "staged-long"), "file");
 
     await assert.rejects(RestorePaths.placeAsync("link", path.join(folder, "staged-long"), await lstat(path.join(folder, "staged-long"), { bigint: true }),
-      path.join(folder, "link"), taken, noRecordAsync, link, []), (error: unknown) => error instanceof RestoreStepFailedException && error.path === "link"
+      path.join(folder, "link"), taken, noRecordAsync, link, [], noCheckAsync), (error: unknown) => error instanceof RestoreStepFailedException && error.path === "link"
       && error.cause instanceof Error && "code" in error.cause && error.cause.code === "ENAMETOOLONG");
     assert.deepEqual((await readdir(folder)).sort(), ["staged-file", "staged-long"]);
   });
@@ -388,13 +389,13 @@ describe("RestorePaths", { concurrency: true }, () => {
     await writeFile(path.join(folder, "staged"), "new");
     const aside = await lstat(path.join(folder, "aside"), { bigint: true });
 
-    await assert.rejects(RestorePaths.placeAsync("taken", path.join(folder, "aside"), aside, path.join(folder, "taken"), taken, noRecordAsync, link, []),
+    await assert.rejects(RestorePaths.placeAsync("taken", path.join(folder, "aside"), aside, path.join(folder, "taken"), taken, noRecordAsync, link, [], noCheckAsync),
       (error: unknown) => error instanceof RestorePathInTheWayException);
-    await RestorePaths.placeAsync("dir", path.join(folder, "aside"), aside, path.join(folder, "dir"), taken, noRecordAsync, link, []);
+    await RestorePaths.placeAsync("dir", path.join(folder, "aside"), aside, path.join(folder, "dir"), taken, noRecordAsync, link, [], noCheckAsync);
     assert.deepEqual((await readdir(folder)).sort(), ["dir", "staged", "taken"]);
 
     await assert.rejects(RestorePaths.placeAsync("missing/a.txt", path.join(folder, "staged"), await lstat(path.join(folder, "staged"), { bigint: true }),
-      path.join(folder, "missing", "a.txt"), taken, noRecordAsync, link, []), (error: unknown) => error instanceof RestoreStepFailedException && error.path === "missing/a.txt");
+      path.join(folder, "missing", "a.txt"), taken, noRecordAsync, link, [], noCheckAsync), (error: unknown) => error instanceof RestoreStepFailedException && error.path === "missing/a.txt");
   });
 
   it("gives up at once on a failure no retry helps", async () => {
