@@ -15,19 +15,18 @@ export class FolderQueue {
 
   // Runs an operation alone: after every one that came before it.
   public async runAsync<T>(identity: string, operation: () => Promise<T>, signal: AbortSignal): Promise<T> {
-    const before = this.turns.get(identity);
-    const previous = Object.isUndefined(before) ? Promise.resolve() : Promise.all([before.alone, ...before.shared]);
-    return await this.enterAsync(identity, previous, operation, signal, t => new FolderTurns(t, []));
+    const { alone, shared } = this.turnsOf(identity);
+    return await this.enterAsync(identity, Promise.all([alone, ...shared]), operation, signal, t => new FolderTurns(t, []));
   }
 
   // Runs an operation beside the others that share the folder: after the last one before it that runs alone.
   public async shareAsync<T>(identity: string, operation: () => Promise<T>, signal: AbortSignal): Promise<T> {
-    const { alone, shared } = this.turns.get(identity) ?? new FolderTurns(Promise.resolve(), []);
+    const { alone, shared } = this.turnsOf(identity);
     return await this.enterAsync(identity, alone, operation, signal, t => new FolderTurns(alone, [...shared, t]));
   }
 
   private async enterAsync<T>(identity: string, previous: Promise<unknown>, operation: () => Promise<T>, signal: AbortSignal,
-    turnsOf: (tail: Promise<unknown>) => FolderTurns): Promise<T> {
+    withTail: (tail: Promise<unknown>) => FolderTurns): Promise<T> {
     const { promise: cancelled, reject } = Promise.withResolvers<never>();
     const cancel = (): void => reject(signal.reason);
     const run = previous.then(() => {
@@ -36,7 +35,7 @@ export class FolderQueue {
       return operation();
     });
     const tail: Promise<unknown> = Promise.allSettled([run]).then(() => this.leave(identity, tail));
-    this.turns.set(identity, turnsOf(tail));
+    this.turns.set(identity, withTail(tail));
     if (signal.aborted)
       cancel();
     else
@@ -50,13 +49,15 @@ export class FolderQueue {
   }
 
   private leave(identity: string, tail: Promise<unknown>): void {
-    const turns = this.turns.get(identity);
-    if (Object.isUndefined(turns))
-      return;
-    const shared = turns.shared.filter(t => t !== tail);
-    if (shared.length === 0 && (turns.alone === tail || turns.shared.length > 0))
+    const { alone, shared } = this.turnsOf(identity);
+    const left = shared.filter(t => t !== tail);
+    if (left.length === 0 && (alone === tail || shared.length > 0))
       this.turns.delete(identity);
     else
-      this.turns.set(identity, new FolderTurns(turns.alone, shared));
+      this.turns.set(identity, new FolderTurns(alone, left));
+  }
+
+  private turnsOf(identity: string): FolderTurns {
+    return this.turns.get(identity) ?? new FolderTurns(Promise.resolve(), []);
   }
 }
