@@ -22,6 +22,13 @@ describe("FilesNotPutBack", { concurrency: true }, () => {
     assert.deepEqual(FilesNotPutBack.fromJson({ folder: "Files not put back", paths: ["images/map.png", "menu.html"] }), kept);
   });
 
+  it("names the restored folder itself as the current folder, and the files that stay in it", () => {
+    const stayed = new FilesNotPutBack(".", ["menu.html"]);
+
+    assert.deepEqual(FilesNotPutBack.fromJson(JSON.parse(JSON.stringify(stayed.toJson()))), stayed);
+    assert.throws(() => new FilesNotPutBack(".", ["./menu.html"]), new InvalidRelativePathException("./menu.html"));
+  });
+
   it("refuses a folder or a file whose path leaves the folder", () => {
     assert.throws(() => new FilesNotPutBack("../a", []), new InvalidRelativePathException("../a"));
     assert.throws(() => new FilesNotPutBack("a", ["b//c"]), new InvalidRelativePathException("b//c"));

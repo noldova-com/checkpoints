@@ -145,9 +145,9 @@ export class RestoreRollback {
         const there = await RestorePaths.lstatAsync(location);
         if (Object.isNull(there) || RestorePaths.fileIdOf(there) !== record.fileId)
           return;
-        await run.guard.checkAsync(step.path);
         if (!await RestoreRollback.isAsPlacedAsync(run, step, records, there))
           throw new RestorePathChangedException(step.path);
+        await run.guard.checkAsync(step.path);
         await DiskFiles.promises.unlink(location);
       });
     }
@@ -203,16 +203,18 @@ export class RestoreRollback {
     const moving = await RestorePaths.lstatAsync(from);
     if (Object.isNull(moving))
       throw new StagedFileMissingException(step.path);
-    await run.guard.checkAsync(step.path);
     await RestorePaths.placeAsync(step.path, from, moving, run.locationOf(step.path), RestorePathOccupiedException,
-      (copy, isFinished) => run.journal.appendAsync(JournalRecord.ofCopy(type, step.index, RestorePaths.fileIdOf(copy), isFinished)), this.hardLinkAsync, RestoreRun.copiesOf(records, step.index, [type]));
+      (copy, isFinished) => run.journal.appendAsync(JournalRecord.ofCopy(type, step.index, RestorePaths.fileIdOf(copy), isFinished)),
+      this.hardLinkAsync, RestoreRun.copiesOf(records, step.index, [type]), () => run.checkAsync(step.path));
     await run.guard.checkAsync(step.path);
   }
 
   private static async makeFolderAsync(run: RestoreRun, relativePath: string): Promise<void> {
     await run.journal.appendAsync(JournalRecord.ofPath(JournalRecordType.Made, relativePath));
-    await run.guard.checkAsync(relativePath);
-    await RestorePaths.retryAsync(relativePath, () => DiskFiles.promises.mkdir(run.locationOf(relativePath)));
+    await RestorePaths.retryAsync(relativePath, async () => {
+      await run.guard.checkAsync(relativePath);
+      await DiskFiles.promises.mkdir(run.locationOf(relativePath));
+    });
     await run.guard.renewAsync(relativePath);
   }
 
@@ -275,7 +277,9 @@ export class RestoreRollback {
     if (!RestorePaths.isFolder(await RestorePaths.lstatAsync(run.locationOf(run.script.staging)))) {
       await run.guard.checkAsync(run.script.staging);
       await DiskFiles.promises.mkdir(run.locationOf(run.script.staging));
+      await run.guard.renewAsync(run.script.staging);
     }
+    await run.guard.checkFolderAsync(run.script.staging);
     await Promise.all(blobs.map(t => DiskFiles.promises.rm(t.location, { force: true })));
     await this.stager.stageAsync(run.store, blobs);
   }

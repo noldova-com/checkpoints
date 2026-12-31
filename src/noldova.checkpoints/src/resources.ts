@@ -106,6 +106,7 @@ export class Resources {
   public static readonly createdRecord: string = "Created";
   public static readonly createField: string = "create";
   public static readonly cruftRepackPhase: string = "cruft repack";
+  public static readonly currentFolderName: string = ".";
   public static readonly daemonRunArgument: string = "run";
   public static readonly databaseExtension: string = ".sqlite";
   public static readonly databaseFileSuffixes: readonly string[] = ["", "-wal", "-shm", "-journal"];

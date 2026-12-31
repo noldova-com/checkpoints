@@ -33,13 +33,16 @@ export class RestoreLeftovers {
     let to = RestoreLeftovers.keptAt(run, 1, relativePath);
     for (let folder = 2; !await RestoreLeftovers.isFreeAsync(to); folder++)
       to = RestoreLeftovers.keptAt(run, folder, relativePath);
-    await RestorePaths.retryAsync(relativePath, () => DiskFiles.promises.rename(location, to));
+    await RestoreLeftovers.removeAsync(run, relativePath, () => DiskFiles.promises.rename(location, to));
   }
 
   // Keeps the item at a location if there is one, but for folders with nothing in them, which it removes.
   public static async keepAnyAsync(run: RestoreRun, relativePath: string, location: string): Promise<void> {
     const stats = await RestorePaths.lstatAsync(location);
-    if (Object.isNull(stats) || (RestorePaths.isFolder(stats) && await RestoreLeftovers.removeEmptyAsync(relativePath, location)))
+    if (Object.isNull(stats))
+      return;
+    await run.guard.checkFolderAsync(run.script.staging, relativePath);
+    if (RestorePaths.isFolder(stats) && await RestoreLeftovers.removeEmptyAsync(run, relativePath, location))
       return;
     await RestoreLeftovers.keepAsync(run, relativePath, location);
   }
@@ -55,10 +58,12 @@ export class RestoreLeftovers {
   }
 
   // The folders of files not put back that moved out, now or before a stop, and the files in each. One that can't be listed is
-  // still named.
+  // still named. After an undo the restored folder itself comes last, with the files that stay in it though nothing was there before.
   public static async listAsync(run: RestoreRun): Promise<readonly FilesNotPutBack[]> {
-    return await Promise.all((await RestoreLeftovers.movedOutAsync(run)).map(async t =>
+    const folders = await Promise.all((await RestoreLeftovers.movedOutAsync(run)).map(async t =>
       new FilesNotPutBack(t, await Failures.recoverAsync(RestoreLeftovers.filesOfAsync(run.locationOf(t)), u => u instanceof Error, []))));
+    const stayed = await RestoreLeftovers.stayedAsync(run);
+    return stayed.length === 0 ? folders : [...folders, new FilesNotPutBack(Resources.currentFolderName, stayed)];
   }
 
   // The folders at a folder's root that may be a restore's own, told by their names, for when no journal says which one is.
@@ -80,8 +85,8 @@ export class RestoreLeftovers {
     const staging = run.script.staging;
     if (!RestorePaths.isFolder(await RestorePaths.lstatAsync(run.locationOf(staging))))
       return;
-    await RestorePaths.retryAsync(staging, () => DiskFiles.promises.rm(RestoreMark.locationOf(run.folder, run.script), { force: true }));
-    await RestorePaths.retryAsync(staging, () => DiskFiles.promises.rmdir(run.locationOf(staging)));
+    await RestoreLeftovers.removeAsync(run, staging, () => DiskFiles.promises.rm(RestoreMark.locationOf(run.folder, run.script), { force: true }));
+    await RestoreLeftovers.removeAsync(run, staging, () => DiskFiles.promises.rmdir(run.locationOf(staging)));
   }
 
   // Empties the restore's own folder but for its mark, as endAsync does, so what may not be lost is out of it.
@@ -92,7 +97,8 @@ export class RestoreLeftovers {
     for (const step of run.script.steps) {
       if (!Object.isNull(step.aside)) {
         await RestoreLeftovers.keepAnyAsync(run, step.path, run.locationOf(step.aside));
-        await RestorePaths.retryAsync(step.path, () => DiskFiles.promises.rm(run.locationOf(`${step.readAside()}${Resources.temporarySuffix}`), { force: true }));
+        await RestoreLeftovers.removeAsync(run, step.path, () =>
+          DiskFiles.promises.rm(run.locationOf(`${step.readAside()}${Resources.temporarySuffix}`), { force: true }));
       }
       if (!Object.isNull(step.stage))
         await RestoreLeftovers.endStageAsync(run, step, run.locationOf(step.stage), isWritten);
@@ -105,6 +111,14 @@ export class RestoreLeftovers {
       await RestoreLeftovers.moveOutAsync(run, run.locationOf(RelativePath.join(staging, name)));
   }
 
+  // Removes something from the restore's own folder, which each try checks to be that folder still.
+  private static async removeAsync(run: RestoreRun, relativePath: string, remove: () => Promise<void>): Promise<void> {
+    await RestorePaths.retryAsync(relativePath, async () => {
+      await run.guard.checkFolderAsync(run.script.staging, relativePath);
+      await remove();
+    });
+  }
+
   private static keptAt(run: RestoreRun, folder: number, relativePath: string): string {
     return RestorePaths.locationOf(run.locationOf(RelativePath.join(run.script.staging, Resources.formatNotPutBack(folder))), relativePath);
   }
@@ -112,6 +126,32 @@ export class RestoreLeftovers {
   private static async isFreeAsync(location: string): Promise<boolean> {
     return await Failures.recoverAsync(DiskFiles.promises.mkdir(path.dirname(location), { recursive: true }).then(async () => Object.isNull(await RestorePaths.lstatAsync(location))),
       t => Failures.hasCode(t, Resources.takenCodes), false);
+  }
+
+  // The files another program saved, before the restore was undone, at paths the restore had put something and that held nothing before it.
+  // What is still the restore's own isn't one, nor is a file put back that the system also finds there, as under a name in other letter case.
+  private static async stayedAsync(run: RestoreRun): Promise<readonly string[]> {
+    if (!run.journal.records.some(t => t.type === JournalRecordType.RollingBack))
+      return [];
+    const placed = run.journal.records.filter(t => t.type === JournalRecordType.Placing || t.type === JournalRecordType.Placed);
+    const back = new Set<string>();
+    for (const step of run.script.asideOrder) {
+      const stats = await RestorePaths.lstatAsync(run.locationOf(step.path));
+      if (!Object.isNull(stats))
+        back.add(RestorePaths.fileIdOf(stats));
+    }
+    const stayed: string[] = [];
+    for (const step of run.script.steps.filter(t => Object.isNull(t.aside) && placed.some(u => u.step === t.index))) {
+      const location = run.locationOf(step.path);
+      const there = await RestorePaths.lstatAsync(location);
+      if (Object.isNull(there) || RestorePaths.isFolder(there) || back.has(RestorePaths.fileIdOf(there)))
+        continue;
+      const isOwn = placed.some(t => t.step === step.index && t.fileId === RestorePaths.fileIdOf(there)) &&
+        await RestorePaths.holdsAsync(location, step.objectId, step.kind === PathKind.Link);
+      if (!isOwn)
+        stayed.push(step.path);
+    }
+    return stayed.sort();
   }
 
   // The journal names a folder before it moves out, so the one there counts only while it is that folder.
@@ -135,14 +175,14 @@ export class RestoreLeftovers {
     return path.relative(location, path.join(entry.parentPath, entry.name)).split(path.sep).join(Resources.relativePathSeparator);
   }
 
-  private static async removeEmptyAsync(relativePath: string, location: string): Promise<boolean> {
+  private static async removeEmptyAsync(run: RestoreRun, relativePath: string, location: string): Promise<boolean> {
     const entries = await DiskFiles.promises.readdir(location, { recursive: true, withFileTypes: true });
     if (entries.some(t => !t.isDirectory()))
       return false;
     const folders = entries.map(t => RestoreLeftovers.pathOf(location, t));
     for (const folder of DepthOrder.DeepestFirst.sort(folders))
-      await RestorePaths.retryAsync(relativePath, () => DiskFiles.promises.rmdir(RestorePaths.locationOf(location, folder)));
-    await RestorePaths.retryAsync(relativePath, () => DiskFiles.promises.rmdir(location));
+      await RestoreLeftovers.removeAsync(run, relativePath, () => DiskFiles.promises.rmdir(RestorePaths.locationOf(location, folder)));
+    await RestoreLeftovers.removeAsync(run, relativePath, () => DiskFiles.promises.rmdir(location));
     return true;
   }
 
@@ -155,9 +195,12 @@ export class RestoreLeftovers {
     const isRemoved = await RestorePaths.retryAsync(step.path, async () => {
       const staged = await RestorePaths.lstatAsync(stage);
       const there = await RestorePaths.lstatAsync(run.locationOf(step.path));
-      const isLinked = !Object.isNull(there) && !Object.isNull(staged) && RestorePaths.fileIdOf(there) === RestorePaths.fileIdOf(staged);
+      if (Object.isNull(staged) || RestorePaths.fileIdOf(staged) !== RestorePaths.fileIdOf(found))
+        return false;
+      const isLinked = !Object.isNull(there) && RestorePaths.fileIdOf(there) === RestorePaths.fileIdOf(staged);
       if (!isLinked && !await (isWritten ? RestorePaths.holdsAsync(stage, step.objectId, step.kind === PathKind.Link) : RestorePaths.isUnchanged(found, staged)))
         return false;
+      await run.guard.checkFolderAsync(run.script.staging, step.path);
       await DiskFiles.promises.unlink(stage);
       return true;
     });
@@ -166,15 +209,15 @@ export class RestoreLeftovers {
   }
 
   private static async moveOutAsync(run: RestoreRun, kept: string): Promise<void> {
-    if (await RestoreLeftovers.removeEmptyAsync(Resources.formatNotPutBack(1), kept))
+    if (await RestoreLeftovers.removeEmptyAsync(run, Resources.formatNotPutBack(1), kept))
       return;
     let folder = 1;
     while (!Object.isNull(await RestorePaths.lstatAsync(run.locationOf(Resources.formatNotPutBack(folder)))))
       folder++;
     const stats = await DiskFiles.promises.lstat(kept, { bigint: true });
     await run.journal.appendAsync(JournalRecord.movedOut(Resources.formatNotPutBack(folder), RestorePaths.fileIdOf(stats)));
-    await run.guard.checkAsync(Resources.formatNotPutBack(folder));
-    await RestorePaths.retryAsync(Resources.formatNotPutBack(folder), () => DiskFiles.promises.rename(kept, run.locationOf(Resources.formatNotPutBack(folder))));
+    await RestoreLeftovers.removeAsync(run, Resources.formatNotPutBack(folder), () =>
+      DiskFiles.promises.rename(kept, run.locationOf(Resources.formatNotPutBack(folder))));
     await RestoreJournal.syncFolderAsync(run.folder);
   }
 }

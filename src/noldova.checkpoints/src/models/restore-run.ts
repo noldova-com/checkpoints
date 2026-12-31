@@ -67,6 +67,13 @@ export class RestoreRun {
     return copies;
   }
 
+  // Checks the folders of a change between a path and the restore's own folder. A change that is tried again checks them before each try,
+  // since another folder, even a copy with the same names, may have taken their place between two.
+  public async checkAsync(relativePath: string): Promise<void> {
+    await this.guard.checkFolderAsync(this.script.staging, relativePath);
+    await this.guard.checkAsync(relativePath);
+  }
+
   public locationOf(relativePath: string): string {
     return RestorePaths.locationOf(this.folder, relativePath);
   }

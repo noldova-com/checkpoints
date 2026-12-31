@@ -3274,7 +3274,8 @@ export declare class RestoreResult {
 
   /**
    * The folders the restore made for what it couldn't put in its place, such as the earlier version of a file another program
-   * wrote meanwhile, and the files in each; empty when there are none, as nearly always. The wire form holds the field only
+   * wrote meanwhile, and the files in each, and the restored folder itself, as `.`, with each file another program saved while the restore
+   * was undone where nothing was before it; empty when there are none, as nearly always. The wire form holds the field only
    * when it isn't empty, so a caller from before it was added still reads every other result.
    */
   public readonly notPutBack: readonly FilesNotPutBack[];
@@ -3828,11 +3829,13 @@ export declare class DeleteFolderResult {
 }
 
 /**
- * A folder a restore made in the restored folder for what it couldn't put in its place, and the files in it.
+ * A folder a restore made in the restored folder for what it couldn't put in its place, and the files in it; or the restored folder itself,
+ * and the files another program saved there while the restore was undone, at paths that held nothing before the restore.
  */
 export declare class FilesNotPutBack {
   /**
-   * The folder's path, relative to the restored folder: `Files not put back`, or that with a number when the name was taken.
+   * The folder's path, relative to the restored folder: `Files not put back`, or that with a number when the name was taken. It is `.` for
+   * the restored folder itself: the restore left those files where they are, and nothing is to be put back for them.
    */
   public readonly folder: string;
 
@@ -3843,8 +3846,8 @@ export declare class FilesNotPutBack {
   public readonly paths: readonly string[];
 
   /**
-   * @param folder The folder's path, relative to the restored folder.
-   * @param paths The path each file or link in it had, relative to the restored folder.
+   * @param folder The folder's path, relative to the restored folder, or `.` for that folder itself.
+   * @param paths The path each file or link in it had, or has when the folder is `.`, relative to the restored folder.
    * @throws {ProtocolException} Thrown synchronously when a path isn't one inside a folder.
    * @example
    * ```ts

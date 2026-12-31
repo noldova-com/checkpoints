@@ -569,6 +569,8 @@ The restore writes only where the plan says, never through a link and never into
      A rollback puts a moved-aside item back the same way, and a folder by a rename after a check of the name, made again before each retry, since no other program's file can take a folder's place in a rename.
      A removal of a file or link the restore put in place, moved aside or staged looks again before each try that the item still is what the restore left, by its file id and content, or by its times where a stop may have left it part written: another program that held it may have saved it before it let go.
      One that isn't stays, or is kept among the files not put back.
+     An item put back or in place loses its other name only while both names still are what the restore left there; when its path holds something else by then, the item is kept.
+     Each try of a removal, a rename or a new folder also checks that the restored folder and the restore's own folder in it are the same ones: in another folder, a copy with the same names too, nothing is changed, and the restore is held up until the restored one is back.
      On Windows a new link is a file link or a folder link by what its target is from its new place, so a junction moved aside comes back as a folder link;
    - remove each folder the checkpoint doesn't hold, deepest first, once it is empty; one that isn't empty holds what another program wrote, and stays.
    A folder that holds a `.git` at any depth, or one above it, is never moved aside or removed, so a nested repository's folder stays with its `.git` even when the checkpoint holds none of its files ([A repository's folders](#a-repositorys-folders)).
@@ -664,6 +666,7 @@ A restore, its finish at a later operation and its rollback never delete or over
 - An item that can't be moved there stays where it is, with the journal, and the folder is held up; nothing is deleted.
 - A restore stopped before its journal was marked as applying had moved nothing, and its staged items may be cut off, so those are removed without a compare; anything else in its folder is kept.
 - The result of a restore names each such folder and the files in it, whether the restore finished or rolled back.
+  A restore that rolled back also names, in the restored folder itself, as `.`, each file another program saved at a path that held nothing before the restore: it stays there, and nothing waits to be put back for it.
   `checkpoints.filesNotPutBack` tells the same, before the journal is removed, also when a later operation finishes or undoes the restore: a stop could keep the result from its caller.
   The journal records the folder, with its file id, before it moves out, so a stop in between loses neither the item nor the report; the report can then come twice.
 - A listener a runtime part gave `onFilesNotPutBack` is told the same, and never holds the folder up: the restore ends, and the folder's calls go on, while the listener works or after it failed.
