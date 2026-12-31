@@ -19,7 +19,7 @@ import { StagedFileMissingException } from "../exceptions/staged-file-missing.ex
 import { EntryKind } from "../models/entry-kind.ts";
 import { JournalRecordType } from "../models/journal-record-type.ts";
 import { JournalRecord } from "../models/journal-record.ts";
-import type { RestoreRun } from "../models/restore-run.ts";
+import { RestoreRun } from "../models/restore-run.ts";
 import type { RestoreScript } from "../models/restore-script.ts";
 import type { ScriptStep } from "../models/script-step.ts";
 import { WalkedEntry } from "../models/walked-entry.ts";
