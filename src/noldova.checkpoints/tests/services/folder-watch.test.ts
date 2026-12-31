@@ -9,6 +9,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
+import { CaptureMode } from "@noldova/checkpoints.protocol";
+
 import { WatchedChanges } from "../../src/models/watched-changes.ts";
 import { FolderWatch } from "../../src/services/folder-watch.ts";
 import { ClosedWatch } from "../fixtures/fsmonitor-watch.fixture.ts";
@@ -22,7 +24,7 @@ describe("FolderWatch", { concurrency: true }, () => {
 
     watch.begin();
     watch.note("during.txt");
-    watch.keep("c1", true);
+    watch.keep("c1", true, CaptureMode.EveryFile);
     watch.note("after.txt");
 
     assert.deepEqual(watch.changes(), new WatchedChanges("c1", ["during.txt", "after.txt"]));
@@ -31,20 +33,41 @@ describe("FolderWatch", { concurrency: true }, () => {
   it("keeps what changed before a capture of given paths or with a turn's start, and takes its checkpoint as the base", () => {
     const watch = new FolderWatch("/folder");
     watch.begin();
-    watch.keep("c1", true);
+    watch.keep("c1", true, CaptureMode.EveryFile);
     watch.note("a.txt");
 
     watch.begin();
     watch.note("b.txt");
-    watch.keep("c2", false);
+    watch.keep("c2", false, CaptureMode.EveryFile);
 
     assert.deepEqual(watch.changes(), new WatchedChanges("c2", ["a.txt", "b.txt"]));
+  });
+
+  it("forgets its base after a capture of given paths in another mode, until the next whole capture names one", () => {
+    const watch = new FolderWatch("/folder");
+    watch.begin();
+    watch.keep("c1", true, CaptureMode.IgnoreFiles);
+    watch.note("a.txt");
+
+    watch.begin();
+    watch.keep("c2", false, CaptureMode.EveryFile);
+    assert.equal(watch.changes(), null);
+    watch.begin();
+    watch.keep("c3", false, CaptureMode.EveryFile);
+    assert.equal(watch.changes(), null);
+
+    watch.begin();
+    watch.keep("c4", true, CaptureMode.EveryFile);
+    watch.begin();
+    watch.note("b.txt");
+    watch.keep("c5", false, CaptureMode.EveryFile);
+    assert.deepEqual(watch.changes(), new WatchedChanges("c5", ["b.txt"]));
   });
 
   it("takes no base from a capture of given paths when it had none", () => {
     const watch = new FolderWatch("/folder");
     watch.begin();
-    watch.keep("c1", false);
+    watch.keep("c1", false, CaptureMode.EveryFile);
 
     assert.equal(watch.changes(), null);
   });
@@ -52,13 +75,13 @@ describe("FolderWatch", { concurrency: true }, () => {
   it("keeps the base and what changed when a capture ends without a checkpoint", () => {
     const watch = new FolderWatch("/folder");
     watch.begin();
-    watch.keep("c1", true);
+    watch.keep("c1", true, CaptureMode.EveryFile);
     watch.begin();
     watch.note("a.txt");
     watch.end();
     assert.deepEqual(watch.changes(), new WatchedChanges("c1", ["a.txt"]));
 
-    watch.keep("c2", true);
+    watch.keep("c2", true, CaptureMode.EveryFile);
 
     assert.deepEqual(watch.changes(), new WatchedChanges("c2", []));
     watch.note("b.txt");
@@ -70,17 +93,17 @@ describe("FolderWatch", { concurrency: true }, () => {
     const handle = new CountedHandle();
     watch.attach(handle);
     watch.begin();
-    watch.keep("c1", true);
+    watch.keep("c1", true, CaptureMode.EveryFile);
     watch.note("a.txt");
 
     watch.note(null);
     const forgotten = watch.changes();
     watch.begin();
-    watch.keep("c2", false);
+    watch.keep("c2", false, CaptureMode.EveryFile);
     const afterPartial = watch.changes();
     watch.begin();
     watch.note("b.txt");
-    watch.keep("c3", true);
+    watch.keep("c3", true, CaptureMode.EveryFile);
 
     assert.deepEqual([forgotten, afterPartial], [null, null]);
     assert.deepEqual(watch.changes(), new WatchedChanges("c3", ["b.txt"]));
@@ -91,15 +114,15 @@ describe("FolderWatch", { concurrency: true }, () => {
   it("takes no base from a whole capture whose walk a change with no path came during", () => {
     const watch = new FolderWatch("/folder");
     watch.begin();
-    watch.keep("c1", true);
+    watch.keep("c1", true, CaptureMode.EveryFile);
 
     watch.begin();
     watch.note(null);
     watch.note("a.txt");
-    watch.keep("c2", true);
+    watch.keep("c2", true, CaptureMode.EveryFile);
     const missed = watch.changes();
     watch.begin();
-    watch.keep("c3", true);
+    watch.keep("c3", true, CaptureMode.EveryFile);
 
     assert.equal(missed, null);
     assert.deepEqual(watch.changes(), new WatchedChanges("c3", []));
@@ -111,13 +134,13 @@ describe("FolderWatch", { concurrency: true }, () => {
       const handle = new CountedHandle();
       watch.attach(handle);
       watch.begin();
-      watch.keep("c1", true);
+      watch.keep("c1", true, CaptureMode.EveryFile);
 
       watch.note(change);
       const forgotten = watch.changes();
       watch.note("a.txt");
       watch.begin();
-      watch.keep("c2", true);
+      watch.keep("c2", true, CaptureMode.EveryFile);
 
       assert.deepEqual([forgotten, watch.isLive, handle.closed, watch.changes()], [null, true, 0, new WatchedChanges("c2", [])]);
     }
@@ -128,13 +151,13 @@ describe("FolderWatch", { concurrency: true }, () => {
     const handle = new CountedHandle();
     watch.attach(handle);
     watch.begin();
-    watch.keep("c1", true);
+    watch.keep("c1", true, CaptureMode.EveryFile);
 
     watch.fail("first");
     watch.fail("second");
     watch.note("a.txt");
     watch.begin();
-    watch.keep("c2", true);
+    watch.keep("c2", true, CaptureMode.EveryFile);
 
     assert.deepEqual([watch.isLive, watch.endReason, watch.changes(), handle.closed], [false, "first", null, 1]);
   });
@@ -153,7 +176,7 @@ describe("FolderWatch", { concurrency: true }, () => {
     watch.attach(handle);
     handle.held.push("held.txt");
     watch.begin();
-    watch.keep("c1", true);
+    watch.keep("c1", true, CaptureMode.EveryFile);
 
     await watch.flushAsync();
     const changes = watch.changes();
@@ -177,7 +200,7 @@ describe("FolderWatch", { concurrency: true }, () => {
   it("leaves out a change inside a repository's .git", () => {
     const watch = new FolderWatch("/folder");
     watch.begin();
-    watch.keep("c1", true);
+    watch.keep("c1", true, CaptureMode.EveryFile);
 
     watch.note(".git/index");
     watch.note("vendor/lib/.git/HEAD");

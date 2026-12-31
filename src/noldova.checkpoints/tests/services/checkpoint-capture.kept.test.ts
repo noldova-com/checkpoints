@@ -42,4 +42,23 @@ describe("CheckpointCapture's kept paths", () => {
       WatchedPreview.keptOf(watchedOne.id, ["build", "sub/build"]), WatchedPreview.keptOf(given.id, ["sub/build"]), WatchedPreview.keptOf(again.id, ["sub/build"])]);
     assert.deepEqual(watched.methods(), ["walk", "watched walk", "walk", "walk"]);
   });
+
+  it("carries nothing over to a capture of given paths in another mode, whose walk elsewhere left out other paths", async t => {
+    const watched = await WatchedPreview.startAsync(t);
+    const { harness } = watched;
+    await harness.writeAsync(".gitignore", "build/\n");
+    await harness.writeAsync("a.txt", "alpha");
+    await harness.writeAsync("build/o.bin", "o");
+    const whole = await watched.captureAsync();
+    const wholeKept = await watched.readKeptAsync();
+    harness.context.settings.write("checkpoints.followIgnoreFiles", false);
+
+    await watched.captureAsync(["a.txt"]);
+    const givenKept = await watched.readKeptAsync();
+    const again = await watched.captureAsync();
+
+    assert.equal(wholeKept["checkpoint"], whole.id);
+    assert.deepEqual(givenKept, wholeKept);
+    assert.equal((await watched.readKeptAsync())["checkpoint"], again.id);
+  });
 });
