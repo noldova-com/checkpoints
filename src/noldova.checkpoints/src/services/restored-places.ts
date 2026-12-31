@@ -16,14 +16,15 @@ import { RelativePath } from "./relative-path.ts";
 import { RestorePaths } from "./restore-paths.ts";
 
 // Tells where on the disk the paths of a restore's script are now. A folder the restore gave another name, in other letter case, may have its
-// old one back, wherever an undo came to, so each folder is looked up once, from the top.
+// old one back, wherever an undo came to, so each folder is looked up once, from the top. Where the system tells the names apart, a folder
+// in another one with a new name was moved there, so it may also be back in the old one.
 export class RestoredPlaces {
-  private readonly oldNames: ReadonlyMap<string, string>;
+  private readonly oldPaths: ReadonlyMap<string, string>;
   private readonly places: Map<string, string | null> = new Map([["", ""]]);
   private readonly run: RestoreRun;
 
   public constructor(run: RestoreRun) {
-    this.oldNames = new Map(run.journal.records.filter(t => t.type === JournalRecordType.Renamed).map(t => [t.readPath(), path.posix.basename(t.readFrom())]));
+    this.oldPaths = new Map(run.journal.records.filter(t => t.type === JournalRecordType.Renamed).map(t => [t.readPath(), t.readFrom()]));
     this.run = run;
   }
 
@@ -37,16 +38,26 @@ export class RestoredPlaces {
     const known = this.places.get(relativePath);
     if (!Object.isUndefined(known))
       return known;
-    const named = await this.findAsync(relativePath);
-    const place = Object.isNull(named) ? null : await this.nowAsync(relativePath, named);
+    const place = await this.lookUpAsync(relativePath);
     this.places.set(relativePath, place);
     return place;
   }
 
-  private async nowAsync(relativePath: string, named: string): Promise<string | null> {
-    const oldName = this.oldNames.get(relativePath);
-    const isRenamedBack = !Object.isUndefined(oldName) && !await RestorePaths.hasExactNameAsync(this.run.locationOf(named));
-    const place = isRenamedBack ? RelativePath.join(RelativePath.parentOf(named), oldName) : named;
-    return RestorePaths.isFolder(await RestorePaths.lstatAsync(this.run.locationOf(place))) ? place : null;
+  private async lookUpAsync(relativePath: string): Promise<string | null> {
+    const named = await this.findAsync(relativePath);
+    const oldPath = this.oldPaths.get(relativePath);
+    if (Object.isUndefined(oldPath))
+      return await this.isFolderAsync(named) ? named : null;
+    const beside = Object.isNull(named) ? null : RelativePath.join(RelativePath.parentOf(named), path.posix.basename(oldPath));
+    let place: string | null = null;
+    for (const candidate of [named, beside, await this.findAsync(oldPath)])
+      if (Object.isNull(place) && !Object.isNull(candidate) && await this.isFolderAsync(candidate) &&
+        await RestorePaths.hasExactNameAsync(this.run.locationOf(candidate)))
+        place = candidate;
+    return place;
+  }
+
+  private async isFolderAsync(relativePath: string | null): Promise<boolean> {
+    return !Object.isNull(relativePath) && RestorePaths.isFolder(await RestorePaths.lstatAsync(this.run.locationOf(relativePath)));
   }
 }
