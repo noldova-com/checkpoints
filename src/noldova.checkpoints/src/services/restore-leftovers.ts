@@ -6,7 +6,7 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import type { Dirent } from "node:fs";
+import type { BigIntStats, Dirent } from "node:fs";
 import path from "node:path";
 
 import "@noldova/context.core";

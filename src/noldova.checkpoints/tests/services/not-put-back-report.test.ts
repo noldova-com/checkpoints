@@ -107,7 +107,8 @@ describe("NotPutBackReport", { concurrency: true }, () => {
     report.listen(() => Promise.reject(new Error("Refused.")));
 
     await report.tellAsync(new FilesNotPutBackEvent("project-1", [folder, stayed("b.txt")]));
-    await report.tellAsync(new FilesNotPutBackEvent("project-1", [stayed("a.txt", "b.txt")]));
+    await report.tellAsync(new FilesNotPutBackEvent("project-1", [stayed("a.txt")]));
+    await report.tellAsync(new FilesNotPutBackEvent("project-1", [stayed("a.txt")]));
     const { promise: heard, resolve: hear } = Promise.withResolvers<FilesNotPutBackEvent>();
     reportOf(root).listen(hear);
 
