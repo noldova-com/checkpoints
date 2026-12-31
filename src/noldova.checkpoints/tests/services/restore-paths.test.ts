@@ -194,7 +194,7 @@ describe("RestorePaths", { concurrency: true }, () => {
     const placeAsync = async (content: string): Promise<void> => {
       await writeFile(path.join(folder, "a.txt"), content);
       const copy = RestorePaths.fileIdOf(await lstat(path.join(folder, "a.txt"), { bigint: true }));
-      await RestorePaths.placeAsync("a.txt", path.join(folder, "staged"), staged, path.join(folder, "a.txt"), taken, noRecordAsync, noHardLinksAsync, new Map([[copy, true]]));
+      await RestorePaths.placeAsync("a.txt", path.join(folder, "staged"), staged, path.join(folder, "a.txt"), taken, noRecordAsync, noHardLinksAsync, new Map([[copy, true]]), noCheckAsync);
     };
 
     for (const content of ["", "ne"]) {
