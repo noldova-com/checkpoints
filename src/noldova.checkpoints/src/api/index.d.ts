@@ -801,6 +801,43 @@ export declare class UnsupportedStoreFormatException extends StoreException {
   public constructor(version: string);
 }
 
+/**
+ * Thrown when the system takes no more of a file's content and reports no error, as on a full disk.
+ *
+ * @example
+ * ```ts
+ * import { WriteStoppedException } from "@noldova/checkpoints/runtime";
+ *
+ * const exception = new WriteStoppedException(3, 10);
+ * console.log(exception.message, exception.written, exception.length);
+ * ```
+ */
+export declare class WriteStoppedException extends CheckpointsException {
+  /**
+   * How many bytes were written.
+   */
+  public readonly written: number;
+
+  /**
+   * How many bytes there were to write.
+   */
+  public readonly length: number;
+
+  /**
+   * Formats the exception's message from its facts.
+   *
+   * @param written How many bytes were written.
+   * @param length How many bytes there were to write.
+   * @example
+   * ```ts
+   * import { WriteStoppedException } from "@noldova/checkpoints/runtime";
+   *
+   * export const failure: WriteStoppedException = new WriteStoppedException(3, 10);
+   * ```
+   */
+  public constructor(written: number, length: number);
+}
+
 export { CheckpointsService } from "@noldova/checkpoints.protocol";
 
 /**

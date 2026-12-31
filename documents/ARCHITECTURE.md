@@ -554,6 +554,7 @@ The restore writes only where the plan says, never through a link and never into
    When the checkpoint would add over 1 GiB, it isn't taken, and the restore ends with `TooLarge`, with that size and the limit, before it changes anything.
 3. Write the journal, `restore.json`, with the whole script ([The journal](#the-journal)).
 4. Stage: write each new content into a folder of the restore's own at the folder's root, `.~<restore id>/`, as `<step>`, and flush each staged file to disk.
+   A write that takes only part of what it is given, as on a disk that fills up, goes on with the rest; when the system takes nothing more, the restore ends before anything moves.
    The temporary names don't grow with the targets' names, so a target whose name is at the system's limit restores too.
    A target on another volume than the folder's root fails its placement, and the restore rolls back.
 5. Mark the journal as applying, then apply in order, writing each action's record first:
