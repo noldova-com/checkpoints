@@ -8,7 +8,7 @@
 
 import assert from "node:assert/strict";
 import type { BigIntStats } from "node:fs";
-import { chmod, link, lstat, mkdir, mkdtemp, readdir, readFile, readlink, realpath, rm, rmdir, symlink, utimes, writeFile } from "node:fs/promises";
+import { chmod, link, lstat, mkdir, mkdtemp, readdir, readFile, readlink, realpath, rename, rm, rmdir, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it, type TestContext } from "node:test";
@@ -203,18 +203,23 @@ describe("RestorePaths", { concurrency: true }, () => {
     const folder = await folderAsync(t);
     const location = path.join(folder, "item");
     const id = FolderFileReader.linkIdOf(Buffer.from("to/there"));
+    const holdsAsync = async (isLink: boolean): Promise<boolean> => await RestorePaths.holdsAsync(location, await lstat(location, { bigint: true }), id, isLink);
 
-    assert.equal(await RestorePaths.holdsAsync(location, id, false), false);
     await writeFile(location, "to/there");
-    assert.deepEqual([await RestorePaths.holdsAsync(location, id, false), await RestorePaths.holdsAsync(location, id, true)], [true, false]);
+    assert.deepEqual([await holdsAsync(false), await holdsAsync(true)], [true, false]);
+    const found = await lstat(location, { bigint: true });
+    await writeFile(`${location}.new`, "to/there");
+    await rename(`${location}.new`, location);
+    assert.equal(await RestorePaths.holdsAsync(location, found, id, false), false);
     await writeFile(location, "to/here!");
-    assert.equal(await RestorePaths.holdsAsync(location, id, false), false);
+    assert.equal(await holdsAsync(false), false);
     await rm(location);
+    assert.equal(await RestorePaths.holdsAsync(location, found, id, false), false);
     await symlink("to/there", location, "file");
-    assert.deepEqual([await RestorePaths.holdsAsync(location, id, true), await RestorePaths.holdsAsync(location, id, false)], [true, false]);
+    assert.deepEqual([await holdsAsync(true), await holdsAsync(false)], [true, false]);
     await rm(location);
     await symlink("to/here!", location, "file");
-    assert.equal(await RestorePaths.holdsAsync(location, id, true), false);
+    assert.equal(await holdsAsync(true), false);
   });
 
   it("places a link by the bytes of its target, also when they aren't UTF-8, and tells such targets apart", { skip: process.platform === "linux" ? false : "only Linux keeps a target that isn't UTF-8" }, async t => {

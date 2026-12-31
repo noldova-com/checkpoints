@@ -90,7 +90,8 @@ export class RestoreRollback {
       return;
     for (const step of gone) {
       const blob = this.beforeOf(run, step, loaded);
-      if (Object.isNull(blob) || await RestorePaths.holdsAsync(run.locationOf(step.path), blob.objectId, blob.kind === PathKind.Link))
+      const there = await RestorePaths.lstatAsync(run.locationOf(step.path));
+      if (Object.isNull(blob) || (!Object.isNull(there) && await RestorePaths.holdsAsync(run.locationOf(step.path), there, blob.objectId, blob.kind === PathKind.Link)))
         continue;
       if (!Object.isNull(await this.unlessLostAsync(run, this.stageAsync(run, [blob]))))
         await RestoreLeftovers.keepAnyAsync(run, step.path, blob.location);
@@ -185,7 +186,7 @@ export class RestoreRollback {
   // which holds nothing, or the start of its staged item while that is there. No stop cuts a link off. Anything else is another program's change, which no checkpoint holds.
   private static async isAsPlacedAsync(run: RestoreRun, step: ScriptStep, record: JournalRecord, there: BigIntStats): Promise<boolean> {
     const location = run.locationOf(step.path);
-    return await RestorePaths.holdsAsync(location, step.objectId, step.kind === PathKind.Link) ||
+    return await RestorePaths.holdsAsync(location, there, step.objectId, step.kind === PathKind.Link) ||
       (record.type === JournalRecordType.Placed && step.kind === PathKind.File && await RestorePaths.isCutOffCopyAsync(location, there, run.locationOf(step.readStage())));
   }
 

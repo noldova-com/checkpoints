@@ -23,15 +23,15 @@ import { ScriptedJournal } from "../fixtures/scripted-journal.fixture.ts";
 import { ServiceSeams } from "../fixtures/service-seams.fixture.ts";
 
 it("keeps a file it prepared that another program saved or replaced while it held it", async t => {
+  const replaceAsync = async (location: string): Promise<void> => await HeldRemoval.replaceAsync(location, "a");
   const cases = [
-    { name: "saved once every one was prepared", isWritten: true, meanwhile: HeldRemoval.saveAsync, kept: "saved meanwhile" },
-    { name: "saved when preparing them failed", isWritten: false, meanwhile: HeldRemoval.saveAsync, kept: "saved meanwhile" },
-    {
-      name: "replaced by one with the same content", isWritten: true, kept: "a",
-      meanwhile: async (location: string): Promise<void> => await HeldRemoval.replaceAsync(location, "a")
-    }
+    { name: "saved once every one was prepared", isWritten: true, isPlaced: false, isLinked: true, meanwhile: HeldRemoval.saveAsync, kept: "saved meanwhile" },
+    { name: "saved when preparing them failed", isWritten: false, isPlaced: false, isLinked: true, meanwhile: HeldRemoval.saveAsync, kept: "saved meanwhile" },
+    { name: "replaced by one with the same content", isWritten: true, isPlaced: false, isLinked: true, meanwhile: replaceAsync, kept: "a" },
+    { name: "replaced so once the file was in place", isWritten: true, isPlaced: true, isLinked: true, meanwhile: replaceAsync, kept: "a" },
+    { name: "replaced so once a copy was in place, without hard links", isWritten: true, isPlaced: true, isLinked: false, meanwhile: replaceAsync, kept: "a" }
   ];
-  for (const { name, isWritten, meanwhile, kept } of cases)
+  for (const { name, isWritten, isPlaced, isLinked, meanwhile, kept } of cases)
     await t.test(name, async u => {
       const harness = await CheckpointsHarness.startAsync(u);
       await harness.writeAsync("a.txt", "a");
@@ -45,8 +45,9 @@ it("keeps a file it prepared that another program saved or replaced while it hel
         if (!isWritten)
           throw new FailureFixture("EIO: i/o error", "EIO");
       });
-      const service = await harness.createServiceAsync(ServiceSeams.system.withJournals(file => new ScriptedJournal(file, async record => {
-        if (record.type === JournalRecordType.Placing)
+      const seams = isLinked ? ServiceSeams.system : ServiceSeams.system.withoutHardLinks();
+      const service = await harness.createServiceAsync(seams.withJournals(file => new ScriptedJournal(file, async record => {
+        if (!isPlaced && record.type === JournalRecordType.Placing)
           throw new FailureFixture("EIO: i/o error", "EIO");
       })));
 
