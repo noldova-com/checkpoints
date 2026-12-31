@@ -616,7 +616,7 @@ The journal makes a restore finish whole or not at all.
   A placed file or link counts as unchanged while it holds the checkpoint's content or target or is a copy a stop cut off, which holds nothing, or the start of its staged item.
   Anything else is someone's work that no checkpoint has: it stays, and the moved-aside item that can't go back to its path moves to the folder of files not put back ([Files not put back](#files-not-put-back)).
   A target whose moved-aside item is gone, as when another program removed it, is made again: a folder empty, as the restore found it once its items were moved aside, and a file or a link from the checkpoint taken before the restore; when that checkpoint is gone too, its path is held up.
-  Each folder it makes again has a new file id, which the checks of the paths under it take, and its record makes a later try of the rollback take it too.
+  Each folder it makes again has a new file id, which the checks of the paths under it take, and its record makes a later try of the rollback take it too. A folder the restore renamed to the checkpoint's case is not made again: it gets its old name back.
   An undo that fails for any reason, such as a path the system won't let the module read, leaves that path and goes on with the others; so does a failure to read or stage the files of the checkpoint taken before the restore, for each path it would write.
   Then it removes the restore's folder; a failure there is held up too, with the folder's name.
   The journal records the rollback first, so an interrupted rollback resumes the same way.

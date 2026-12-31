@@ -153,11 +153,10 @@ export class RestoreRollback {
       });
     }
     else if (record.type === JournalRecordType.Renamed) {
-      const target = run.locationOf(record.readPath());
-      if (!made.has(record.readPath()) && RestorePaths.isFolder(await RestorePaths.lstatAsync(target)) && await RestorePaths.hasExactNameAsync(target))
+      if (await RestoreRollback.isRenamedAsync(run, record, made))
         await RestorePaths.retryAsync(record.readPath(), async () => {
           await run.guard.checkFolderAsync(record.readPath());
-          await DiskFiles.promises.rename(target, run.locationOf(record.readFrom()));
+          await DiskFiles.promises.rename(run.locationOf(record.readPath()), run.locationOf(record.readFrom()));
         });
     }
     else if (record.type === JournalRecordType.Created) {
@@ -171,11 +170,19 @@ export class RestoreRollback {
       }
     }
     else if (record.type === JournalRecordType.Removing) {
-      if (Object.isNull(await RestorePaths.lstatAsync(run.locationOf(record.readPath()))))
+      const renamed = records.find(t => t.type === JournalRecordType.Renamed && t.readFrom() === record.readPath());
+      const comesBack = !Object.isUndefined(renamed) && await RestoreRollback.isRenamedAsync(run, renamed, made);
+      if (!comesBack && Object.isNull(await RestorePaths.lstatAsync(run.locationOf(record.readPath()))))
         await RestoreRollback.makeFolderAsync(run, record.readPath());
     }
     else if (record.type === JournalRecordType.Aside)
       await this.moveBackAsync(run, run.script.stepAt(record.readStep()), records, missing);
+  }
+
+  // Whether the folder a restore renamed is still there under its new name, so the rollback gives it its old one back.
+  private static async isRenamedAsync(run: RestoreRun, record: JournalRecord, made: ReadonlyMap<string, string | null>): Promise<boolean> {
+    const target = run.locationOf(record.readPath());
+    return !made.has(record.readPath()) && RestorePaths.isFolder(await RestorePaths.lstatAsync(target)) && await RestorePaths.hasExactNameAsync(target);
   }
 
   private static asideOf(run: RestoreRun, record: JournalRecord): string | null {
