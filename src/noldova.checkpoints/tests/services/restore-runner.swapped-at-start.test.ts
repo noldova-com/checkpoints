@@ -11,7 +11,7 @@ import { existsSync } from "node:fs";
 import { readdir, rename } from "node:fs/promises";
 import { describe, it } from "node:test";
 
-import { RestoreOutcome } from "@noldova/checkpoints.protocol";
+import { PreviewOutcome, RestoreOutcome } from "@noldova/checkpoints.protocol";
 
 import { CreatedJournal } from "../fixtures/created-journal.fixture.ts";
 import { ServiceSeams } from "../fixtures/service-seams.fixture.ts";
@@ -43,5 +43,22 @@ describe("RestoreRunner in a folder that is replaced while its journal is create
     await rename(moved, harness.folder);
     await harness.listAsync();
     assert.deepEqual([await harness.snapshotAsync(), folder.isJournalThere], [now, false]);
+  });
+
+  it("captures, previews and restores the other folder meanwhile, and that restore ends the first one's journal", async t => {
+    const folder = await SwappedFolder.prepareAsync(t);
+    const { harness, plan, now } = folder;
+    const service = await harness.createServiceAsync(ServiceSeams.system.withJournals(file => new CreatedJournal(file, async () => await folder.swapAsync())));
+    assert.equal((await harness.restoreAsync(plan, service)).outcome, RestoreOutcome.MovedOn);
+    const there = await harness.snapshotAsync();
+    const checkpoint = await harness.checkpointAsync(null);
+    await harness.writeAsync("other.txt", "changed");
+
+    const preview = await harness.previewAsync(checkpoint);
+    const isWaiting = folder.isJournalThere;
+    const result = await harness.restoreAsync(await harness.planAsync(checkpoint));
+
+    assert.deepEqual([preview.outcome, isWaiting, result.outcome, folder.isJournalThere], [PreviewOutcome.Planned, true, RestoreOutcome.Restored, false]);
+    assert.deepEqual([await harness.snapshotAsync(), await harness.snapshotAsync(folder.moved)], [there, now]);
   });
 });

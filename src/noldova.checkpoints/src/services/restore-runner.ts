@@ -168,7 +168,7 @@ export class RestoreRunner {
         : new RestoreResult(RestoreOutcome.HeldUp, null, null);
     }
     const finished = await this.finishAsync(run, request.folder.identity, journal.records);
-    const undo = request.withUndo && finished.outcome.isRestored ? await this.planUndoAsync(store, request.folder, before, planned, signal) : null;
+    const undo = request.withUndo && finished.isClosed && finished.outcome.isRestored ? await this.planUndoAsync(store, request.folder, before, planned, signal) : null;
     return new RestoreResult(finished.outcome, finished.outcome === RestoreOutcome.HeldUp ? null : before, finished.recovered, null, null, undo, finished.notPutBack);
   }
 
@@ -386,9 +386,10 @@ export class RestoreRunner {
     return id;
   }
 
-  // Ends a restore that hadn't begun to change the folder. A folder that can't be read is told as held up.
+  // Ends a restore that didn't begin to change the folder. A folder that can't be read is told as held up, and so is another one while the
+  // journal says after all that the restore had begun, as when the folder went away just as that was recorded.
   private async endPreparedAsync(run: RestoreRun, identity: string): Promise<FinishedRestore> {
-    if (await RestoreRunner.isOtherFolderAsync(run))
+    if (await RestoreRunner.isOtherFolderAsync(run) && !await this.isHeldUpAsync(run.store))
       return await this.leaveOtherAsync(run, identity);
     return await this.isInPlaceAsync(run, identity) ? await this.discardAsync(run, identity) : FinishedRestore.HeldUp;
   }
