@@ -16,6 +16,7 @@ import { FilesNotPutBack, RestoreOutcome, type RestorePlan } from "@noldova/chec
 
 import { JournalRecordType } from "../../src/models/journal-record-type.ts";
 import { DiskFiles } from "../../src/services/disk-files.ts";
+import { RestoreApplier } from "../../src/services/restore-applier.ts";
 import { CheckpointsHarness } from "../fixtures/checkpoints-harness.fixture.ts";
 import { FailureFixture } from "../fixtures/failure.fixture.ts";
 import { RestoreFolder } from "../fixtures/restore-folder.fixture.ts";
@@ -58,18 +59,19 @@ describe("RestoreRunner's copies where the volume makes no hard link", () => {
     });
 
   for (const { way, length } of [{ way: "emptied", length: 0 }, { way: "shortened", length: 5 }])
-    for (const { when, type } of [
-      { when: "right after its copy was finished", type: JournalRecordType.Copied },
-      { when: "once every file was in place", type: JournalRecordType.Cleaning }
-    ])
+    for (const { when, isPlaced } of [{ when: "right after its copy was finished", isPlaced: false }, { when: "once every file was in place", isPlaced: true }])
       it(`leaves a file someone ${way} ${when}, and keeps the earlier one beside it`, async t => {
         const { harness, plan } = await prepareAsync(t, 0o644);
         const location = path.join(harness.folder, "a.txt");
-        const service = await harness.createServiceAsync(ServiceSeams.system.withJournals(file => new ScriptedJournal(file, async record => {
-          if (record.type !== type)
-            return;
+        const failAsync = async (): Promise<void> => {
           await truncate(location, length);
           throw new FailureFixture("EIO: i/o error", "EIO");
+        };
+        if (isPlaced)
+          t.mock.method(RestoreApplier, "flushAsync").mock.mockImplementationOnce(failAsync);
+        const service = await harness.createServiceAsync(ServiceSeams.system.withJournals(file => new ScriptedJournal(file, async record => {
+          if (!isPlaced && record.type === JournalRecordType.Copied)
+            await failAsync();
         })).withoutHardLinks());
 
         const result = await harness.restoreAsync(plan, service);
