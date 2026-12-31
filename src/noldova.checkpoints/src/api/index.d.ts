@@ -814,20 +814,20 @@ export declare class UnsupportedStoreFormatException extends StoreException {
  */
 export declare class WriteStoppedException extends CheckpointsException {
   /**
-   * How many bytes were written.
+   * How many bytes of the one write that stopped were written. A file may be written in several writes, so it may hold more.
    */
   public readonly written: number;
 
   /**
-   * How many bytes there were to write.
+   * How many bytes the one write that stopped was given, which may be only a part of the file.
    */
   public readonly length: number;
 
   /**
    * Formats the exception's message from its facts.
    *
-   * @param written How many bytes were written.
-   * @param length How many bytes there were to write.
+   * @param written How many bytes of the one write that stopped were written.
+   * @param length How many bytes that write was given.
    * @example
    * ```ts
    * import { WriteStoppedException } from "@noldova/checkpoints/runtime";

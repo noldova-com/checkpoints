@@ -16,7 +16,7 @@ describe("WriteStoppedException", { concurrency: true }, () => {
     const error = new WriteStoppedException(3, 10);
 
     assert.equal(error.name, "WriteStoppedException");
-    assert.equal(error.message, "The system stopped writing a file after 3 of 10 bytes.");
+    assert.equal(error.message, "The system took only 3 of the 10 bytes of one write to a file.");
     assert.equal(error.written, 3);
     assert.equal(error.length, 10);
     assert.equal(error.cause, undefined);

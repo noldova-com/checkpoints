@@ -857,7 +857,7 @@ export class Resources {
   }
 
   public static formatWriteStopped(written: number, length: number): string {
-    return `The system stopped writing a file after ${written} of ${length} bytes.`;
+    return `The system took only ${written} of the ${length} bytes of one write to a file.`;
   }
 
   private static formatConfigValue(value: string): string {
