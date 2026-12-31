@@ -13,7 +13,7 @@ import type { TestContext } from "node:test";
 import { RestoreApplier } from "../../src/services/restore-applier.ts";
 import { FailureFixture } from "./failure.fixture.ts";
 
-// Refuses the first removal of a file another program holds, which does something with it before it lets go. It takes the place of `unlink`
+// Refuses the first removal, or the first few, of a file another program holds, which does something with it before it lets go. It takes the place of `unlink`
 // for the whole process, so a test that uses it has a spec file of its own.
 export class HeldRemoval {
   private count: number = 0;
@@ -22,12 +22,12 @@ export class HeldRemoval {
     return this.count;
   }
 
-  public static start(t: TestContext, isHeld: (location: string) => boolean, meanwhile: (location: string) => Promise<void>): HeldRemoval {
+  public static start(t: TestContext, isHeld: (location: string) => boolean, meanwhile: (location: string) => Promise<void>, refusals: number = 1): HeldRemoval {
     const { unlink } = promises;
     const held = new HeldRemoval();
     t.mock.method(promises, "unlink", async (...args: Parameters<typeof unlink>): Promise<void> => {
       const location = String(args[0]);
-      if (isHeld(location) && held.count++ === 0) {
+      if (isHeld(location) && held.count++ < refusals) {
         await meanwhile(location);
         throw new FailureFixture("EBUSY: resource busy or locked", "EBUSY");
       }

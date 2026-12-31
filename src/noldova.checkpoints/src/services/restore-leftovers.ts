@@ -58,10 +58,12 @@ export class RestoreLeftovers {
   }
 
   // The folders of files not put back that moved out, now or before a stop, and the files in each. One that can't be listed is
-  // still named.
+  // still named. After an undo the restored folder itself comes last, with the files that stay in it though nothing was there before.
   public static async listAsync(run: RestoreRun): Promise<readonly FilesNotPutBack[]> {
-    return await Promise.all((await RestoreLeftovers.movedOutAsync(run)).map(async t =>
+    const folders = await Promise.all((await RestoreLeftovers.movedOutAsync(run)).map(async t =>
       new FilesNotPutBack(t, await Failures.recoverAsync(RestoreLeftovers.filesOfAsync(run.locationOf(t)), u => u instanceof Error, []))));
+    const stayed = await RestoreLeftovers.stayedAsync(run);
+    return stayed.length === 0 ? folders : [...folders, new FilesNotPutBack(Resources.currentFolderName, stayed)];
   }
 
   // The folders at a folder's root that may be a restore's own, told by their names, for when no journal says which one is.
@@ -124,6 +126,32 @@ export class RestoreLeftovers {
   private static async isFreeAsync(location: string): Promise<boolean> {
     return await Failures.recoverAsync(DiskFiles.promises.mkdir(path.dirname(location), { recursive: true }).then(async () => Object.isNull(await RestorePaths.lstatAsync(location))),
       t => Failures.hasCode(t, Resources.takenCodes), false);
+  }
+
+  // The files another program saved, before the restore was undone, at paths the restore had put something and that held nothing before it.
+  // What is still the restore's own isn't one, nor is a file put back that the system also finds there, as under a name in other letter case.
+  private static async stayedAsync(run: RestoreRun): Promise<readonly string[]> {
+    if (!run.journal.records.some(t => t.type === JournalRecordType.RollingBack))
+      return [];
+    const placed = run.journal.records.filter(t => t.type === JournalRecordType.Placing || t.type === JournalRecordType.Placed);
+    const back = new Set<string>();
+    for (const step of run.script.asideOrder) {
+      const stats = await RestorePaths.lstatAsync(run.locationOf(step.path));
+      if (!Object.isNull(stats))
+        back.add(RestorePaths.fileIdOf(stats));
+    }
+    const stayed: string[] = [];
+    for (const step of run.script.steps.filter(t => Object.isNull(t.aside) && placed.some(u => u.step === t.index))) {
+      const location = run.locationOf(step.path);
+      const there = await RestorePaths.lstatAsync(location);
+      if (Object.isNull(there) || RestorePaths.isFolder(there) || back.has(RestorePaths.fileIdOf(there)))
+        continue;
+      const isOwn = placed.some(t => t.step === step.index && t.fileId === RestorePaths.fileIdOf(there)) &&
+        await RestorePaths.holdsAsync(location, step.objectId, step.kind === PathKind.Link);
+      if (!isOwn)
+        stayed.push(step.path);
+    }
+    return stayed.sort();
   }
 
   // The journal names a folder before it moves out, so the one there counts only while it is that folder.

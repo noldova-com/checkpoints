@@ -666,6 +666,7 @@ A restore, its finish at a later operation and its rollback never delete or over
 - An item that can't be moved there stays where it is, with the journal, and the folder is held up; nothing is deleted.
 - A restore stopped before its journal was marked as applying had moved nothing, and its staged items may be cut off, so those are removed without a compare; anything else in its folder is kept.
 - The result of a restore names each such folder and the files in it, whether the restore finished or rolled back.
+  A restore that rolled back also names, in the restored folder itself, as `.`, each file another program saved at a path that held nothing before the restore: it stays there, and nothing waits to be put back for it.
   `checkpoints.filesNotPutBack` tells the same, before the journal is removed, also when a later operation finishes or undoes the restore: a stop could keep the result from its caller.
   The journal records the folder, with its file id, before it moves out, so a stop in between loses neither the item nor the report; the report can then come twice.
 - A listener a runtime part gave `onFilesNotPutBack` is told the same, and never holds the folder up: the restore ends, and the folder's calls go on, while the listener works or after it failed.
