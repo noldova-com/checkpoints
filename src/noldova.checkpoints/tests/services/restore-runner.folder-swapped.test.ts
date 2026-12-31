@@ -25,6 +25,8 @@ import { RestoreFolder } from "../fixtures/restore-folder.fixture.ts";
 
 describe("RestoreRunner in a folder that is replaced while the restore is prepared", () => {
   const makeFolder = mkdir;
+  const removeFolder = rmdir;
+  const readEntry = lstat;
   const prepareAsync = async (t: TestContext): Promise<{ readonly harness: CheckpointsHarness; readonly plan: RestorePlan; readonly moved: string }> => {
     const harness = await CheckpointsHarness.startAsync(t);
     const { checkpoint } = await PreparedRestore.prepareAsync(harness);
@@ -38,7 +40,7 @@ describe("RestoreRunner in a folder that is replaced while the restore is prepar
   const isOwnFolder = (location: unknown): boolean => path.basename(String(location)).startsWith(".~");
   const watchMaking = (t: TestContext, beforeAsync: () => Promise<void>, afterAsync: () => Promise<void>): (() => number) => {
     let made = 0;
-    const making = t.mock.method(promises, "mkdir", async (...given: Parameters<typeof makeFolder>): Promise<string | undefined> => {
+    t.mock.method(promises, "mkdir", async (...given: Parameters<typeof makeFolder>): Promise<string | undefined> => {
       if (!isOwnFolder(given[0]))
         return await makeFolder(...given);
       made++;
@@ -49,7 +51,7 @@ describe("RestoreRunner in a folder that is replaced while the restore is prepar
     });
     syncBuiltinESMExports();
     t.after(() => {
-      making.mock.restore();
+      t.mock.restoreAll();
       syncBuiltinESMExports();
     });
     return () => made;
@@ -149,10 +151,10 @@ describe("RestoreRunner in a folder that is replaced while the restore is prepar
     const away = path.join(harness.root, "away");
     let isHeld = true;
     watchMaking(t, async () => await swapAsync(harness, moved), doNothingAsync);
-    t.mock.method(promises, "rmdir", async (...given: Parameters<typeof rmdir>): Promise<void> => {
+    t.mock.method(promises, "rmdir", async (...given: Parameters<typeof removeFolder>): Promise<void> => {
       if (isHeld && isOwnFolder(given[0]))
         throw new FailureFixture("EBUSY: resource busy or locked", "EBUSY");
-      await rmdir(...given);
+      await removeFolder(...given);
     });
 
     assert.equal((await harness.restoreAsync(plan)).outcome, RestoreOutcome.HeldUp);
@@ -185,10 +187,10 @@ describe("RestoreRunner in a folder that is replaced while the restore is prepar
       if (!isMade)
         swapAtCreateAsync(t, breakAsync);
       const made = watchMaking(t, doNothingAsync, breakAsync);
-      t.mock.method(promises, "lstat", async (...given: Parameters<typeof lstat>) => {
+      t.mock.method(promises, "lstat", async (...given: Parameters<typeof readEntry>) => {
         if (isBroken && String(given[0]) === harness.folder)
           throw new FailureFixture("EIO: i/o error", "EIO");
-        return await lstat(...given);
+        return await readEntry(...given);
       });
 
       assert.equal((await harness.restoreAsync(plan)).outcome, RestoreOutcome.HeldUp);
