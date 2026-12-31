@@ -28,6 +28,7 @@ import { FolderFileReader } from "../../src/services/folder-file.reader.ts";
 import { FolderWalker } from "../../src/services/folder-walker.ts";
 import { ObjectReader } from "../../src/services/object.reader.ts";
 import { PathGuard } from "../../src/services/path-guard.ts";
+import { RestoreApplier } from "../../src/services/restore-applier.ts";
 import { RestoreJournal } from "../../src/services/restore-journal.ts";
 import { RestorePaths } from "../../src/services/restore-paths.ts";
 import { RestoreRollback } from "../../src/services/restore-rollback.ts";
@@ -175,6 +176,9 @@ describe("RestoreRunner's retries", () => {
     if (record.type === type)
       throw new FailureFixture("EIO: i/o error", "EIO");
   }));
+  const failOncePlaced = (t: TestContext): void => {
+    t.mock.method(RestoreApplier, "flushAsync").mock.mockImplementationOnce(async () => await Promise.reject(new FailureFixture("EIO: i/o error", "EIO")));
+  };
   const saveInPlaceAsync = async (location: string): Promise<void> => await writeFile(location, "saved meanwhile");
   const saveByReplacingAsync = async (location: string): Promise<void> => {
     await writeFile(`${location}.new`, "saved meanwhile");
@@ -190,7 +194,8 @@ describe("RestoreRunner's retries", () => {
       const plan = await harness.planAsync(checkpoint);
       const triesOf = await refuseOnceAsync(t, u => u === path.join(harness.folder, "a.txt"), saveAsync);
 
-      const result = await harness.restoreAsync(plan, await harness.createServiceAsync(failingAt(JournalRecordType.Cleaning)));
+      failOncePlaced(t);
+      const result = await harness.restoreAsync(plan);
 
       assert.deepEqual([result.outcome, triesOf()], [RestoreOutcome.RolledBack, 1]);
       assert.deepEqual(result.notPutBack.map(u => u.toJson()), [new FilesNotPutBack("Files not put back", ["a.txt"]).toJson()]);
@@ -208,7 +213,8 @@ describe("RestoreRunner's retries", () => {
     const now = await harness.snapshotAsync();
     const triesOf = await refuseOnceAsync(t, u => u === path.join(harness.folder, "a.txt"), async () => await Promise.resolve());
 
-    const result = await harness.restoreAsync(plan, await harness.createServiceAsync(failingAt(JournalRecordType.Cleaning)));
+    failOncePlaced(t);
+    const result = await harness.restoreAsync(plan);
 
     assert.deepEqual([result.outcome, triesOf(), result.notPutBack], [RestoreOutcome.RolledBack, 2, []]);
     assert.deepEqual(await harness.snapshotAsync(), now);
@@ -263,7 +269,8 @@ describe("RestoreRunner's retries", () => {
     const plan = await harness.planAsync(checkpoint);
     const triesOf = await refuseOnceAsync(t, u => u.endsWith(".old"), saveInPlaceAsync);
 
-    const result = await harness.restoreAsync(plan, await harness.createServiceAsync(failingAt(JournalRecordType.Cleaning).withoutHardLinks()));
+    failOncePlaced(t);
+    const result = await harness.restoreAsync(plan, await harness.createServiceAsync(ServiceSeams.system.withoutHardLinks()));
 
     assert.deepEqual([result.outcome, triesOf()], [RestoreOutcome.RolledBack, 1]);
     assert.deepEqual(result.notPutBack.map(u => u.toJson()), [new FilesNotPutBack("Files not put back", ["a.txt"]).toJson()]);
