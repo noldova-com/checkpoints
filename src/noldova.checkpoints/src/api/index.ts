@@ -29,5 +29,6 @@ export { UnknownGitModeException } from "../exceptions/unknown-git-mode.exceptio
 export { UnknownJournalRecordException } from "../exceptions/unknown-journal-record.exception.ts";
 export { UnknownLinkKindException } from "../exceptions/unknown-link-kind.exception.ts";
 export { UnsupportedStoreFormatException } from "../exceptions/unsupported-store-format.exception.ts";
+export { WriteStoppedException } from "../exceptions/write-stopped.exception.ts";
 export { RuntimePart } from "../runtime-part.ts";
 export { CheckpointsService } from "@noldova/checkpoints.protocol";

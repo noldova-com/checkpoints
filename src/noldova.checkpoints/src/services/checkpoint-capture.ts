@@ -129,7 +129,7 @@ export class CheckpointCapture {
     try {
       const result = await this.captureTimedAsync(store, folder, label, mode, asOf, signal, paths, times, isWhole ? watch : null);
       if (!Object.isNull(result.checkpoint))
-        watch?.keep(result.checkpoint.id, isWhole);
+        watch?.keep(result.checkpoint.id, isWhole, mode);
       return result;
     }
     finally {
@@ -282,7 +282,7 @@ export class CheckpointCapture {
     times.end(Resources.commitPhase);
     const checkpoint = imported;
     await StoreFile.writeAsync(store.indexFile, new FolderIndex(start, index.carry(files), checkpoint.id).toJson());
-    await CheckpointCapture.keepAsync(store, walk, walkedPaths, index.checkpoint, checkpoint.id);
+    await CheckpointCapture.keepAsync(store, walk, walkedPaths, before?.checkpoint.mode === mode ? index.checkpoint : null, checkpoint.id);
     await StoreFile.writeAsync(store.folderFile, new FolderRecord(folder).toJson());
     times.end(Resources.indexWritePhase);
     return new CaptureResult(CaptureOutcome.Captured, checkpoint, null, null);
@@ -350,7 +350,8 @@ export class CheckpointCapture {
 
   // A capture keeps what its walk of the whole folder left as it was, for a preview with the folder's watch. One that
   // walked only some paths, as the watch's or the given ones, keeps that of the index's checkpoint elsewhere, as its watch
-  // names whatever changed there since; with none for that checkpoint it keeps none, so the preview walks the whole folder.
+  // names whatever changed there since; with none for that checkpoint, or when that one was taken in another mode, it keeps
+  // none, so the preview walks the whole folder.
   private static async keepAsync(store: FolderStore, walk: WalkResult, paths: readonly string[] | null, previous: string | null, checkpoint: string): Promise<void> {
     if (Object.isNull(paths)) {
       await StoreFile.writeAsync(store.keptFile, KeptPaths.of(walk, checkpoint).toJson());

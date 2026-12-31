@@ -55,8 +55,8 @@ class WatchedCapture {
     return new WatchedCapture(harness, await harness.createServiceAsync(seams), watch);
   }
 
-  public async captureAsync(): Promise<Checkpoint> {
-    const result = await this.service.captureAsync(new CaptureRequest(this.harness.reference, null, null, null));
+  public async captureAsync(paths: readonly string[] | null = null): Promise<Checkpoint> {
+    const result = await this.service.captureAsync(new CaptureRequest(this.harness.reference, null, null, paths));
     assert.ok(!Object.isNull(result.checkpoint));
     return result.checkpoint;
   }
@@ -242,6 +242,28 @@ describe("CheckpointCapture with the folder's watch", { concurrency: true }, () 
 
     assert.deepEqual(watched.methods().map(t => t.split(",")[0]), ["walk", "walk", "watched walk", "walk", "walk", "watched walk"]);
   });
+
+  for (const followsFirst of [true, false])
+    it(`walks the whole folder after a change of mode with a capture of one file in between, ${followsFirst ? "from leaving out ignored files to every file" : "from every file to leaving out ignored files"}`, async t => {
+      const watched = await WatchedCapture.startAsync(t);
+      const { harness } = watched;
+      harness.context.settings.write("checkpoints.followIgnoreFiles", followsFirst);
+      await harness.writeAsync(".gitignore", "*.log\n");
+      await harness.writeAsync("a.txt", "alpha");
+      await harness.writeAsync("run.log", "ignored");
+      await watched.captureAsync();
+      harness.context.settings.write("checkpoints.followIgnoreFiles", !followsFirst);
+
+      await watched.captureAsync(["a.txt"]);
+      const whole = await watched.captureAsync();
+      const next = await watched.captureAsync();
+
+      const walked = await watched.walkAsync();
+      assert.equal((await harness.treeAsync(whole)).has("files/run.log"), followsFirst);
+      assert.equal(await watched.holdingsAsync(whole), await watched.holdingsAsync(walked));
+      assert.equal(await watched.holdingsAsync(next), await watched.holdingsAsync(walked));
+      assert.deepEqual(watched.methods().map(u => u.split(",")[0]).slice(0, 4), ["walk", "walk", "walk", "watched walk"]);
+    });
 
   it("walks the whole folder when a folder that went or came holds an ignore file or a repository, finding what a walk finds", async t => {
     const watched = await WatchedCapture.startAsync(t);
