@@ -109,11 +109,9 @@ export class RestoreRunner {
     this.stager = stager;
   }
 
-  // It counts as running only once there is no journal of an earlier restore, which may have stopped in another folder: until then that journal
-  // still tells the calls in that folder of a stopped restore.
+  // The caller has ended an earlier restore of the identity first, so no journal of one is left. That one may have stopped in another folder,
+  // and until it is ended its journal still tells the calls in that folder of it, so this one counts as running only now.
   public async restoreAsync(store: FolderStore, request: RestoreRequest, signal: AbortSignal): Promise<RestoreResult> {
-    if (!await this.recoverAsync(store, request.folder.identity, request.folder.path))
-      return new RestoreResult(RestoreOutcome.HeldUp, null, null);
     this.running.add(store.folder);
     try {
       return await this.restoreAloneAsync(store, request, signal);
