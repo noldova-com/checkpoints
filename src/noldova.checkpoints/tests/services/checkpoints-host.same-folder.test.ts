@@ -14,7 +14,7 @@ import { describe, it, type TestContext } from "node:test";
 
 import "@noldova/context.core";
 import {
-  CaptureOutcome, CaptureRequest, type CaptureResult, type Checkpoint, type CheckpointsService, CompareRequest, DiffTarget, FolderReference, ListRequest, PreviewRequest,
+  CaptureOutcome, CaptureRequest, type CaptureResult, type Checkpoint, type CheckpointsService, CompareRequest, DiffTarget, FolderReference, ListRequest, PreviewOutcome, PreviewRequest,
   ReadOutcome, ReadRequest, type ReadResult, RestoreOutcome, RestorePlan, RestoreRequest
 } from "@noldova/checkpoints.protocol";
 
@@ -132,7 +132,7 @@ describe("CheckpointsHost with two identities of one folder", () => {
     await RestoreFolder.of(harness).assertCleanAsync();
   });
 
-  it("makes no checkpoint and restores nothing while a stopped restore of the other identity can't be ended, and lists its own", async t => {
+  it("makes no checkpoint and no plan and restores nothing while a stopped restore of the other identity can't be ended, and lists its own", async t => {
     const harness = await CheckpointsHarness.startAsync(t);
     const { checkpoint } = await PreparedRestore.prepareAsync(harness);
     const first = await captureAsync(harness.service, harness.folder);
@@ -147,6 +147,8 @@ describe("CheckpointsHost with two identities of one folder", () => {
 
     assert.equal((await captureAsync(harness.service, harness.folder)).outcome, CaptureOutcome.HeldUp);
     assert.equal((await harness.service.restoreAsync(new RestoreRequest(reference, plan))).outcome, RestoreOutcome.HeldUp);
+    const preview = await harness.service.previewRestoreAsync(new PreviewRequest(reference, first.checkpoint.id, null));
+    assert.deepEqual([preview.outcome, preview.plan], [PreviewOutcome.HeldUp, null]);
 
     assert.deepEqual(await harness.snapshotAsync(), now);
     assert.deepEqual((await harness.service.listAsync(new ListRequest(reference))).checkpoints.map(u => u.id), [first.checkpoint.id]);

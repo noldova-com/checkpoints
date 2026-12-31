@@ -35,9 +35,10 @@ export class StoppedRestores {
     this.moduleFolder = moduleFolder;
   }
 
-  // The folder under a path, the same for each of its names, or null when there is none or the system can't tell.
+  // The folder under a path, the same for each of its names, or null when there is none. It fails when the system can't tell, as the folder
+  // may be there all the same.
   public static async placeOfAsync(folder: string): Promise<FolderPlace | null> {
-    return await Failures.recoverAsync(StoppedRestores.readPlaceAsync(folder), t => t instanceof Error, null);
+    return await Failures.recoverAsync(StoppedRestores.readPlaceAsync(folder), t => Failures.isAbsent(t), null);
   }
 
   // The stores of the other identities whose restore stopped in the folder, or may have: when even the first record of a journal can't be read,

@@ -27,7 +27,7 @@ describe("StoppedRestores", { concurrency: true }, () => {
     return root;
   };
 
-  it("tells a folder by its own id and its path without links, and no folder where there is a file or nothing or the system can't tell", async t => {
+  it("tells a folder by its own id and its path without links, and no folder where there is a file or nothing, and fails when the system can't tell", async t => {
     const root = await rootAsync(t);
     await symlink(path.join(root, "project"), path.join(root, "link"), process.platform === "win32" ? "junction" : "dir");
     await writeFile(path.join(root, "a.txt"), "a");
@@ -35,8 +35,8 @@ describe("StoppedRestores", { concurrency: true }, () => {
 
     assert.equal(place?.path, path.join(root, "project"));
     assert.deepEqual(await StoppedRestores.placeOfAsync(path.join(root, "link")), place);
-    assert.deepEqual([await StoppedRestores.placeOfAsync(path.join(root, "a.txt")), await StoppedRestores.placeOfAsync(path.join(root, "gone")),
-      await StoppedRestores.placeOfAsync("a\0b")], [null, null, null]);
+    assert.deepEqual([await StoppedRestores.placeOfAsync(path.join(root, "a.txt")), await StoppedRestores.placeOfAsync(path.join(root, "gone"))], [null, null]);
+    await assert.rejects(StoppedRestores.placeOfAsync("a\0b"), { code: "ERR_INVALID_ARG_VALUE" });
   });
 
   it("finds the stores whose restore stopped in the folder, and none of its own, of a running one, without a journal or when no folder has a store", async t => {
