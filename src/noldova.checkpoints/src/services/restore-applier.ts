@@ -118,10 +118,14 @@ export class RestoreApplier {
   public async removeAsideAsync(run: RestoreRun): Promise<void> {
     for (const step of run.script.asideOrder) {
       const aside = run.locationOf(step.readAside());
-      const stats = await RestorePaths.lstatAsync(aside);
-      if (!Object.isNull(stats) && !RestorePaths.isFolder(stats) && await this.isWhollyAsBeforeAsync(run, step, stats))
-        await RestorePaths.retryAsync(step.path, () => DiskFiles.promises.unlink(aside));
-      else
+      const isRemoved = await RestorePaths.retryAsync(step.path, async () => {
+        const stats = await RestorePaths.lstatAsync(aside);
+        if (RestorePaths.isFolder(stats) || !await this.isWhollyAsBeforeAsync(run, step, stats))
+          return false;
+        await DiskFiles.promises.unlink(aside);
+        return true;
+      });
+      if (!isRemoved)
         await RestoreLeftovers.keepAnyAsync(run, step.path, aside);
     }
     await RestoreLeftovers.endAsync(run, true);

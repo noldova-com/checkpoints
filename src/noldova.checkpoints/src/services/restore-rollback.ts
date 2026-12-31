@@ -140,13 +140,16 @@ export class RestoreRollback {
   private async undoAsync(run: RestoreRun, record: JournalRecord, records: readonly JournalRecord[], made: ReadonlyMap<string, string | null>, missing: ScriptStep[]): Promise<void> {
     if (record.type === JournalRecordType.Placing || record.type === JournalRecordType.Placed) {
       const step = run.script.stepAt(record.readStep());
-      const there = await RestorePaths.lstatAsync(run.locationOf(step.path));
-      if (!Object.isNull(there) && RestorePaths.fileIdOf(there) === record.fileId) {
+      const location = run.locationOf(step.path);
+      await RestorePaths.retryAsync(step.path, async () => {
+        const there = await RestorePaths.lstatAsync(location);
+        if (Object.isNull(there) || RestorePaths.fileIdOf(there) !== record.fileId)
+          return;
         await run.guard.checkAsync(step.path);
-        if (!await RestorePaths.retryAsync(step.path, () => RestoreRollback.isAsPlacedAsync(run, step, record, there)))
+        if (!await RestoreRollback.isAsPlacedAsync(run, step, record, there))
           throw new RestorePathChangedException(step.path);
-        await RestorePaths.retryAsync(step.path, () => DiskFiles.promises.unlink(run.locationOf(step.path)));
-      }
+        await DiskFiles.promises.unlink(location);
+      });
     }
     else if (record.type === JournalRecordType.Renamed) {
       const target = run.locationOf(record.readPath());

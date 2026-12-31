@@ -80,7 +80,12 @@ export class RestorePaths {
     const there = await RestorePaths.lstatAsync(to);
     if (Object.isNull(there) || (!made && !await RestorePaths.isSameAsync(from, moving, to, there)))
       throw new taken(relativePath);
-    await RestorePaths.retryAsync(relativePath, () => DiskFiles.promises.unlink(from));
+    await RestorePaths.retryAsync(relativePath, async () => {
+      const left = await RestorePaths.lstatAsync(from);
+      if (!Object.isNull(left) && RestorePaths.fileIdOf(left) !== RestorePaths.fileIdOf(there) && !RestorePaths.isUnchanged(moving, left))
+        throw new taken(relativePath);
+      await DiskFiles.promises.unlink(from);
+    });
   }
 
   // Whether a location holds exactly the file or link of an object id, and nothing changed it while it was read. Windows gives a
@@ -177,7 +182,7 @@ export class RestorePaths {
     return moving.isSymbolicLink() && there.isSymbolicLink() && (await DiskFiles.promises.readlink(to, Resources.bufferEncoding)).equals(await DiskFiles.promises.readlink(from, Resources.bufferEncoding));
   }
 
-  private static isUnchanged(before: BigIntStats, after: BigIntStats | null): boolean {
+  public static isUnchanged(before: BigIntStats, after: BigIntStats | null): boolean {
     return !Object.isNull(after) && RestorePaths.fileIdOf(after) === RestorePaths.fileIdOf(before) && after.size === before.size &&
       after.mtimeNs === before.mtimeNs && after.ctimeNs === before.ctimeNs;
   }

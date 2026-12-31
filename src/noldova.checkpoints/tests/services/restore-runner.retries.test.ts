@@ -8,13 +8,13 @@
 
 import assert from "node:assert/strict";
 import { promises } from "node:fs";
-import { link, mkdir, readdir } from "node:fs/promises";
+import { link, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import path from "node:path";
-import { describe, it } from "node:test";
+import { describe, it, type TestContext } from "node:test";
 import { setImmediate } from "node:timers/promises";
 
-import { RestoreOutcome } from "@noldova/checkpoints.protocol";
+import { FilesNotPutBack, RestoreOutcome } from "@noldova/checkpoints.protocol";
 import { FakeModuleLog } from "@noldova/desktop.runtime/testing";
 
 import { FolderStore } from "../../src/models/folder-store.ts";
@@ -150,5 +150,124 @@ describe("RestoreRunner's retries", () => {
     assert.deepEqual([failed, tries], [[], 1]);
     assert.equal(await RestorePaths.folderIdAsync(target), replacement);
     assert.deepEqual((await readdir(harness.folder)).sort(), ["Dir", "elsewhere"]);
+  });
+
+  // Refuses the first removal of the file while another program holds it, which saves it before it lets go.
+  const refuseOnceAsync = async (t: TestContext, isHeld: (location: string) => boolean, saveAsync: (location: string) => Promise<void>): Promise<() => number> => {
+    const { unlink } = promises;
+    let tries = 0;
+    const removing = t.mock.method(promises, "unlink", async (...args: Parameters<typeof unlink>): Promise<void> => {
+      const location = String(args[0]);
+      if (isHeld(location) && tries++ === 0) {
+        await saveAsync(location);
+        throw new FailureFixture("EBUSY: resource busy or locked", "EBUSY");
+      }
+      await unlink(...args);
+    });
+    syncBuiltinESMExports();
+    t.after(() => {
+      removing.mock.restore();
+      syncBuiltinESMExports();
+    });
+    return () => tries;
+  };
+  const failingAt = (type: JournalRecordType): ServiceSeams => ServiceSeams.system.withJournals(file => new ScriptedJournal(file, async record => {
+    if (record.type === type)
+      throw new FailureFixture("EIO: i/o error", "EIO");
+  }));
+  const saveInPlaceAsync = async (location: string): Promise<void> => await writeFile(location, "saved meanwhile");
+  const saveByReplacingAsync = async (location: string): Promise<void> => {
+    await writeFile(`${location}.new`, "saved meanwhile");
+    await promises.rename(`${location}.new`, location);
+  };
+
+  for (const { way, saveAsync } of [{ way: "in place", saveAsync: saveInPlaceAsync }, { way: "by replacing it", saveAsync: saveByReplacingAsync }])
+    it(`never removes a file it put in place that another program saved ${way} while it held it, and keeps the earlier one beside it`, async t => {
+      const harness = await CheckpointsHarness.startAsync(t);
+      await harness.writeAsync("a.txt", "a");
+      const checkpoint = await harness.checkpointAsync(null);
+      await harness.writeAsync("a.txt", "a, changed");
+      const plan = await harness.planAsync(checkpoint);
+      const triesOf = await refuseOnceAsync(t, u => u === path.join(harness.folder, "a.txt"), saveAsync);
+
+      const result = await harness.restoreAsync(plan, await harness.createServiceAsync(failingAt(JournalRecordType.Cleaning)));
+
+      assert.deepEqual([result.outcome, triesOf()], [RestoreOutcome.RolledBack, 1]);
+      assert.deepEqual(result.notPutBack.map(u => u.toJson()), [new FilesNotPutBack("Files not put back", ["a.txt"]).toJson()]);
+      assert.equal(await readFile(path.join(harness.folder, "a.txt"), "utf8"), "saved meanwhile");
+      assert.equal(await readFile(path.join(harness.folder, "Files not put back", "a.txt"), "utf8"), "a, changed");
+      await RestoreFolder.of(harness).assertCleanAsync();
+    });
+
+  it("removes a file it put in place at the next try when nobody changed it while it was held", async t => {
+    const harness = await CheckpointsHarness.startAsync(t);
+    await harness.writeAsync("a.txt", "a");
+    const checkpoint = await harness.checkpointAsync(null);
+    await harness.writeAsync("a.txt", "a, changed");
+    const plan = await harness.planAsync(checkpoint);
+    const now = await harness.snapshotAsync();
+    const triesOf = await refuseOnceAsync(t, u => u === path.join(harness.folder, "a.txt"), async () => await Promise.resolve());
+
+    const result = await harness.restoreAsync(plan, await harness.createServiceAsync(failingAt(JournalRecordType.Cleaning)));
+
+    assert.deepEqual([result.outcome, triesOf(), result.notPutBack], [RestoreOutcome.RolledBack, 2, []]);
+    assert.deepEqual(await harness.snapshotAsync(), now);
+  });
+
+  it("keeps a file it moved aside that another program saved while it held it", async t => {
+    const harness = await CheckpointsHarness.startAsync(t);
+    await harness.writeAsync("a.txt", "a");
+    const checkpoint = await harness.checkpointAsync(null);
+    await harness.writeAsync("a.txt", "a, changed");
+    const plan = await harness.planAsync(checkpoint);
+    const triesOf = await refuseOnceAsync(t, u => u.endsWith(".old"), saveInPlaceAsync);
+
+    const result = await harness.restoreAsync(plan);
+
+    assert.deepEqual([result.outcome, triesOf()], [RestoreOutcome.Restored, 1]);
+    assert.deepEqual(result.notPutBack.map(u => u.toJson()), [new FilesNotPutBack("Files not put back", ["a.txt"]).toJson()]);
+    assert.equal(await readFile(path.join(harness.folder, "a.txt"), "utf8"), "a");
+    assert.equal(await readFile(path.join(harness.folder, "Files not put back", "a.txt"), "utf8"), "saved meanwhile");
+    await RestoreFolder.of(harness).assertCleanAsync();
+  });
+
+  for (const isWritten of [true, false])
+    it(`keeps a file it prepared that another program saved while it held it, ${isWritten ? "once every one was prepared" : "when preparing them failed"}`, async t => {
+      const harness = await CheckpointsHarness.startAsync(t);
+      await harness.writeAsync("a.txt", "a");
+      const checkpoint = await harness.checkpointAsync(null);
+      await harness.writeAsync("a.txt", "a, changed");
+      const plan = await harness.planAsync(checkpoint);
+      const triesOf = await refuseOnceAsync(t, u => path.basename(path.dirname(u)).startsWith(".~") && !u.endsWith(".old"), saveInPlaceAsync);
+      const stageAsync = BlobStager.prototype.stageAsync;
+      t.mock.method(BlobStager.prototype, "stageAsync", async function (this: BlobStager, ...staged: Parameters<BlobStager["stageAsync"]>): Promise<void> {
+        await stageAsync.apply(this, staged);
+        if (!isWritten)
+          throw new FailureFixture("EIO: i/o error", "EIO");
+      });
+
+      const result = await harness.restoreAsync(plan, await harness.createServiceAsync(failingAt(JournalRecordType.Placing)));
+
+      assert.deepEqual([result.outcome, triesOf()], [RestoreOutcome.RolledBack, 1]);
+      assert.deepEqual(result.notPutBack.map(u => u.toJson()), [new FilesNotPutBack("Files not put back", ["a.txt"]).toJson()]);
+      assert.equal(await readFile(path.join(harness.folder, "a.txt"), "utf8"), "a, changed");
+      assert.equal(await readFile(path.join(harness.folder, "Files not put back", "a.txt"), "utf8"), "saved meanwhile");
+      await RestoreFolder.of(harness).assertCleanAsync();
+    });
+
+  it("puts the earlier file beside its copy, where the volume makes no hard link, when another program saved it while it held it", async t => {
+    const harness = await CheckpointsHarness.startAsync(t);
+    await harness.writeAsync("a.txt", "a");
+    const checkpoint = await harness.checkpointAsync(null);
+    await harness.writeAsync("a.txt", "a, changed");
+    const plan = await harness.planAsync(checkpoint);
+    const triesOf = await refuseOnceAsync(t, u => u.endsWith(".old"), saveInPlaceAsync);
+
+    const result = await harness.restoreAsync(plan, await harness.createServiceAsync(failingAt(JournalRecordType.Cleaning).withoutHardLinks()));
+
+    assert.deepEqual([result.outcome, triesOf()], [RestoreOutcome.RolledBack, 1]);
+    assert.deepEqual(result.notPutBack.map(u => u.toJson()), [new FilesNotPutBack("Files not put back", ["a.txt"]).toJson()]);
+    assert.equal(await readFile(path.join(harness.folder, "a.txt"), "utf8"), "a, changed");
+    assert.equal(await readFile(path.join(harness.folder, "Files not put back", "a.txt"), "utf8"), "saved meanwhile");
   });
 });

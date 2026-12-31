@@ -147,16 +147,21 @@ export class RestoreLeftovers {
   }
 
   // A staged item still there is one the restore never placed, or one a stop left beside the hard link it placed, which holds the
-  // same item under its own name.
+  // same item under its own name. Each try to remove it looks at it again, since another program may have saved it between two.
   private static async endStageAsync(run: RestoreRun, step: ScriptStep, stage: string, isWritten: boolean): Promise<void> {
-    const staged = await RestorePaths.lstatAsync(stage);
-    if (Object.isNull(staged))
+    const found = await RestorePaths.lstatAsync(stage);
+    if (Object.isNull(found))
       return;
-    const there = await RestorePaths.lstatAsync(run.locationOf(step.path));
-    const isLinked = !Object.isNull(there) && RestorePaths.fileIdOf(there) === RestorePaths.fileIdOf(staged);
-    if (!isWritten || isLinked || await RestorePaths.retryAsync(step.path, () => RestorePaths.holdsAsync(stage, step.objectId, step.kind === PathKind.Link)))
-      await RestorePaths.retryAsync(step.path, () => DiskFiles.promises.unlink(stage));
-    else
+    const isRemoved = await RestorePaths.retryAsync(step.path, async () => {
+      const staged = await RestorePaths.lstatAsync(stage);
+      const there = await RestorePaths.lstatAsync(run.locationOf(step.path));
+      const isLinked = !Object.isNull(there) && !Object.isNull(staged) && RestorePaths.fileIdOf(there) === RestorePaths.fileIdOf(staged);
+      if (!isLinked && !await (isWritten ? RestorePaths.holdsAsync(stage, step.objectId, step.kind === PathKind.Link) : RestorePaths.isUnchanged(found, staged)))
+        return false;
+      await DiskFiles.promises.unlink(stage);
+      return true;
+    });
+    if (!isRemoved)
       await RestoreLeftovers.keepAnyAsync(run, step.path, stage);
   }
 
