@@ -203,7 +203,8 @@ export class CheckpointsHost extends CheckpointsService {
     if (this.home.isWithin(request.folder.path))
       return new CompareResult(CompareOutcome.HomeFolder, []);
     const store = new FolderStore(this.moduleFolder, request.folder.identity);
-    return await this.runInFolderAsync(store, request.folder, FolderUse.Reads, false, null, async stopped => {
+    const use = Object.isNull(request.to) ? FolderUse.Reads : FolderUse.Store;
+    return await this.runInFolderAsync(store, request.folder, use, false, null, async stopped => {
       await this.runner.recoverAsync(store, request.folder.identity, request.folder.path);
       return await this.comparer.compareAsync(store, request, stopped);
     }, signal);
@@ -254,7 +255,8 @@ export class CheckpointsHost extends CheckpointsService {
 
   public override async readAsync(request: ReadRequest, signal: AbortSignal = Resources.neverCancelled): Promise<ReadResult> {
     const store = new FolderStore(this.moduleFolder, request.folder.identity);
-    return await this.runInFolderAsync(store, request.folder, FolderUse.Store, false, null, async stopped => {
+    const isWithFolder = !Object.isNull(request.against) && Object.isNull(request.against.checkpoint);
+    return await this.runInFolderAsync(store, request.folder, isWithFolder ? FolderUse.Reads : FolderUse.Store, false, null, async stopped => {
       await this.runner.recoverAsync(store, request.folder.identity, request.folder.path);
       return await this.fileReader.readAsync(store, request, stopped);
     }, signal);
@@ -315,33 +317,47 @@ export class CheckpointsHost extends CheckpointsService {
   // Runs a call that uses a folder. The calls of one identity run one at a time, in the order they came. Those of all identities of one folder,
   // whatever name they give it, share it while they only read it, and one that changes it has it alone, as a checkpoint made meanwhile would
   // hold a half-done restore. A restore that stopped in the folder under another identity is ended before; the operation is told whether each is.
+  // The path may lead to another folder once its turn came, by a link that changed or a folder that took its place, and then it waits for that one.
   private async runInFolderAsync<T>(store: FolderStore, folder: FolderReference, use: FolderUse, writes: boolean, work: string | null,
     operation: (signal: AbortSignal, isFree: boolean) => Promise<T>, signal: AbortSignal): Promise<T> {
     return await this.enterAsync(store, folder.identity, writes, async stopped => {
-      const runAsync = async (isFree: boolean): Promise<T> => await this.runAloneAsync(store, folder.identity, work, t => operation(t, isFree), stopped);
       const hasOwn = await this.runner.isStoppedAsync(store);
       if (use === FolderUse.Store && !hasOwn)
-        return await runAsync(true);
-      const place = await this.limit.runAsync(folder.path, stopped, () => StoppedRestores.placeOfAsync(folder.path));
-      const key = place?.id ?? path.resolve(folder.path);
-      if (use === FolderUse.Reads && !hasOwn) {
-        const shared = await this.folders.shareAsync(key, async () =>
-          (await this.findOthersAsync(folder, place, stopped)).length === 0 ? new FolderAnswer(await runAsync(true)) : null, stopped);
-        if (!Object.isNull(shared))
-          return shared.value;
+        return await this.runAloneAsync(store, folder.identity, work, t => operation(t, true), stopped);
+      for (let isShared = use === FolderUse.Reads && !hasOwn; ; isShared = false) {
+        const place = await this.placeOfAsync(folder, stopped);
+        const key = CheckpointsHost.keyOf(folder, place);
+        const turnAsync = async (): Promise<FolderAnswer<T> | null> => {
+          const others = await this.findOthersAsync(folder, place, stopped);
+          if (isShared && others.length > 0)
+            return null;
+          const isFree = await this.endOthersAsync(others, place, stopped);
+          return await this.runAloneAsync(store, folder.identity, work, async t =>
+            CheckpointsHost.keyOf(folder, await this.placeOfAsync(folder, t)) === key ? new FolderAnswer(await operation(t, isFree)) : null, stopped);
+        };
+        const answer = await (isShared ? this.folders.shareAsync(key, turnAsync, stopped) : this.folders.runAsync(key, turnAsync, stopped));
+        if (!Object.isNull(answer))
+          return answer.value;
       }
-      return await this.folders.runAsync(key, async () => await runAsync(await this.endOthersAsync(folder, place, stopped)), stopped);
     }, signal);
+  }
+
+  private async placeOfAsync(folder: FolderReference, signal: AbortSignal): Promise<FolderPlace | null> {
+    return await this.limit.runAsync(folder.path, signal, () => StoppedRestores.placeOfAsync(folder.path));
+  }
+
+  private static keyOf(folder: FolderReference, place: FolderPlace | null): string {
+    return place?.id ?? path.resolve(folder.path);
   }
 
   private async findOthersAsync(folder: FolderReference, place: FolderPlace | null, signal: AbortSignal): Promise<readonly FolderStore[]> {
     return Object.isNull(place) ? [] : await this.limit.runAsync(folder.path, signal, () => this.stopped.findAsync(place, folder.identity));
   }
 
-  private async endOthersAsync(folder: FolderReference, place: FolderPlace | null, signal: AbortSignal): Promise<boolean> {
+  private async endOthersAsync(others: readonly FolderStore[], place: FolderPlace | null, signal: AbortSignal): Promise<boolean> {
     let isFree = true;
     if (!Object.isNull(place))
-      for (const other of await this.findOthersAsync(folder, place, signal))
+      for (const other of others)
         isFree = await this.endOtherAsync(other, place.path, signal) && isFree;
     return isFree;
   }

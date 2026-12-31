@@ -109,7 +109,11 @@ export class RestoreRunner {
     this.stager = stager;
   }
 
+  // It counts as running only once there is no journal of an earlier restore, which may have stopped in another folder: until then that journal
+  // still tells the calls in that folder of a stopped restore.
   public async restoreAsync(store: FolderStore, request: RestoreRequest, signal: AbortSignal): Promise<RestoreResult> {
+    if (!await this.recoverAsync(store, request.folder.identity, request.folder.path))
+      return new RestoreResult(RestoreOutcome.HeldUp, null, null);
     this.running.add(store.folder);
     try {
       return await this.restoreAloneAsync(store, request, signal);
@@ -120,8 +124,6 @@ export class RestoreRunner {
   }
 
   private async restoreAloneAsync(store: FolderStore, request: RestoreRequest, signal: AbortSignal): Promise<RestoreResult> {
-    if (!await this.recoverAsync(store, request.folder.identity, request.folder.path))
-      return new RestoreResult(RestoreOutcome.HeldUp, null, null);
     const planned = await this.planner.planAsync(store, request.folder, request.plan.checkpoint, request.plan.paths, signal);
     if (planned instanceof NoPlan)
       return new RestoreResult(planned.restore, null, null);
