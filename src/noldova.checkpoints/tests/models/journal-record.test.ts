@@ -26,6 +26,7 @@ describe("JournalRecord", { concurrency: true }, () => {
       JournalRecord.ofStep(JournalRecordType.Aside, 3),
       JournalRecord.ofPath(JournalRecordType.Created, "dir"),
       JournalRecord.created("dir", "1:8"),
+      JournalRecord.elsewhere("1:6", "1:7"),
       JournalRecord.renamed("docs", "Docs"),
       JournalRecord.ofFile(JournalRecordType.Placing, 4, "1:9"),
       JournalRecord.ofFile(JournalRecordType.Placed, 4, "1:10"),

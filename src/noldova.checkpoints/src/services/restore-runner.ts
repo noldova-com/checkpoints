@@ -150,11 +150,17 @@ export class RestoreRunner {
     const journal = this.journals(store.restoreFile);
     await journal.createAsync(script);
     const run = new RestoreRun(store, request.folder.path, script, journal, new PathGuard(request.folder.path, script.folders), index);
-    let isMade = false;
+    let isIn = false;
+    let elsewhere: JournalRecord | null = null;
     try {
       await run.guard.checkFolderAsync("");
       await DiskFiles.promises.mkdir(run.locationOf(script.staging));
-      isMade = true;
+      isIn = true;
+      elsewhere = await RestoreRunner.findElsewhereAsync(run);
+      if (!Object.isNull(elsewhere)) {
+        isIn = false;
+        await journal.appendAsync(elsewhere);
+      }
       await run.guard.checkFolderAsync("");
       await this.stager.stageAsync(store, script.steps.filter(t => !Object.isNull(t.stage)).map(t =>
         new StagedBlob(t.readObjectId(), run.locationOf(t.readStage()), t.readKind(), t.linkKind)));
@@ -163,7 +169,7 @@ export class RestoreRunner {
     }
     catch (error) {
       this.log.write(Resources.formatRestoreFailed(request.folder.identity, Failures.messageOf(error)));
-      const discarded = await this.discardAsync(run, request.folder.identity, await RestoreRunner.isOnlyInOtherFolderAsync(run, isMade));
+      const discarded = await this.endPreparedAsync(run, request.folder.identity, isIn, elsewhere);
       if (discarded.outcome === RestoreOutcome.MovedOn || discarded.outcome === RestoreOutcome.FolderMissing)
         return new RestoreResult(discarded.outcome, null, null);
       return discarded.isClosed ? new RestoreResult(RestoreOutcome.RolledBack, before, null, null, null, null, discarded.notPutBack)
@@ -267,6 +273,11 @@ export class RestoreRunner {
       this.heldUp.publish(new RestoreHeldUpEvent(identity, []).toJson());
       return FinishedRestore.HeldUp;
     }
+    const elsewhere = reading.records.find(t => t.type === JournalRecordType.Elsewhere);
+    if (!Object.isUndefined(elsewhere)) {
+      const stopped = new RestoreRun(store, folder, reading.script, journal, new PathGuard(folder, reading.script.folders), new Map());
+      return await this.endElsewhereAsync(stopped, identity, elsewhere);
+    }
     const change = await RestoreMark.changeAsync(folder, reading.script, reading.records);
     if (!Object.isNull(change)) {
       this.log.write(Resources.formatDriveRenumbered(identity));
@@ -278,7 +289,7 @@ export class RestoreRunner {
     if (!await this.isInPlaceAsync(run, identity))
       return FinishedRestore.HeldUp;
     if (!reading.records.some(t => t.type === JournalRecordType.Applying))
-      return await this.discardAsync(run, identity, false);
+      return await this.discardAsync(run, identity);
     return await this.finishAsync(run, identity, journal.records);
   }
 
@@ -386,14 +397,49 @@ export class RestoreRunner {
     return id;
   }
 
-  // Whether another folder, or none, took the place of the restored one while a restore was prepared, and the restored one holds nothing of it:
-  // the restore hadn't made its own folder yet, or made it in that other one.
-  private static async isOnlyInOtherFolderAsync(run: RestoreRun, isMade: boolean): Promise<boolean> {
-    const isSame = await Failures.recoverAsync(run.guard.checkFolderAsync("").then(() => true), t => t instanceof RestoreFolderChangedException, false);
-    return !isSame && (!isMade || RestorePaths.isFolder(await RestorePaths.lstatAsync(run.locationOf(run.script.staging))));
+  // The record of where a restore's own folder was just made, when another folder took the restored one's place before; null when it is in the
+  // restored one, or no longer under its path, as after a change since.
+  private static async findElsewhereAsync(run: RestoreRun): Promise<JournalRecord | null> {
+    const folder = await RestorePaths.folderIdAsync(run.folder);
+    const own = await RestorePaths.folderIdAsync(run.locationOf(run.script.staging));
+    return Object.isNull(folder) || Object.isNull(own) || folder === run.script.folders.get("") ? null : JournalRecord.elsewhere(folder, own);
   }
 
-  private async discardAsync(run: RestoreRun, identity: string, isOnlyInOtherFolder: boolean): Promise<FinishedRestore> {
+  // Ends a restore that failed before it put anything in place. While the restored folder may hold the restore's own one, only that folder is
+  // touched: another one under its path may be a copy with the same names. A folder that can't be read is told as held up too.
+  private async endPreparedAsync(run: RestoreRun, identity: string, isIn: boolean, elsewhere: JournalRecord | null): Promise<FinishedRestore> {
+    if (!isIn && await RestoreRunner.isOtherFolderAsync(run))
+      return await this.endElsewhereAsync(run, identity, elsewhere);
+    return await this.isInPlaceAsync(run, identity) ? await this.discardAsync(run, identity) : FinishedRestore.HeldUp;
+  }
+
+  private static async isOtherFolderAsync(run: RestoreRun): Promise<boolean> {
+    return await run.guard.checkFolderAsync("").then(() => false, (error: unknown) => error instanceof RestoreFolderChangedException);
+  }
+
+  // Ends a restore of which the restored folder holds nothing. Its own folder goes only while it is the one the record names, in the folder the
+  // record names, and nothing is in it; when that fails, or no folder is there now, the journal stays, so the next call tries again.
+  private async endElsewhereAsync(run: RestoreRun, identity: string, elsewhere: JournalRecord | null): Promise<FinishedRestore> {
+    const { staging } = run.script;
+    const location = run.locationOf(staging);
+    try {
+      const folder = await RestorePaths.folderIdAsync(run.folder);
+      if (!Object.isNull(elsewhere) && Object.isNull(folder))
+        throw new RestoreFolderChangedException(staging, "");
+      if (!Object.isNull(elsewhere) && folder === elsewhere.from && await RestorePaths.folderIdAsync(location) === elsewhere.fileId
+        && await RestorePaths.isEmptyFolderAsync(location))
+        await RestorePaths.retryAsync(staging, () => DiskFiles.promises.rmdir(location));
+      await run.journal.removeAsync();
+      return new FinishedRestore(Object.isNull(folder) ? RestoreOutcome.FolderMissing : RestoreOutcome.MovedOn, null, true, []);
+    }
+    catch (error) {
+      this.log.write(Resources.formatDiscardFailed(identity, Failures.messageOf(error)));
+      this.heldUp.publish(new RestoreHeldUpEvent(identity, [staging]).toJson());
+      return new FinishedRestore(RestoreOutcome.HeldUp, null, false, [], [staging]);
+    }
+  }
+
+  private async discardAsync(run: RestoreRun, identity: string): Promise<FinishedRestore> {
     try {
       await RestoreLeftovers.endAsync(run, false);
     }
@@ -401,10 +447,6 @@ export class RestoreRunner {
       this.log.write(Resources.formatDiscardFailed(identity, Failures.messageOf(error)));
       this.heldUp.publish(new RestoreHeldUpEvent(identity, [run.script.staging]).toJson());
       return new FinishedRestore(RestoreOutcome.HeldUp, null, false, [], [run.script.staging]);
-    }
-    if (isOnlyInOtherFolder) {
-      await run.journal.removeAsync();
-      return new FinishedRestore(Object.isNull(await RestorePaths.lstatAsync(run.folder)) ? RestoreOutcome.FolderMissing : RestoreOutcome.MovedOn, null, true, []);
     }
     return await this.closeAsync(run, identity, RestoreOutcome.RolledBack, null);
   }
