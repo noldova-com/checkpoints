@@ -30,8 +30,12 @@ export class RestoredPlaces {
 
   // Gives null when a folder above the path isn't one in the restored folder, as a link leads to files that aren't in it.
   public async findAsync(relativePath: string): Promise<string | null> {
-    const folder = await this.folderAsync(RelativePath.parentOf(relativePath));
-    return Object.isNull(folder) ? null : RelativePath.join(folder, path.posix.basename(relativePath));
+    return await this.findInAsync(RelativePath.parentOf(relativePath), relativePath);
+  }
+
+  private async findInAsync(relativeFolder: string, named: string): Promise<string | null> {
+    const folder = await this.folderAsync(relativeFolder);
+    return Object.isNull(folder) ? null : RelativePath.join(folder, path.posix.basename(named));
   }
 
   private async folderAsync(relativePath: string): Promise<string | null> {
@@ -48,7 +52,7 @@ export class RestoredPlaces {
     const oldPath = this.oldPaths.get(relativePath);
     if (Object.isUndefined(oldPath))
       return await this.isFolderAsync(named) ? named : null;
-    const beside = Object.isNull(named) ? null : RelativePath.join(RelativePath.parentOf(named), path.posix.basename(oldPath));
+    const beside = await this.findInAsync(RelativePath.parentOf(relativePath), oldPath);
     let place: string | null = null;
     for (const candidate of [named, beside, await this.findAsync(oldPath)])
       if (Object.isNull(place) && !Object.isNull(candidate) && await this.isFolderAsync(candidate) &&
