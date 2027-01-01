@@ -7,7 +7,7 @@
  */
 
 import assert from "node:assert/strict";
-import { chmod, type FileHandle, readFile, truncate } from "node:fs/promises";
+import { chmod, type FileHandle, readFile, truncate, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { it, type TestContext } from "node:test";
@@ -84,90 +84,108 @@ it("takes a copy whose writing failed away while it still has it open, and later
     await RestoreFolder.of(harness).assertCleanAsync();
   });
 
-  // What a restore that wrote a copy whole, but couldn't finish it, leaves of an edit made before its try to take the copy away.
-  const assertEndedAsync = async (harness: CheckpointsHarness, now: ReadonlyMap<string, string | null>, written: string, length: number): Promise<void> => {
-    const ended = new Map(now);
-    if (length < written.length)
-      ended.set("a.txt", Buffer.from(written.slice(0, length)).toString("base64")).set("Files not put back", null)
-        .set("Files not put back/a.txt", Buffer.from("the later text").toString("base64"));
+  // What another program can make of a copy, in place, before the restore tries to take it away.
+  const edits = [
+    { way: "emptied", change: (): string => "" },
+    { way: "shortened", change: (written: string): string => written.slice(0, 2) },
+    { way: "changed at the same length", change: (written: string): string => written.toUpperCase() }
+  ];
+  const assertEditKeptAsync = async (harness: CheckpointsHarness, now: readonly (readonly [string, string | null])[], left: string): Promise<void> => {
+    const ended = new Map(now).set("a.txt", Buffer.from(left).toString("base64")).set("Files not put back", null)
+      .set("Files not put back/a.txt", Buffer.from("the later text").toString("base64"));
     assert.deepEqual(new Map(await harness.snapshotAsync()), ended);
     await RestoreFolder.of(harness).assertCleanAsync();
   };
 
-  for (const length of [0, 2]) {
-    await t.test(`leaves a copy whose writing failed when it was shortened to ${length} bytes while its removal was refused`, async u => {
-      const { harness, plan } = await prepareAsync(u, 0o644);
-      const now = new Map(await harness.snapshotAsync());
-      cutOff(u, v => !v.endsWith(".old"));
-      const held = HeldRemoval.start(u, v => v === path.join(harness.folder, "a.txt"), async v => await truncate(v, length));
-
-      const result = await harness.restoreAsync(plan, await harness.createServiceAsync(ServiceSeams.system.withoutHardLinks()));
-
-      assert.deepEqual([result.outcome, held.tries], [RestoreOutcome.RolledBack, 1]);
-      assert.deepEqual(result.notPutBack.map(v => v.toJson()), keptAside);
-      await assertEndedAsync(harness, now, "the earlier text", length);
-    });
-
-    await t.test(`leaves a copy on the way back whose writing failed when it was shortened to ${length} bytes while its removal was refused`, async u => {
-      const { harness, plan } = await prepareAsync(u, 0o644);
-      const now = new Map(await harness.snapshotAsync());
-      const cut = cutOff(u, v => v.endsWith(".old"));
-      HeldRemoval.failOncePlaced(u);
-      const held = HeldRemoval.start(u, v => cut.length > 0 && v === path.join(harness.folder, "a.txt"), async v => await truncate(v, length));
-
-      const result = await harness.restoreAsync(plan, await harness.createServiceAsync(ServiceSeams.system.withoutHardLinks()));
-      const tries = held.tries;
-      await harness.listAsync();
-
-      assert.deepEqual([result.outcome, tries], [RestoreOutcome.HeldUp, 1]);
-      await assertEndedAsync(harness, now, "the later text", length);
-    });
-  }
-
-  // Has the copy of the given turn fail once it is whole, as it gets its times, after another program shortened it.
-  const failWhole = (u: TestContext, location: string, turn: number, length: number): void => {
+  // Has the copy of the given turn fail once it is whole, as it gets its times, after what another program does then.
+  const failWhole = (u: TestContext, location: string, turn: number, meanwhile: () => Promise<void>): void => {
     const { open } = DiskFiles.promises;
     let copies = 0;
     u.mock.method(DiskFiles.promises, "open", async (...args: Parameters<typeof open>): Promise<FileHandle> => {
       const handle = await open(...args);
       if (args[0] === location && args[1] === Resources.exclusiveWriteFlag && ++copies === turn)
         u.mock.method(handle, "utimes", async () => {
-          await truncate(location, length);
+          await meanwhile();
           throw new FailureFixture("EIO: i/o error", "EIO");
         });
       return handle;
     });
   };
-  for (const { way, length } of [{ way: "emptied", length: 0 }, { way: "shortened", length: 2 }, { way: "left as it was", length: null }]) {
-    await t.test(`takes away only what it wrote when a whole copy can't be finished: one ${way}`, async u => {
+
+  for (const { way, change } of edits)
+    for (const isWayBack of [false, true])
+      for (const isWhole of [false, true])
+        await t.test(`leaves a copy ${isWayBack ? "on the way back" : "being placed"} that another program ${way} ${isWhole ? "once it was whole, before its times failed" : "while its removal was refused"}`, async u => {
+          const { harness, plan } = await prepareAsync(u, 0o644);
+          const now = await harness.snapshotAsync();
+          const location = path.join(harness.folder, "a.txt");
+          const whole = isWayBack ? "the later text" : "the earlier text";
+          const left = change(isWhole ? whole : whole.slice(0, 5));
+          const edited: string[] = [];
+          const editAsync = async (): Promise<void> => {
+            edited.push(await readFile(location, "utf8"));
+            await writeFile(location, left);
+          };
+          if (isWayBack)
+            HeldRemoval.failOncePlaced(u);
+          if (isWhole)
+            failWhole(u, location, isWayBack ? 2 : 1, editAsync);
+          else {
+            const cut = cutOff(u, v => v.endsWith(".old") === isWayBack);
+            HeldRemoval.start(u, v => cut.length > 0 && v === location, editAsync);
+          }
+
+          const result = await harness.restoreAsync(plan, await harness.createServiceAsync(ServiceSeams.system.withoutHardLinks()));
+          await harness.listAsync();
+
+          assert.deepEqual(edited, [isWhole ? whole : whole.slice(0, 5)]);
+          assert.equal(result.outcome, isWayBack ? RestoreOutcome.HeldUp : RestoreOutcome.RolledBack);
+          assert.deepEqual(result.notPutBack.map(v => v.toJson()), isWayBack ? [] : keptAside);
+          await assertEditKeptAsync(harness, now, left);
+        });
+
+  for (const isWayBack of [false, true])
+    await t.test(`takes away a whole copy ${isWayBack ? "on the way back" : "being placed"} whose times failed, and puts the file back that was there`, async u => {
       const { harness, plan } = await prepareAsync(u, 0o644);
-      const now = new Map(await harness.snapshotAsync());
-      const kept = length ?? "the earlier text".length;
-      failWhole(u, path.join(harness.folder, "a.txt"), 1, kept);
+      const now = await harness.snapshotAsync();
+      const location = path.join(harness.folder, "a.txt");
+      if (isWayBack)
+        HeldRemoval.failOncePlaced(u);
+      failWhole(u, location, isWayBack ? 2 : 1, async () => await Promise.resolve());
 
       const result = await harness.restoreAsync(plan, await harness.createServiceAsync(ServiceSeams.system.withoutHardLinks()));
-
-      assert.equal(result.outcome, RestoreOutcome.RolledBack);
-      assert.deepEqual(result.notPutBack.map(v => v.toJson()), Object.isNull(length) ? [] : keptAside);
-      await assertEndedAsync(harness, now, "the earlier text", kept);
-    });
-
-    await t.test(`takes away only what it wrote when a whole copy on the way back can't be finished: one ${way}`, async u => {
-      const { harness, plan } = await prepareAsync(u, 0o644);
-      const now = new Map(await harness.snapshotAsync());
-      const kept = length ?? "the later text".length;
-      HeldRemoval.failOncePlaced(u);
-      failWhole(u, path.join(harness.folder, "a.txt"), 2, kept);
-
-      const result = await harness.restoreAsync(plan, await harness.createServiceAsync(ServiceSeams.system.withoutHardLinks()));
-      const isThere = await RestoreFolder.existsAsync(path.join(harness.folder, "a.txt"));
+      const isThere = await RestoreFolder.existsAsync(location);
       await harness.listAsync();
 
-      assert.deepEqual([result.outcome, isThere], [RestoreOutcome.HeldUp, !Object.isNull(length)]);
-      await assertEndedAsync(harness, now, "the later text", kept);
+      assert.deepEqual([result.outcome, result.notPutBack, isThere], [isWayBack ? RestoreOutcome.HeldUp : RestoreOutcome.RolledBack, [], !isWayBack]);
+      assert.deepEqual(await harness.snapshotAsync(), now);
+      await RestoreFolder.of(harness).assertCleanAsync();
     });
-  }
 
+  await t.test("leaves a copy whose writing failed when it can't be read to see what it holds, and keeps the earlier file beside it", async u => {
+    const { harness, plan } = await prepareAsync(u, 0o644);
+    const now = await harness.snapshotAsync();
+    const location = path.join(harness.folder, "a.txt");
+    const cut = cutOff(u, v => !v.endsWith(".old"));
+    const { open } = DiskFiles.promises;
+    let refusals = 0;
+    u.mock.method(DiskFiles.promises, "open", async (...args: Parameters<typeof open>): Promise<FileHandle> => {
+      if (cut.length > 0 && args[0] === location && refusals < Resources.maximumReadAttempts) {
+        refusals++;
+        throw new FailureFixture("EBUSY: resource busy or locked", "EBUSY");
+      }
+      return await open(...args);
+    });
+
+    const result = await harness.restoreAsync(plan, await harness.createServiceAsync(ServiceSeams.system.withoutHardLinks()));
+
+    assert.deepEqual([result.outcome, refusals], [RestoreOutcome.RolledBack, Resources.maximumReadAttempts]);
+    assert.deepEqual(result.notPutBack.map(v => v.toJson()), keptAside);
+    await assertEditKeptAsync(harness, now, "the e");
+  });
+
+  // The restore knows this copy as its own, yet it may stay: every try to remove it was refused. That still counts as rolled back, since the
+  // earlier file is beside it and named.
   await t.test("leaves a copy whose writing failed when another program holds it past the last try, and keeps the earlier file beside it", async u => {
     const { harness, plan } = await prepareAsync(u, 0o644);
     cutOff(u, v => !v.endsWith(".old"));
