@@ -4,6 +4,14 @@
 
 Each version's section is written by the pull request that changes the version, from the pull requests merged since the previous version; other pull requests don't edit this file.
 
+## 0.0.33
+
+On a volume without hard links a restore puts files in place by copying them. Undoing such a restore is safer now (#362):
+
+- **A copy that couldn't be written whole goes at once:** when the writing fails, as on a full disk, the restore removes the cut-off copy while it still knows that it is its own, and the original goes back. Before, a cut-off copy of an executable file stayed in the original's place.
+- **A file someone emptied or shortened is kept:** a restore that was undone took such a file for its own cut-off copy and removed it. Now only a copy that holds the whole file counts as the restore's. Any other stays, and the original is kept beside it and named in the result.
+- **For the apps that use the module:** a copy cut off by a power loss or a stopped app stays too, since nothing tells it from a file someone shortened, and so does one that another program holds past the last try to remove it. The restore still counts as rolled back. Where no file was before, the result names the copy itself in the folder `.`, so a file named there is either one that another program saved or such a copy, which may be incomplete.
+
 ## 0.0.32
 
 - **A checkpoint is whole while another restore of the folder runs or stopped:** one folder can have two identities, and a checkpoint under one of them could miss the files that a restore under the other had just moved aside. A restore, and the end of one that stopped, now has the folder to itself, whatever name or identity leads to it: checkpoints and previews wait for it, and go on side by side otherwise. A restore that stopped is ended first (#360).
