@@ -129,7 +129,8 @@ export class RestoreLeftovers {
       t => Failures.hasCode(t, Resources.takenCodes), false);
   }
 
-  // The files another program saved, before the restore was undone, at paths the restore had put something and that held nothing before it.
+  // The files that stay, after the restore was undone, at paths where it had put something and that held nothing before it: another program
+  // saved them, or they are copies of the restore's own that were cut off, which nothing tells apart.
   // What is still the restore's own isn't one, nor is a file put back that the system also finds there, as under a name in other letter case;
   // a name of its own for the same file, a hard link, is one. Each is named by the path it has now, after the folders got their names back.
   private static async stayedAsync(run: RestoreRun): Promise<readonly string[]> {

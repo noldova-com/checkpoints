@@ -6,7 +6,7 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import { createHash } from "node:crypto";
+import { createHash, type Hash } from "node:crypto";
 import type { BigIntStats } from "node:fs";
 import path from "node:path";
 
@@ -32,23 +32,23 @@ export class FolderFileReader {
     return isLink ? FolderFileReader.linkIdOf(await DiskFiles.promises.readlink(location, Resources.bufferEncoding)) : await FolderFileReader.blobIdOfAsync(location);
   }
 
-  // Whether a file holds nothing but the start of another's content, or all of it.
-  public static async isStartOfAsync(location: string, whole: string): Promise<boolean> {
-    const { size } = await DiskFiles.promises.lstat(location, { bigint: true });
-    return size <= (await DiskFiles.promises.lstat(whole, { bigint: true })).size && await FolderFileReader.blobIdOfAsync(location, size) === await FolderFileReader.blobIdOfAsync(whole, size);
+  // The hash of a file's bytes alone, without the header an object id has.
+  public static async contentHashAsync(location: string): Promise<string> {
+    return await FolderFileReader.digestAsync(location, () => createHash(Resources.objectHashAlgorithm));
   }
 
-  private static async blobIdOfAsync(location: string, limit: bigint | null = null): Promise<string> {
+  private static async blobIdOfAsync(location: string): Promise<string> {
+    return await FolderFileReader.digestAsync(location, t => createHash(Resources.objectHashAlgorithm).update(Resources.formatBlobHeader(t)));
+  }
+
+  private static async digestAsync(location: string, begin: (size: bigint) => Hash): Promise<string> {
     const handle = await DiskFiles.promises.open(location, Resources.noFollowNonBlockingReadFlags);
     try {
-      const size = limit ?? (await handle.stat({ bigint: true })).size;
-      const hash = createHash(Resources.objectHashAlgorithm).update(Resources.formatBlobHeader(size));
+      const hash = begin((await handle.stat({ bigint: true })).size);
       const chunk = Buffer.allocUnsafe(Resources.readChunkSize);
-      let left = Object.isNull(limit) ? Number.POSITIVE_INFINITY : Number(limit);
       let bytesRead = -1;
       while (bytesRead !== 0) {
-        bytesRead = (await handle.read(chunk, 0, Math.min(chunk.length, left), null)).bytesRead;
-        left -= bytesRead;
+        bytesRead = (await handle.read(chunk, 0, chunk.length, null)).bytesRead;
         hash.update(chunk.subarray(0, bytesRead));
       }
       return hash.digest(Resources.hexEncoding);

@@ -6,7 +6,6 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import type { BigIntStats } from "node:fs";
 import type { link } from "node:fs/promises";
 import path from "node:path";
 
@@ -146,7 +145,7 @@ export class RestoreRollback {
         const there = await RestorePaths.lstatAsync(location);
         if (Object.isNull(there) || RestorePaths.fileIdOf(there) !== record.fileId)
           return;
-        if (!await RestoreRollback.isAsPlacedAsync(run, step, record, there))
+        if (!await RestorePaths.holdsAsync(location, there, step.objectId, step.kind === PathKind.Link))
           throw new RestorePathChangedException(step.path);
         await run.guard.checkAsync(step.path);
         await DiskFiles.promises.unlink(location);
@@ -187,14 +186,6 @@ export class RestoreRollback {
 
   private static asideOf(run: RestoreRun, record: JournalRecord): string | null {
     return record.type === JournalRecordType.Aside ? run.locationOf(run.script.stepAt(record.readStep()).readAside()) : null;
-  }
-
-  // Whether what the restore put in place still is only what the restore wrote: all of it, or a file's copy that a stop cut off,
-  // which holds nothing, or the start of its staged item while that is there. No stop cuts a link off. Anything else is another program's change, which no checkpoint holds.
-  private static async isAsPlacedAsync(run: RestoreRun, step: ScriptStep, record: JournalRecord, there: BigIntStats): Promise<boolean> {
-    const location = run.locationOf(step.path);
-    return await RestorePaths.holdsAsync(location, there, step.objectId, step.kind === PathKind.Link) ||
-      (record.type === JournalRecordType.Placed && step.kind === PathKind.File && await RestorePaths.isCutOffCopyAsync(location, there, run.locationOf(step.readStage())));
   }
 
   private static identityOf(run: RestoreRun): string {

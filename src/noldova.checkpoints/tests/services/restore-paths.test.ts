@@ -152,12 +152,12 @@ describe("RestorePaths", { concurrency: true }, () => {
     assert.deepEqual(await readdir(folder), ["staged"]);
   });
 
-  it("never copies a file over another program's, even one of the same bytes, and makes again a copy the journal recorded, which a stop may have left part written", async t => {
+  it("never copies a file over another program's, even one of the same bytes, and makes again a whole copy the journal recorded", async t => {
     const folder = await folderAsync(t);
     await writeFile(path.join(folder, "staged"), "new");
     await writeFile(path.join(folder, "same-size.txt"), "old");
     await writeFile(path.join(folder, "same-bytes.txt"), "new");
-    await writeFile(path.join(folder, "part.txt"), "ne");
+    await writeFile(path.join(folder, "whole.txt"), "new");
     const staged = await lstat(path.join(folder, "staged"), { bigint: true });
     const copies: BigIntStats[] = [];
 
@@ -165,24 +165,26 @@ describe("RestorePaths", { concurrency: true }, () => {
       await assert.rejects(RestorePaths.placeAsync(name, path.join(folder, "staged"), staged, path.join(folder, name), taken, async u => void copies.push(u), noHardLinksAsync, [], noCheckAsync),
         (error: unknown) => error instanceof RestorePathInTheWayException);
     assert.deepEqual([await readFile(path.join(folder, "same-size.txt"), "utf8"), await readFile(path.join(folder, "same-bytes.txt"), "utf8")], ["old", "new"]);
-    assert.deepEqual(copies, []);
+    assert.equal(copies.length, 0);
 
-    const part = RestorePaths.fileIdOf(await lstat(path.join(folder, "part.txt"), { bigint: true }));
-    await RestorePaths.placeAsync("part.txt", path.join(folder, "staged"), staged, path.join(folder, "part.txt"), taken, noRecordAsync, noHardLinksAsync, [RestorePaths.fileIdOf(staged), part], noCheckAsync);
-    assert.deepEqual((await readdir(folder)).sort(), ["part.txt", "same-bytes.txt", "same-size.txt"]);
-    assert.equal(await readFile(path.join(folder, "part.txt"), "utf8"), "new");
+    const whole = RestorePaths.fileIdOf(await lstat(path.join(folder, "whole.txt"), { bigint: true }));
+    await RestorePaths.placeAsync("whole.txt", path.join(folder, "staged"), staged, path.join(folder, "whole.txt"), taken, async u => void copies.push(u), noHardLinksAsync, [RestorePaths.fileIdOf(staged), whole], noCheckAsync);
+    assert.deepEqual((await readdir(folder)).sort(), ["same-bytes.txt", "same-size.txt", "whole.txt"]);
+    assert.deepEqual([await readFile(path.join(folder, "whole.txt"), "utf8"), copies.length], ["new", 1]);
   });
 
-  it("never removes a copy the journal recorded that holds more than the start of the item", async t => {
+  it("never removes a copy the journal recorded that holds anything but the whole item, also nothing or only its start", async t => {
     const folder = await folderAsync(t);
     await writeFile(path.join(folder, "staged"), "new");
-    await writeFile(path.join(folder, "a.txt"), "new, changed since");
     const staged = await lstat(path.join(folder, "staged"), { bigint: true });
-    const copy = RestorePaths.fileIdOf(await lstat(path.join(folder, "a.txt"), { bigint: true }));
 
-    await assert.rejects(RestorePaths.placeAsync("a.txt", path.join(folder, "staged"), staged, path.join(folder, "a.txt"), taken, noRecordAsync, noHardLinksAsync, [copy], noCheckAsync),
-      (error: unknown) => error instanceof RestorePathInTheWayException);
-    assert.deepEqual([await readFile(path.join(folder, "a.txt"), "utf8"), await readFile(path.join(folder, "staged"), "utf8")], ["new, changed since", "new"]);
+    for (const content of ["new, changed since", "old", "ne", ""]) {
+      await writeFile(path.join(folder, "a.txt"), content);
+      const copy = RestorePaths.fileIdOf(await lstat(path.join(folder, "a.txt"), { bigint: true }));
+      await assert.rejects(RestorePaths.placeAsync("a.txt", path.join(folder, "staged"), staged, path.join(folder, "a.txt"), taken, noRecordAsync, noHardLinksAsync, [copy], noCheckAsync),
+        (error: unknown) => error instanceof RestorePathInTheWayException);
+      assert.deepEqual([await readFile(path.join(folder, "a.txt"), "utf8"), await readFile(path.join(folder, "staged"), "utf8")], [content, "new"]);
+    }
   });
 
   it("leaves a copy whose record fails when another program wrote to it meanwhile", async t => {

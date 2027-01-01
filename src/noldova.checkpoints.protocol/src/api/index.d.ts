@@ -3118,8 +3118,10 @@ export declare class RestoreOutcome {
   public static readonly HeldUp: RestoreOutcome;
 
   /**
-   * The restore started, then put every path back as it was before it: another program wrote a path it was changing, or a step
-   * failed.
+   * The restore started, then undid what it had changed: another program wrote a path it was changing, or a step failed. Every path is
+   * as it was before the restore, or a file stays there, in two cases: another program saved or changed it since, or it is a copy of the
+   * restore's own that was cut off and couldn't be taken away, or that nothing tells from a file another program changed. The result's
+   * `notPutBack` names the earlier file, kept in a folder beside it, or, where nothing was before the restore, the file that stays, in `.`.
    */
   public static readonly RolledBack: RestoreOutcome;
 
@@ -3277,9 +3279,9 @@ export declare class RestoreResult {
 
   /**
    * The folders the restore made for what it couldn't put in its place, such as the earlier version of a file another program
-   * wrote meanwhile, and the files in each, and the restored folder itself, as `.`, with each file another program saved while the restore
-   * was undone where nothing was before it; empty when there are none, as nearly always. The wire form holds the field only
-   * when it isn't empty, so a caller from before it was added still reads every other result.
+   * wrote meanwhile, and the files in each, and the restored folder itself, as `.`, with each file that stays where nothing was
+   * before the restore, once it was undone ({@link FilesNotPutBack.folder}); empty when there are none, as nearly always. The wire form
+   * holds the field only when it isn't empty, so a caller from before it was added still reads every other result.
    */
   public readonly notPutBack: readonly FilesNotPutBack[];
 
@@ -3779,8 +3781,8 @@ export declare class DeleteFolderResult {
   /**
    * The folders a stopped restore left in the restored folder for what it had moved aside and could not put in its place, and the
    * files in each, when the delete ended or gave up that restore; empty when there are none. The restored folder itself is one of them,
-   * as `.`, when files another program saved stay in it ({@link FilesNotPutBack.folder}). The wire form holds the field only when it
-   * isn't empty.
+   * as `.`, when files stay in it where nothing was before the restore ({@link FilesNotPutBack.folder}). The wire form holds
+   * the field only when it isn't empty.
    */
   public readonly notPutBack: readonly FilesNotPutBack[];
 
@@ -3836,7 +3838,9 @@ export declare class DeleteFolderResult {
 
 /**
  * A folder a restore made in the restored folder for what it couldn't put in its place, and the files in it; or the restored folder itself,
- * and the files another program saved there while the restore was undone, at paths that held nothing before the restore.
+ * and the files that stay there after the restore was undone, at paths that held nothing before it. Another program saved such a file
+ * meanwhile, or it is a copy of the restore's own that was cut off, by a stop or because its writing failed, and that holds only a part
+ * of the checkpoint's file: nothing tells the two apart, so don't say that another program saved it.
  */
 export declare class FilesNotPutBack {
   /**
@@ -3914,7 +3918,7 @@ export declare class FilesNotPutBackEvent {
 
   /**
    * The folders the restore made for what it couldn't put in its place, and the files in each. The restored folder itself is one of them,
-   * as `.`, when files another program saved stay in it ({@link FilesNotPutBack.folder}).
+   * as `.`, when files stay in it where nothing was before the restore ({@link FilesNotPutBack.folder}).
    */
   public readonly notPutBack: readonly FilesNotPutBack[];
 
@@ -4006,7 +4010,10 @@ export declare class FinishRestoreOutcome {
   public static readonly Restored: FinishRestoreOutcome;
 
   /**
-   * The restore was undone: what it had changed is as it was before it, but for what other programs changed since.
+   * The restore was undone: every path it had changed is as it was before it, or a file stays there, in two cases: another program
+   * saved or changed it since, or it is a copy of the restore's own that was cut off and couldn't be taken away, or that nothing tells
+   * from a file another program changed. The result's `notPutBack` names the earlier file, kept in a folder beside it, or, where nothing
+   * was before the restore, the file that stays, in `.`.
    */
   public static readonly RolledBack: FinishRestoreOutcome;
 
@@ -4109,7 +4116,7 @@ export declare class FinishRestoreRequest {
 export declare class FinishRestoreResult {
   /**
    * The folders the restore made for what it couldn't put in its place, and the files in each; empty when there are none. The restored
-   * folder itself is one of them, as `.`, when files another program saved stay in it ({@link FilesNotPutBack.folder}).
+   * folder itself is one of them, as `.`, when files stay in it where nothing was before the restore ({@link FilesNotPutBack.folder}).
    */
   public readonly notPutBack: readonly FilesNotPutBack[];
 

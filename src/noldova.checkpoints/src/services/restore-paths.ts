@@ -6,8 +6,9 @@
  * LICENSE file in the root directory of this source tree.
  */
 
+import { createHash } from "node:crypto";
 import type { BigIntStats } from "node:fs";
-import type { link } from "node:fs/promises";
+import type { FileHandle, link } from "node:fs/promises";
 import path from "node:path";
 import timers from "node:timers/promises";
 
@@ -19,6 +20,7 @@ import { Resources } from "../resources.ts";
 import { DiskFiles } from "./disk-files.ts";
 import { Failures } from "./failures.ts";
 import { FolderFileReader } from "./folder-file.reader.ts";
+import { WholeWrite } from "./whole-write.ts";
 
 export class RestorePaths {
   public static locationOf(folder: string, relativePath: string): string {
@@ -73,7 +75,7 @@ export class RestorePaths {
     const made = await RestorePaths.retryAsync(relativePath, async () => {
       await check();
       const earlier = await RestorePaths.lstatAsync(to);
-      if (!moving.isSymbolicLink() && !Object.isNull(earlier) && own.includes(RestorePaths.fileIdOf(earlier)) && await RestorePaths.isCutOffCopyAsync(to, earlier, from))
+      if (!Object.isNull(earlier) && own.includes(RestorePaths.fileIdOf(earlier)) && await RestorePaths.isWholeCopyAsync(to, earlier, from, moving))
         await DiskFiles.promises.unlink(to);
       return await RestorePaths.makeAsync(from, moving, to, createLink, async copy => {
         own.push(RestorePaths.fileIdOf(copy));
@@ -103,15 +105,6 @@ export class RestorePaths {
       return false;
     const ids = isLink ? await RestorePaths.linkIdsOfAsync(location) : [await FolderFileReader.objectIdOfAsync(location, false)];
     return ids.some(t => t === objectId) && RestorePaths.isUnchanged(found, await RestorePaths.lstatAsync(location));
-  }
-
-  // Whether a file is a copy of another that a stop may have cut off: it holds nothing, or nothing but the other's start, or all of it.
-  public static async isCutOffCopyAsync(location: string, before: BigIntStats, whole: string): Promise<boolean> {
-    const source = await RestorePaths.lstatAsync(whole);
-    if (!before.isFile() || (!Object.isNull(source) && RestorePaths.fileIdOf(source) === RestorePaths.fileIdOf(before)))
-      return false;
-    const isCutOff = before.size === 0n || (source?.isFile() === true && await FolderFileReader.isStartOfAsync(location, whole));
-    return isCutOff && RestorePaths.isUnchanged(before, await RestorePaths.lstatAsync(location));
   }
 
   public static async retryAsync<T>(relativePath: string, change: () => Promise<T>): Promise<T> {
@@ -158,25 +151,43 @@ export class RestorePaths {
         throw error;
     }
     const copy = await DiskFiles.promises.open(to, Resources.exclusiveWriteFlag);
-    const empty = await copy.stat({ bigint: true });
+    const written = createHash(Resources.objectHashAlgorithm);
     try {
-      await created(empty);
-    }
-    catch (error) {
-      await copy.close();
-      if (await RestorePaths.isCutOffCopyAsync(to, empty, from))
-        await DiskFiles.promises.unlink(to);
-      throw error;
-    }
-    try {
-      await copy.writeFile(DiskFiles.createReadStream(from));
+      await created(await copy.stat({ bigint: true }));
+      for await (const chunk of DiskFiles.createReadStream(from))
+        await WholeWrite.writeAsync(copy, Buffer.from(chunk), t => {
+          written.update(t);
+        });
       await copy.utimes(moving.atime, moving.mtime);
       await copy.chmod(Number(moving.mode & Resources.modeBits));
       await copy.sync();
     }
+    catch (error) {
+      const content = written.digest(Resources.hexEncoding);
+      await Failures.recoverAsync(RestorePaths.retryAsync(to, () => RestorePaths.removeUnfinishedAsync(copy, content, to)), () => true, undefined);
+      throw error;
+    }
     finally {
       await copy.close();
     }
+  }
+
+  // Takes away a copy that failed before it was finished, while the restore still has it open and knows what it wrote: only while the file holds
+  // exactly those bytes, looked at again before each try, so one another program changed meanwhile stays, and so does one that can't be read.
+  // What is saved between that look and the removal is lost, which no system offers a way to close. Once the copy is closed, as after a stop,
+  // nothing tells one that was cut off from a file someone shortened, so only one that is whole counts as the restore's.
+  private static async removeUnfinishedAsync(copy: FileHandle, content: string, to: string): Promise<void> {
+    const own = await copy.stat({ bigint: true });
+    const there = await RestorePaths.lstatAsync(to);
+    if (!Object.isNull(there) && RestorePaths.fileIdOf(there) === RestorePaths.fileIdOf(own) &&
+      await FolderFileReader.contentHashAsync(to) === content && RestorePaths.isUnchanged(there, await RestorePaths.lstatAsync(to)))
+      await DiskFiles.promises.unlink(to);
+  }
+
+  // Whether the file a look found at a location is a copy of another that holds all of it, as one whose original a stop left beside it.
+  private static async isWholeCopyAsync(location: string, before: BigIntStats, from: string, moving: BigIntStats): Promise<boolean> {
+    return moving.isFile() && RestorePaths.fileIdOf(before) !== RestorePaths.fileIdOf(moving) && before.size === moving.size &&
+      await RestorePaths.holdsAsync(location, before, await FolderFileReader.objectIdOfAsync(from, false), false);
   }
 
   private static isUnresolved(error: unknown): boolean {

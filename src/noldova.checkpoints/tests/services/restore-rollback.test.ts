@@ -133,7 +133,7 @@ describe("RestoreRollback", { concurrency: true }, () => {
     }
   });
 
-  it("removes a file or a cut-off copy it put in place that holds only what it wrote, and leaves one that holds anything else", async t => {
+  it("removes a file it put in place that holds all it wrote, and leaves one that holds anything else, also nothing or only the start", async t => {
     const { harness, run } = await prepareAsync(t);
     const stage = path.join(harness.folder, ".~r1", "0");
     const placed = path.join(harness.folder, "c.txt");
@@ -152,9 +152,9 @@ describe("RestoreRollback", { concurrency: true }, () => {
     };
 
     assert.deepEqual(await undoAsync("put back", false), [[], false]);
-    assert.deepEqual(await undoAsync("put", true), [[], false]);
-    assert.deepEqual(await undoAsync("", false), [[], false]);
-    assert.deepEqual(await undoAsync("put", false), [[], true]);
+    for (const isStaged of [true, false])
+      for (const content of ["", "put"])
+        assert.deepEqual(await undoAsync(content, isStaged), [[], true]);
     assert.deepEqual(await undoAsync("put back, changed", true), [[], true]);
     assert.equal(await readFile(placed, "utf8"), "put back, changed");
   });

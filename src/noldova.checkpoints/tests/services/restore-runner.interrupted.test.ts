@@ -12,7 +12,7 @@ import path from "node:path";
 import { describe, it, type TestContext } from "node:test";
 
 import "@noldova/context.core";
-import { CaptureOutcome, RestoreOutcome } from "@noldova/checkpoints.protocol";
+import { CaptureOutcome, FilesNotPutBack, FinishRestoreOutcome, RestoreOutcome } from "@noldova/checkpoints.protocol";
 import { ProcessPresence } from "@noldova/desktop.runtime";
 
 import { JournalRecordType } from "../../src/models/journal-record-type.ts";
@@ -276,33 +276,70 @@ describe("RestoreRunner, interrupted", { concurrency: true }, () => {
     const at = journal?.appended.findLastIndex(u => u.type === type && !Object.isNull(u.step)) ?? -1;
     assert.ok(at > 0, type.value);
 
-    const harness = await CheckpointsHarness.startAsync(t);
-    const prepared = await PreparedRestore.prepareAsync(harness);
-    const plan = await harness.planAsync(prepared.checkpoint);
-    const now = await harness.snapshotAsync();
+    for (const kept of [Number.POSITIVE_INFINITY, 1, 0]) {
+      const harness = await CheckpointsHarness.startAsync(t);
+      const prepared = await PreparedRestore.prepareAsync(harness);
+      const plan = await harness.planAsync(prepared.checkpoint);
+      const now = new Map(await harness.snapshotAsync());
 
-    await StoppedRestore.stopAsync(harness, plan, StopPoint.after(at), action, true);
-    const stopped = (await RestoreFolder.of(harness).recordsAsync()).at(-1) ?? null;
-    assert.equal(stopped?.type, type);
-    const folder = RestoreFolder.of(harness);
-    const copy = await lstat(folder.locationOf(RestoreFolder.presentOf((await folder.scriptAsync()).steps[RestoreFolder.presentOf(stopped?.step ?? null)]?.path ?? null)), { bigint: true });
-    assert.deepEqual([RestorePaths.fileIdOf(copy), copy.size], [stopped?.fileId, 0n], type.value);
-    await harness.listAsync();
+      await StoppedRestore.stopAsync(harness, plan, StopPoint.after(at), action, true);
+      const folder = RestoreFolder.of(harness);
+      const stopped = RestoreFolder.presentOf((await folder.recordsAsync()).at(-1) ?? null);
+      const copied = RestoreFolder.presentOf((await folder.scriptAsync()).steps[RestoreFolder.presentOf(stopped.step)]?.path ?? null);
+      const copy = await lstat(folder.locationOf(copied), { bigint: true });
+      assert.deepEqual([stopped.type, RestorePaths.fileIdOf(copy), copy.size], [type, stopped.fileId, 0n], type.value);
+      const whole = restores ? new Map(prepared.saved) : now;
+      const content = Buffer.from(RestoreFolder.presentOf(whole.get(copied) ?? null), "base64");
+      const left = content.subarray(0, kept);
+      const isWhole = left.length === content.length;
+      await writeFile(folder.locationOf(copied), left);
+      const finished = await harness.finishRestoreAsync();
 
-    assert.deepEqual(await harness.snapshotAsync(), restores ? prepared.saved : now, type.value);
-    await RestoreFolder.of(harness).assertCleanAsync();
+      const ended = isWhole ? whole : new Map(now);
+      if (!isWhole) {
+        ended.set(copied, left.toString("base64")).set("Files not put back", null);
+        for (let parent = path.posix.dirname(copied); parent !== "."; parent = path.posix.dirname(parent))
+          ended.set(`Files not put back/${parent}`, null);
+        ended.set(`Files not put back/${copied}`, RestoreFolder.presentOf(now.get(copied) ?? null));
+      }
+      assert.deepEqual([finished.outcome, finished.notPutBack.map(u => u.toJson())], [restores && isWhole ? FinishRestoreOutcome.Restored : FinishRestoreOutcome.RolledBack,
+        isWhole ? [] : [new FilesNotPutBack("Files not put back", [copied]).toJson()]]);
+      assert.deepEqual(new Map(await harness.snapshotAsync()), ended, `${type.value}, ${kept}`);
+      await folder.assertCleanAsync();
+    }
   };
 
-  it("makes again a copy a restore placed on a volume without hard links, when it stopped right after recording the copy", async t => {
-    await stopAtCopyAsync(t, JournalRecordType.Placed, "none", true);
-  });
+  const copies = [
+    { copy: "a restore placed", type: JournalRecordType.Placed, action: "none", restores: true },
+    { copy: "a rollback returned", type: JournalRecordType.Returned, action: "loseStageOnPlaced", restores: false },
+    { copy: "a rollback made again from the checkpoint taken before the restore", type: JournalRecordType.Made, action: "loseAsides", restores: false }
+  ];
+  for (const { copy, type, action, restores } of copies)
+    it(`makes again a whole copy ${copy} on a volume without hard links when it stopped before its original went, and leaves one that holds nothing or only the start, with the earlier file beside it`, async t => {
+      await stopAtCopyAsync(t, type, action, restores);
+    });
 
-  it("makes again a copy a rollback returned on a volume without hard links, when it stopped right after recording the copy", async t => {
-    await stopAtCopyAsync(t, JournalRecordType.Returned, "loseStageOnPlaced", false);
-  });
+  it("leaves a copy that a stop cut off where nothing was before, empty or only the start, and names it itself, in the result and the event", async t => {
+    for (const left of ["", "the e"]) {
+      const harness = await CheckpointsHarness.startAsync(t);
+      await harness.writeAsync("new.txt", "the earlier text");
+      const checkpoint = await harness.checkpointAsync(null);
+      await rm(path.join(harness.folder, "new.txt"));
+      await harness.writeAsync("other.txt", "another file");
+      const plan = await harness.planAsync(checkpoint);
+      const now = new Map(await harness.snapshotAsync());
+      await StoppedRestore.stopAsync(harness, plan, StopPoint.afterFirst(JournalRecordType.Placed), "none", true);
+      assert.equal(await harness.fileTextAsync("new.txt"), "");
+      await writeFile(path.join(harness.folder, "new.txt"), left);
 
-  it("makes again a copy a rollback made again from the checkpoint taken before the restore on a volume without hard links, when it stopped right after recording the copy", async t => {
-    await stopAtCopyAsync(t, JournalRecordType.Made, "loseAsides", false);
+      const finished = await harness.finishRestoreAsync();
+
+      const stayed = [new FilesNotPutBack(".", ["new.txt"]).toJson()];
+      assert.deepEqual([finished.outcome, finished.notPutBack.map(u => u.toJson())], [FinishRestoreOutcome.RolledBack, stayed], left);
+      assert.deepEqual(harness.context.events.get("checkpoints.filesNotPutBack"), [{ identity: CheckpointsHarness.identity, notPutBack: stayed }]);
+      assert.deepEqual(new Map(await harness.snapshotAsync()), now.set("new.txt", Buffer.from(left).toString("base64")));
+      await RestoreFolder.of(harness).assertCleanAsync();
+    }
   });
 
   it("leaves nothing a stopped restore started running once it ends what the stopped restore's processes recorded", async t => {
