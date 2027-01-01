@@ -18,7 +18,12 @@ export class JournalReading {
     this.records = [...records];
   }
 
+  // The script of the first record, also when a later one can't be read: it still names the folder, though nothing may be done by it.
+  public get begun(): RestoreScript | null {
+    return this.records[0]?.script ?? null;
+  }
+
   public get script(): RestoreScript | null {
-    return this.isReadable ? this.records[0]?.script ?? null : null;
+    return this.isReadable ? this.begun : null;
   }
 }
