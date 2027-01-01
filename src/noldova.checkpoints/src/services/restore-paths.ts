@@ -167,10 +167,12 @@ export class RestorePaths {
 
   // Takes away a copy whose writing failed, while the restore still has it open and so knows that it is its own. Once it is closed, as after a
   // stop, nothing tells a copy that was cut off from a file someone emptied or shortened, so only one that is whole counts as the restore's.
+  // An empty one goes also when its original is gone, which a read of the original can't tell.
   private static async removeCutOffAsync(copy: FileHandle, from: string, to: string): Promise<void> {
     const own = await copy.stat({ bigint: true });
     const there = await RestorePaths.lstatAsync(to);
-    if (!Object.isNull(there) && RestorePaths.fileIdOf(there) === RestorePaths.fileIdOf(own) && await RestorePaths.isStartOfAsync(to, there, from))
+    if (!Object.isNull(there) && RestorePaths.fileIdOf(there) === RestorePaths.fileIdOf(own) &&
+      (there.size === 0n || await RestorePaths.isStartOfAsync(to, there, from)))
       await DiskFiles.promises.unlink(to);
   }
 
