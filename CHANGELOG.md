@@ -4,6 +4,18 @@
 
 Each version's section is written by the pull request that changes the version, from the pull requests merged since the previous version; other pull requests don't edit this file.
 
+## 0.0.32
+
+- **A file saved during a restore is kept:** when another program held a file, the restore tried several times to remove it, but looked only once whether it was still its own file. A program that saved the file in between lost that work. The restore now looks again before each try, keeps a file that isn't its own and names it in the result. A file saved where nothing was before stays in place, and the result names it in the folder `.`, which means the restored folder itself (#359, #372).
+- **An older version can't read `.`:** it refuses such an answer, and a saved note that holds one, which a later report writes anew. The files stay where they are.
+- **A restore writes a file whole or not at all:** on a disk that fills up, a restore could put a shortened file in place and say it worked. It now fails before it changes anything in the folder (#361).
+- **A checkpoint waits for a restore of the same folder:** one folder can have two identities, and a checkpoint under one of them could miss the files that a restore under the other had just moved aside. Checkpoints, previews and restores of one folder now wait for each other, whatever name or identity leads to it. While a stopped restore can't be ended, or the module can't find out whether one holds the folder, they answer `HeldUp` (#360).
+- **A missing folder comes first:** when both the folder and the checkpoint are missing, a preview and a restore answer `FolderMissing`, where they answered `CheckpointMissing` (#360).
+- **Nothing is left in another folder:** when another folder took the restored one's place while a restore was being prepared, its temporary files could land there and stay. The restore now checks the folder before each file it prepares, and removes its own empty folder from the other one. Checkpoints and restores of the other folder go on meanwhile (#364, #373).
+- **A whole checkpoint after a change of mode is whole:** after a checkpoint of single files in another mode, the next whole one walked only what had changed, so it could miss files or keep ones it should leave out. It now walks the whole folder (#363).
+- **Undoing a rename by letter case works on Linux too:** where the system tells letter case apart, undoing a restore that had renamed a folder such as `Docs` to `docs` kept the folder's files beside it. The folder now gets its old name back (#359).
+- **Newer packages:** the module needs Desktop 0.0.100 or newer.
+
 ## 0.0.31
 
 - **Folders with built Electron apps get checkpoints again:** an app built with Electron keeps its code in an `.asar` file, which Electron itself shows as a folder. A checkpoint of a folder that held one failed each time, so the folder got none. Such a file is now kept and restored byte for byte, like any other (#348).
