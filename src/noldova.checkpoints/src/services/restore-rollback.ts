@@ -90,7 +90,8 @@ export class RestoreRollback {
       return;
     for (const step of gone) {
       const blob = this.beforeOf(run, step, loaded);
-      if (Object.isNull(blob) || await RestorePaths.holdsAsync(run.locationOf(step.path), blob.objectId, blob.kind === PathKind.Link))
+      const there = await RestorePaths.lstatAsync(run.locationOf(step.path));
+      if (Object.isNull(blob) || (!Object.isNull(there) && await RestorePaths.holdsAsync(run.locationOf(step.path), there, blob.objectId, blob.kind === PathKind.Link)))
         continue;
       if (!Object.isNull(await this.unlessLostAsync(run, this.stageAsync(run, [blob]))))
         await RestoreLeftovers.keepAnyAsync(run, step.path, blob.location);
@@ -140,20 +141,22 @@ export class RestoreRollback {
   private async undoAsync(run: RestoreRun, record: JournalRecord, records: readonly JournalRecord[], made: ReadonlyMap<string, string | null>, missing: ScriptStep[]): Promise<void> {
     if (record.type === JournalRecordType.Placing || record.type === JournalRecordType.Placed) {
       const step = run.script.stepAt(record.readStep());
-      const there = await RestorePaths.lstatAsync(run.locationOf(step.path));
-      if (!Object.isNull(there) && RestorePaths.fileIdOf(there) === record.fileId) {
-        await run.guard.checkAsync(step.path);
-        if (!await RestorePaths.retryAsync(step.path, () => RestoreRollback.isAsPlacedAsync(run, step, record, there)))
+      const location = run.locationOf(step.path);
+      await RestorePaths.retryAsync(step.path, async () => {
+        const there = await RestorePaths.lstatAsync(location);
+        if (Object.isNull(there) || RestorePaths.fileIdOf(there) !== record.fileId)
+          return;
+        if (!await RestoreRollback.isAsPlacedAsync(run, step, record, there))
           throw new RestorePathChangedException(step.path);
-        await RestorePaths.retryAsync(step.path, () => DiskFiles.promises.unlink(run.locationOf(step.path)));
-      }
+        await run.guard.checkAsync(step.path);
+        await DiskFiles.promises.unlink(location);
+      });
     }
     else if (record.type === JournalRecordType.Renamed) {
-      const target = run.locationOf(record.readPath());
-      if (!made.has(record.readPath()) && RestorePaths.isFolder(await RestorePaths.lstatAsync(target)) && await RestorePaths.hasExactNameAsync(target))
+      if (await RestoreRollback.isRenamedAsync(run, record, made))
         await RestorePaths.retryAsync(record.readPath(), async () => {
           await run.guard.checkFolderAsync(record.readPath());
-          await DiskFiles.promises.rename(target, run.locationOf(record.readFrom()));
+          await DiskFiles.promises.rename(run.locationOf(record.readPath()), run.locationOf(record.readFrom()));
         });
     }
     else if (record.type === JournalRecordType.Created) {
@@ -167,11 +170,19 @@ export class RestoreRollback {
       }
     }
     else if (record.type === JournalRecordType.Removing) {
-      if (Object.isNull(await RestorePaths.lstatAsync(run.locationOf(record.readPath()))))
+      const renamed = records.find(t => t.type === JournalRecordType.Renamed && t.readFrom() === record.readPath());
+      const comesBack = !Object.isUndefined(renamed) && await RestoreRollback.isRenamedAsync(run, renamed, made);
+      if (!comesBack && Object.isNull(await RestorePaths.lstatAsync(run.locationOf(record.readPath()))))
         await RestoreRollback.makeFolderAsync(run, record.readPath());
     }
     else if (record.type === JournalRecordType.Aside)
       await this.moveBackAsync(run, run.script.stepAt(record.readStep()), records, missing);
+  }
+
+  // Whether the folder a restore renamed is still there under its new name, so the rollback gives it its old one back.
+  private static async isRenamedAsync(run: RestoreRun, record: JournalRecord, made: ReadonlyMap<string, string | null>): Promise<boolean> {
+    const target = run.locationOf(record.readPath());
+    return !made.has(record.readPath()) && RestorePaths.isFolder(await RestorePaths.lstatAsync(target)) && await RestorePaths.hasExactNameAsync(target);
   }
 
   private static asideOf(run: RestoreRun, record: JournalRecord): string | null {
@@ -182,7 +193,7 @@ export class RestoreRollback {
   // which holds nothing, or the start of its staged item while that is there. No stop cuts a link off. Anything else is another program's change, which no checkpoint holds.
   private static async isAsPlacedAsync(run: RestoreRun, step: ScriptStep, record: JournalRecord, there: BigIntStats): Promise<boolean> {
     const location = run.locationOf(step.path);
-    return await RestorePaths.holdsAsync(location, step.objectId, step.kind === PathKind.Link) ||
+    return await RestorePaths.holdsAsync(location, there, step.objectId, step.kind === PathKind.Link) ||
       (record.type === JournalRecordType.Placed && step.kind === PathKind.File && await RestorePaths.isCutOffCopyAsync(location, there, run.locationOf(step.readStage())));
   }
 
@@ -203,16 +214,18 @@ export class RestoreRollback {
     const moving = await RestorePaths.lstatAsync(from);
     if (Object.isNull(moving))
       throw new StagedFileMissingException(step.path);
-    await run.guard.checkAsync(step.path);
     await RestorePaths.placeAsync(step.path, from, moving, run.locationOf(step.path), RestorePathOccupiedException,
-      copy => run.journal.appendAsync(JournalRecord.ofFile(type, step.index, RestorePaths.fileIdOf(copy))), this.hardLinkAsync, RestoreRollback.copyIdsOf(records, type, step.index));
+      copy => run.journal.appendAsync(JournalRecord.ofFile(type, step.index, RestorePaths.fileIdOf(copy))),
+      this.hardLinkAsync, RestoreRollback.copyIdsOf(records, type, step.index), () => run.checkAsync(step.path));
     await run.guard.checkAsync(step.path);
   }
 
   private static async makeFolderAsync(run: RestoreRun, relativePath: string): Promise<void> {
     await run.journal.appendAsync(JournalRecord.ofPath(JournalRecordType.Made, relativePath));
-    await run.guard.checkAsync(relativePath);
-    await RestorePaths.retryAsync(relativePath, () => DiskFiles.promises.mkdir(run.locationOf(relativePath)));
+    await RestorePaths.retryAsync(relativePath, async () => {
+      await run.guard.checkAsync(relativePath);
+      await DiskFiles.promises.mkdir(run.locationOf(relativePath));
+    });
     await run.guard.renewAsync(relativePath);
   }
 
@@ -275,7 +288,9 @@ export class RestoreRollback {
     if (!RestorePaths.isFolder(await RestorePaths.lstatAsync(run.locationOf(run.script.staging)))) {
       await run.guard.checkAsync(run.script.staging);
       await DiskFiles.promises.mkdir(run.locationOf(run.script.staging));
+      await run.guard.renewAsync(run.script.staging);
     }
+    await run.guard.checkFolderAsync(run.script.staging);
     await Promise.all(blobs.map(t => DiskFiles.promises.rm(t.location, { force: true })));
     await this.stager.stageAsync(run.store, blobs);
   }

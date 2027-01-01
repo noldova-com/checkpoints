@@ -19,7 +19,7 @@ export class FilesNotPutBack {
   public readonly paths: readonly string[];
 
   public constructor(folder: string, paths: readonly string[]) {
-    for (const path of [folder, ...paths])
+    for (const path of folder === Resources.currentFolderName ? paths : [folder, ...paths])
       if (!RelativePath.isValid(path))
         throw new InvalidRelativePathException(path);
 

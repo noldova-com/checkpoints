@@ -58,9 +58,11 @@ export class RestorePaths {
     taken: new (relativePath: string) => RestoreStepException,
     created: (copy: BigIntStats) => Promise<void>,
     createLink: typeof link,
-    recorded: readonly (string | null)[]): Promise<void> {
+    recorded: readonly (string | null)[],
+    check: () => Promise<void>): Promise<void> {
     if (moving.isDirectory()) {
       await RestorePaths.retryAsync(relativePath, async () => {
+        await check();
         if (!Object.isNull(await RestorePaths.lstatAsync(to)))
           throw new taken(relativePath);
         await DiskFiles.promises.rename(from, to);
@@ -69,6 +71,7 @@ export class RestorePaths {
     }
     const own = [...recorded];
     const made = await RestorePaths.retryAsync(relativePath, async () => {
+      await check();
       const earlier = await RestorePaths.lstatAsync(to);
       if (!moving.isSymbolicLink() && !Object.isNull(earlier) && own.includes(RestorePaths.fileIdOf(earlier)) && await RestorePaths.isCutOffCopyAsync(to, earlier, from))
         await DiskFiles.promises.unlink(to);
@@ -80,17 +83,26 @@ export class RestorePaths {
     const there = await RestorePaths.lstatAsync(to);
     if (Object.isNull(there) || (!made && !await RestorePaths.isSameAsync(from, moving, to, there)))
       throw new taken(relativePath);
-    await RestorePaths.retryAsync(relativePath, () => DiskFiles.promises.unlink(from));
+    await RestorePaths.retryAsync(relativePath, async () => {
+      await check();
+      const left = await RestorePaths.lstatAsync(from);
+      const placed = await RestorePaths.lstatAsync(to);
+      const isPlaced = !Object.isNull(placed) && RestorePaths.fileIdOf(placed) === RestorePaths.fileIdOf(there);
+      const isShared = !Object.isNull(left) && RestorePaths.fileIdOf(left) === RestorePaths.fileIdOf(there);
+      if (!isPlaced || (!isShared && !RestorePaths.isUnchanged(moving, left)))
+        throw new taken(relativePath);
+      await DiskFiles.promises.unlink(from);
+    });
   }
 
-  // Whether a location holds exactly the file or link of an object id, and nothing changed it while it was read. Windows gives a
-  // link's target with its own separator.
-  public static async holdsAsync(location: string, objectId: string | null, isLink: boolean): Promise<boolean> {
-    const before = await RestorePaths.lstatAsync(location);
-    if (Object.isNull(before) || !(isLink ? before.isSymbolicLink() : before.isFile()))
+  // Whether the item a look found at a location is exactly the file or link of an object id, and still is that item after it was read. A read
+  // that is tried again compares with the same look, so another item that took its place between two tries doesn't pass, whatever it holds.
+  // Windows gives a link's target with its own separator.
+  public static async holdsAsync(location: string, found: BigIntStats, objectId: string | null, isLink: boolean): Promise<boolean> {
+    if (!(isLink ? found.isSymbolicLink() : found.isFile()) || !RestorePaths.isUnchanged(found, await RestorePaths.lstatAsync(location)))
       return false;
     const ids = isLink ? await RestorePaths.linkIdsOfAsync(location) : [await FolderFileReader.objectIdOfAsync(location, false)];
-    return ids.some(t => t === objectId) && RestorePaths.isUnchanged(before, await RestorePaths.lstatAsync(location));
+    return ids.some(t => t === objectId) && RestorePaths.isUnchanged(found, await RestorePaths.lstatAsync(location));
   }
 
   // Whether a file is a copy of another that a stop may have cut off: it holds nothing, or nothing but the other's start, or all of it.
@@ -177,7 +189,7 @@ export class RestorePaths {
     return moving.isSymbolicLink() && there.isSymbolicLink() && (await DiskFiles.promises.readlink(to, Resources.bufferEncoding)).equals(await DiskFiles.promises.readlink(from, Resources.bufferEncoding));
   }
 
-  private static isUnchanged(before: BigIntStats, after: BigIntStats | null): boolean {
+  public static isUnchanged(before: BigIntStats, after: BigIntStats | null): boolean {
     return !Object.isNull(after) && RestorePaths.fileIdOf(after) === RestorePaths.fileIdOf(before) && after.size === before.size &&
       after.mtimeNs === before.mtimeNs && after.ctimeNs === before.ctimeNs;
   }

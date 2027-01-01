@@ -99,6 +99,23 @@ describe("NotPutBackReport", { concurrency: true }, () => {
     assert.deepEqual([kept, existsSync(noteOf(root, "project-2"))], [true, true]);
   });
 
+  it("keeps every path still owed for the restored folder itself, each once, across reports and a restart", async t => {
+    const root = await createFolderAsync(t);
+    const stayed = (...paths: readonly string[]): FilesNotPutBack => new FilesNotPutBack(".", paths);
+    const folder = new FilesNotPutBack("Files not put back", ["c.txt"]);
+    const report = reportOf(root);
+    report.listen(() => Promise.reject(new Error("Refused.")));
+
+    await report.tellAsync(new FilesNotPutBackEvent("project-1", [folder, stayed("b.txt")]));
+    await report.tellAsync(new FilesNotPutBackEvent("project-1", [stayed("a.txt")]));
+    await report.tellAsync(new FilesNotPutBackEvent("project-1", [stayed("a.txt")]));
+    const { promise: heard, resolve: hear } = Promise.withResolvers<FilesNotPutBackEvent>();
+    reportOf(root).listen(hear);
+
+    assert.deepEqual(await heard, new FilesNotPutBackEvent("project-1", [folder, stayed("a.txt", "b.txt")]));
+    await goneAsync(noteOf(root, "project-1"));
+  });
+
   it("tells a listener what an earlier run still owed, and adds what comes to it", async t => {
     const root = await createFolderAsync(t);
     await mkdir(path.join(root, "not-put-back"));
