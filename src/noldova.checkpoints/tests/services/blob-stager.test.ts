@@ -22,6 +22,7 @@ import { CheckpointsHarness } from "../fixtures/checkpoints-harness.fixture.ts";
 import { LinkFixture } from "../fixtures/link.fixture.ts";
 
 const withoutLinks = await LinkFixture.withoutLinksAsync();
+const uncheckedAsync = async (): Promise<void> => await Promise.resolve();
 
 describe("BlobStager", { concurrency: true }, () => {
   const storeOf = (harness: CheckpointsHarness): FolderStore => new FolderStore(harness.context.moduleFolder, CheckpointsHarness.identity);
@@ -42,7 +43,7 @@ describe("BlobStager", { concurrency: true }, () => {
     await stager.stageAsync(storeOf(harness), [
       new StagedBlob(first, path.join(harness.root, "a"), PathKind.File, null),
       new StagedBlob(second, path.join(harness.root, "b"), PathKind.File, null)
-    ]);
+    ], uncheckedAsync);
 
     assert.deepEqual(await Promise.all(["a", "b"].map(u => readFile(path.join(harness.root, u), "utf8"))), ["alpha", "beta"]);
     assert.deepEqual(harness.context.requests.slice(start).filter(u => u.arguments[0] === "cat-file").map(u => u.arguments.join(" ")), ["cat-file --batch --buffer"]);
@@ -56,7 +57,7 @@ describe("BlobStager", { concurrency: true }, () => {
     const start = harness.context.requests.length;
     const before = await readdir(harness.root);
 
-    await stager.stageAsync(storeOf(harness), []);
+    await stager.stageAsync(storeOf(harness), [], uncheckedAsync);
 
     assert.deepEqual(harness.context.requests.slice(start), []);
     assert.deepEqual(await readdir(harness.root), before);
@@ -72,7 +73,7 @@ describe("BlobStager", { concurrency: true }, () => {
     const staging = stager.stageAsync(storeOf(harness), [
       new StagedBlob(first, path.join(harness.root, "a"), PathKind.File, null),
       new StagedBlob(missing, path.join(harness.root, "b"), PathKind.File, null)
-    ]);
+    ], uncheckedAsync);
 
     await assert.rejects(staging, new StoreObjectMissingException(missing));
     assert.equal(await readFile(path.join(harness.root, "a"), "utf8"), "alpha");

@@ -39,8 +39,8 @@ import { CheckpointsHarness } from "../fixtures/checkpoints-harness.fixture.ts";
 import { PreparedRollback } from "../fixtures/prepared-rollback.fixture.ts";
 
 class RemovedOnceStaged extends BlobStager {
-  public override async stageAsync(store: FolderStore, blobs: readonly StagedBlob[]): Promise<void> {
-    await super.stageAsync(store, blobs);
+  public override async stageAsync(store: FolderStore, blobs: readonly StagedBlob[], checkAsync: () => Promise<unknown>): Promise<void> {
+    await super.stageAsync(store, blobs, checkAsync);
     await Promise.all(blobs.map(t => rm(t.location)));
   }
 }

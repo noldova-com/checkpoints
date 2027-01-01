@@ -153,9 +153,9 @@ export class RestoreRunner {
     try {
       await run.guard.checkFolderAsync("");
       await DiskFiles.promises.mkdir(run.locationOf(script.staging));
-      await run.guard.checkFolderAsync("");
+      await run.guard.checkFolderAsync(script.staging);
       await this.stager.stageAsync(store, script.steps.filter(t => !Object.isNull(t.stage)).map(t =>
-        new StagedBlob(t.readObjectId(), run.locationOf(t.readStage()), t.readKind(), t.linkKind)));
+        new StagedBlob(t.readObjectId(), run.locationOf(t.readStage()), t.readKind(), t.linkKind)), () => run.guard.checkFolderAsync(script.staging));
       await run.guard.checkFolderAsync("");
       await journal.appendAsync(JournalRecord.applying(await RestoreMark.writeAsync(run)));
     }
