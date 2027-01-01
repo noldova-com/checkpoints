@@ -3274,7 +3274,8 @@ export declare class RestoreResult {
 
   /**
    * The folders the restore made for what it couldn't put in its place, such as the earlier version of a file another program
-   * wrote meanwhile, and the files in each; empty when there are none, as nearly always. The wire form holds the field only
+   * wrote meanwhile, and the files in each, and the restored folder itself, as `.`, with each file another program saved while the restore
+   * was undone where nothing was before it; empty when there are none, as nearly always. The wire form holds the field only
    * when it isn't empty, so a caller from before it was added still reads every other result.
    */
   public readonly notPutBack: readonly FilesNotPutBack[];
@@ -3305,7 +3306,8 @@ export declare class RestoreResult {
    * @param contentSize The bytes of content to write, when the outcome is {@link RestoreOutcome.TooLarge}, or `null`, the default.
    * @param contentLimit The content limit in bytes, when the outcome is {@link RestoreOutcome.TooLarge}, or `null`, the default.
    * @param undo The plan that undoes the restore, or `null`, the default.
-   * @param notPutBack The folders the restore made for what it couldn't put in its place, none by default.
+   * @param notPutBack The folders the restore made for what it couldn't put in its place, and `.` for files that stay in the restored
+   * folder itself, none by default.
    * @throws {ProtocolException} Thrown synchronously when the result holds a checkpoint before other than exactly when its outcome is
    * {@link RestoreOutcome.Restored} or {@link RestoreOutcome.RolledBack}, a recovered one or an undo when it isn't Restored, or the content size
    * and its limit other than exactly when it is TooLarge, or a size isn't a whole number of bytes.
@@ -3773,8 +3775,9 @@ export declare class DeleteFolderResult {
 
   /**
    * The folders a stopped restore left in the restored folder for what it had moved aside and could not put in its place, and the
-   * files in each, when the delete ended or gave up that restore; empty when there are none. The wire form holds the field only
-   * when it isn't empty.
+   * files in each, when the delete ended or gave up that restore; empty when there are none. The restored folder itself is one of them,
+   * as `.`, when files another program saved stay in it ({@link FilesNotPutBack.folder}). The wire form holds the field only when it
+   * isn't empty.
    */
   public readonly notPutBack: readonly FilesNotPutBack[];
 
@@ -3785,7 +3788,8 @@ export declare class DeleteFolderResult {
 
   /**
    * @param outcome How the delete ended.
-   * @param notPutBack The folders a stopped restore left for what it couldn't put in its place, none by default.
+   * @param notPutBack The folders a stopped restore left for what it couldn't put in its place, and `.` for files that stay in the restored
+   * folder itself, none by default.
    * @param leftFolders The folders that may be the own one of a stopped restore whose record can't be read, none by default.
    * @example
    * ```ts
@@ -3828,11 +3832,13 @@ export declare class DeleteFolderResult {
 }
 
 /**
- * A folder a restore made in the restored folder for what it couldn't put in its place, and the files in it.
+ * A folder a restore made in the restored folder for what it couldn't put in its place, and the files in it; or the restored folder itself,
+ * and the files another program saved there while the restore was undone, at paths that held nothing before the restore.
  */
 export declare class FilesNotPutBack {
   /**
-   * The folder's path, relative to the restored folder: `Files not put back`, or that with a number when the name was taken.
+   * The folder's path, relative to the restored folder: `Files not put back`, or that with a number when the name was taken. It is `.` for
+   * the restored folder itself: the restore left those files where they are, and nothing is to be put back for them.
    */
   public readonly folder: string;
 
@@ -3843,8 +3849,8 @@ export declare class FilesNotPutBack {
   public readonly paths: readonly string[];
 
   /**
-   * @param folder The folder's path, relative to the restored folder.
-   * @param paths The path each file or link in it had, relative to the restored folder.
+   * @param folder The folder's path, relative to the restored folder, or `.` for that folder itself.
+   * @param paths The path each file or link in it had, or has when the folder is `.`, relative to the restored folder.
    * @throws {ProtocolException} Thrown synchronously when a path isn't one inside a folder.
    * @example
    * ```ts
@@ -3904,13 +3910,15 @@ export declare class FilesNotPutBackEvent {
   public readonly identity: string;
 
   /**
-   * The folders the restore made for what it couldn't put in its place, and the files in each.
+   * The folders the restore made for what it couldn't put in its place, and the files in each. The restored folder itself is one of them,
+   * as `.`, when files another program saved stay in it ({@link FilesNotPutBack.folder}).
    */
   public readonly notPutBack: readonly FilesNotPutBack[];
 
   /**
    * @param identity The folder's identity, 1 to 64 lower-case letters, digits or hyphens.
-   * @param notPutBack The folders the restore made for what it couldn't put in its place.
+   * @param notPutBack The folders the restore made for what it couldn't put in its place, and `.` for files that stay in the restored
+   * folder itself.
    * @throws {ProtocolException} Thrown synchronously when the identity isn't one.
    * @example
    * ```ts
@@ -4097,7 +4105,8 @@ export declare class FinishRestoreRequest {
  */
 export declare class FinishRestoreResult {
   /**
-   * The folders the restore made for what it couldn't put in its place, and the files in each; empty when there are none.
+   * The folders the restore made for what it couldn't put in its place, and the files in each; empty when there are none. The restored
+   * folder itself is one of them, as `.`, when files another program saved stay in it ({@link FilesNotPutBack.folder}).
    */
   public readonly notPutBack: readonly FilesNotPutBack[];
 
@@ -4115,7 +4124,8 @@ export declare class FinishRestoreResult {
   /**
    * @param outcome How it ended.
    * @param paths The paths in the way, relative to the folder.
-   * @param notPutBack The folders the restore made for what it couldn't put in its place.
+   * @param notPutBack The folders the restore made for what it couldn't put in its place, and `.` for files that stay in the restored
+   * folder itself.
    * @throws {ProtocolException} Thrown synchronously when a path isn't one inside a folder.
    * @example
    * ```ts
