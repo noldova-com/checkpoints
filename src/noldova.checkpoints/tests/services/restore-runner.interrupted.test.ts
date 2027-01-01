@@ -319,6 +319,29 @@ describe("RestoreRunner, interrupted", { concurrency: true }, () => {
       await stopAtCopyAsync(t, type, action, restores);
     });
 
+  it("leaves a copy that a stop cut off where nothing was before, empty or only the start, and names it itself, in the result and the event", async t => {
+    for (const left of ["", "the e"]) {
+      const harness = await CheckpointsHarness.startAsync(t);
+      await harness.writeAsync("new.txt", "the earlier text");
+      const checkpoint = await harness.checkpointAsync(null);
+      await rm(path.join(harness.folder, "new.txt"));
+      await harness.writeAsync("other.txt", "another file");
+      const plan = await harness.planAsync(checkpoint);
+      const now = new Map(await harness.snapshotAsync());
+      await StoppedRestore.stopAsync(harness, plan, StopPoint.afterFirst(JournalRecordType.Placed), "none", true);
+      assert.equal(await harness.fileTextAsync("new.txt"), "");
+      await writeFile(path.join(harness.folder, "new.txt"), left);
+
+      const finished = await harness.finishRestoreAsync();
+
+      const stayed = [new FilesNotPutBack(".", ["new.txt"]).toJson()];
+      assert.deepEqual([finished.outcome, finished.notPutBack.map(u => u.toJson())], [FinishRestoreOutcome.RolledBack, stayed], left);
+      assert.deepEqual(harness.context.events.get("checkpoints.filesNotPutBack"), [{ identity: CheckpointsHarness.identity, notPutBack: stayed }]);
+      assert.deepEqual(new Map(await harness.snapshotAsync()), now.set("new.txt", Buffer.from(left).toString("base64")));
+      await RestoreFolder.of(harness).assertCleanAsync();
+    }
+  });
+
   it("leaves nothing a stopped restore started running once it ends what the stopped restore's processes recorded", async t => {
     const { started } = await StoppedRun.stopAsync(t, StopPoint.before(1));
     const presence = ProcessPresence.create(process.platform);

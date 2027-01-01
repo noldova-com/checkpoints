@@ -7,7 +7,7 @@
  */
 
 import assert from "node:assert/strict";
-import { chmod, type FileHandle, readFile, truncate, writeFile } from "node:fs/promises";
+import { chmod, type FileHandle, readFile, rm, truncate, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { it, type TestContext } from "node:test";
@@ -197,6 +197,27 @@ it("takes a copy whose writing failed away while it still has it open, and later
     assert.deepEqual(result.notPutBack.map(v => v.toJson()), keptAside);
     assert.equal(await readFile(path.join(harness.folder, "a.txt"), "utf8"), "the e");
     assert.equal(await readFile(path.join(harness.folder, "Files not put back", "a.txt"), "utf8"), "the later text");
+    await RestoreFolder.of(harness).assertCleanAsync();
+  });
+
+  await t.test("leaves such a copy where nothing was before, and names it itself, in the result and the event", async u => {
+    const harness = await CheckpointsHarness.startAsync(u);
+    await harness.writeAsync("a.txt", "the earlier text");
+    const checkpoint = await harness.checkpointAsync(null);
+    await rm(path.join(harness.folder, "a.txt"));
+    await harness.writeAsync("b.txt", "another file");
+    const plan = await harness.planAsync(checkpoint);
+    const now = await harness.snapshotAsync();
+    cutOff(u, v => !v.endsWith(".old"));
+    const held = HeldRemoval.start(u, v => v === path.join(harness.folder, "a.txt"), async () => await Promise.resolve(), Number.POSITIVE_INFINITY);
+
+    const result = await harness.restoreAsync(plan, await harness.createServiceAsync(ServiceSeams.system.withoutHardLinks()));
+
+    const stayed = [new FilesNotPutBack(".", ["a.txt"]).toJson()];
+    assert.deepEqual([result.outcome, held.tries], [RestoreOutcome.RolledBack, Resources.maximumReadAttempts]);
+    assert.deepEqual(result.notPutBack.map(v => v.toJson()), stayed);
+    assert.deepEqual(harness.context.events.get("checkpoints.filesNotPutBack"), [{ identity: CheckpointsHarness.identity, notPutBack: stayed }]);
+    assert.deepEqual(new Map(await harness.snapshotAsync()), new Map(now).set("a.txt", Buffer.from("the e").toString("base64")));
     await RestoreFolder.of(harness).assertCleanAsync();
   });
 
