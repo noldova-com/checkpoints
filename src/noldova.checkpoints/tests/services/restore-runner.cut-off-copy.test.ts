@@ -15,6 +15,7 @@ import { it, type TestContext } from "node:test";
 import "@noldova/context.core";
 
 import { FilesNotPutBack, RestoreOutcome, type RestorePlan } from "@noldova/checkpoints.protocol";
+import type { JsonValue } from "@noldova/context.json";
 
 import { Resources } from "../../src/resources.ts";
 import { DiskFiles } from "../../src/services/disk-files.ts";
@@ -211,12 +212,15 @@ it("takes a copy whose writing failed away while it still has it open, and later
     cutOff(u, v => !v.endsWith(".old"));
     const held = HeldRemoval.start(u, v => v === path.join(harness.folder, "a.txt"), async () => await Promise.resolve(), Number.POSITIVE_INFINITY);
 
-    const result = await harness.restoreAsync(plan, await harness.createServiceAsync(ServiceSeams.system.withoutHardLinks()));
+    const events: JsonValue[] = [];
+    const service = await harness.createServiceAsync(ServiceSeams.system.withoutHardLinks(), v => events.push(v));
+
+    const result = await harness.restoreAsync(plan, service);
 
     const stayed = [new FilesNotPutBack(".", ["a.txt"]).toJson()];
     assert.deepEqual([result.outcome, held.tries], [RestoreOutcome.RolledBack, Resources.maximumReadAttempts]);
     assert.deepEqual(result.notPutBack.map(v => v.toJson()), stayed);
-    assert.deepEqual(harness.context.events.get("checkpoints.filesNotPutBack"), [{ identity: CheckpointsHarness.identity, notPutBack: stayed }]);
+    assert.deepEqual(events, [{ identity: CheckpointsHarness.identity, notPutBack: stayed }]);
     assert.deepEqual(new Map(await harness.snapshotAsync()), new Map(now).set("a.txt", Buffer.from("the e").toString("base64")));
     await RestoreFolder.of(harness).assertCleanAsync();
   });
