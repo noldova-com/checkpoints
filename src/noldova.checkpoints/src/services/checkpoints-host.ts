@@ -190,6 +190,8 @@ export class CheckpointsHost extends CheckpointsService {
           times.end(Resources.recoveryPhase);
           if (isHeld)
             return new CaptureResult(CaptureOutcome.HeldUp, null, null, null);
+          if (hold === FolderHold.Missing)
+            return new CaptureResult(CaptureOutcome.FolderMissing, null, null, null);
           const result = await this.capture.captureAsync(store, request.folder.path, request.label,
             this.settings.read(Resources.followIgnoreFilesSetting) === true ? CaptureMode.IgnoreFiles : CaptureMode.EveryFile, request.asOf, stopped, request.paths, times);
           this.pause.report(request.folder.identity, result);
@@ -256,6 +258,8 @@ export class CheckpointsHost extends CheckpointsService {
     const planned = await this.runInFolderAsync(store, request.folder, FolderUse.Reads, false, null, async (stopped, hold) => {
       if (await this.isHeldAsync(store, request.folder, hold))
         return NoPlan.HeldUp;
+      if (hold === FolderHold.Missing)
+        return NoPlan.FolderMissing;
       return await this.planner.previewAsync(store, request.folder, request.checkpoint, request.paths, stopped);
     }, signal);
     return planned instanceof NoPlan ? new PreviewResult(planned.preview, null) : new PreviewResult(PreviewOutcome.Planned, planned.plan);
@@ -283,8 +287,13 @@ export class CheckpointsHost extends CheckpointsService {
     if (this.home.isWithin(request.folder.path))
       return new RestoreResult(RestoreOutcome.HomeFolder, null, null);
     const store = new FolderStore(this.moduleFolder, request.folder.identity);
-    return await this.runInFolderAsync(store, request.folder, FolderUse.Changes, true, Resources.formatRestoreWork(request.folder.path), async (stopped, hold) =>
-      await this.isHeldAsync(store, request.folder, hold) ? new RestoreResult(RestoreOutcome.HeldUp, null, null) : await this.runner.restoreAsync(store, request, stopped), signal);
+    return await this.runInFolderAsync(store, request.folder, FolderUse.Changes, true, Resources.formatRestoreWork(request.folder.path), async (stopped, hold) => {
+      if (await this.isHeldAsync(store, request.folder, hold))
+        return new RestoreResult(RestoreOutcome.HeldUp, null, null);
+      if (hold === FolderHold.Missing)
+        return new RestoreResult(RestoreOutcome.FolderMissing, null, null);
+      return await this.runner.restoreAsync(store, request, stopped);
+    }, signal);
   }
 
   public override async storageAsync(signal: AbortSignal = Resources.neverCancelled): Promise<StorageList> {
@@ -360,7 +369,7 @@ export class CheckpointsHost extends CheckpointsService {
   // Whether a restore that stopped, or may have, holds a folder up, of another identity or its own, which it first tries to end. What reads the
   // folder to keep it or to plan by it, or changes it, asks this first, as the folder may be half restored.
   private async isHeldAsync(store: FolderStore, folder: FolderReference, hold: FolderHold): Promise<boolean> {
-    return hold !== FolderHold.Free || !await this.runner.recoverAsync(store, folder.identity, folder.path);
+    return hold === FolderHold.Held || hold === FolderHold.Unknown || !await this.runner.recoverAsync(store, folder.identity, folder.path);
   }
 
   // Undefined when the system can't tell which folder the path leads to, or whether there is one.
@@ -387,13 +396,14 @@ export class CheckpointsHost extends CheckpointsService {
   }
 
   private async endOthersAsync(others: readonly FolderStore[] | undefined, place: FolderPlace | null, signal: AbortSignal): Promise<FolderHold> {
+    if (Object.isNull(place))
+      return FolderHold.Missing;
     if (Object.isUndefined(others))
       return FolderHold.Unknown;
     let hold = FolderHold.Free;
-    if (!Object.isNull(place))
-      for (const other of others)
-        if (!await this.endOtherAsync(other, place.path, signal))
-          hold = FolderHold.Held;
+    for (const other of others)
+      if (!await this.endOtherAsync(other, place.path, signal))
+        hold = FolderHold.Held;
     return hold;
   }
 
