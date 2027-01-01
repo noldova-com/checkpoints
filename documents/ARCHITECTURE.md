@@ -482,10 +482,11 @@ A result without `method`, as a module from before it sends, reads as `Walk`.
   The checkpoint holds what a walk of the whole folder would give: its files, empty folders, the paths it couldn't read and the rules come from C outside those paths.
   It walks the whole folder, as a compare does, before a base, with a base in another mode, when a folder that came or went changes the ignore files or repositories under those paths, and once the watch may have missed a change.
   It walks the whole folder too when another checkpoint is newer than the base, as after a restore's recovery or a capture by another process wrote one, since the index and the watch then speak of a checkpoint the folder may no longer match.
+  A capture of given paths in another mode than the base's makes the watch forget its base, since the rest of the folder was walked in the base's mode; the next whole capture walks the whole folder and names one again.
   A folder that comes or goes brings no event for the ignore files and repositories in it, so when the ignore files, with their content, or the repository folders at or under those paths differ between C and the walk, the compare walks the whole folder.
 - A preview of a whole checkpoint X, with a live watch whose base C was captured in X's mode, walks only the paths `diff-tree` names between X and C, the paths the watch saw change, the paths either couldn't read or left out as too large, and the empty folders one holds and the other doesn't, and lists X only there, as such a compare does.
   What stays as it is, the repositories, the folders that hold one and the paths the ignore files leave out, comes from `kept.json` outside those paths, so the plan, its state included, is the one a walk of the whole folder gives; the restore itself still walks the whole folder, as it checks and removes folders across it.
-  `kept.json` names the checkpoint whose walk it holds: a whole capture writes its walk's, and a watched capture or one of given paths keeps the one of the index's checkpoint outside its own paths, or writes none when that one is another checkpoint's.
+  `kept.json` names the checkpoint whose walk it holds: a whole capture writes its walk's, and a watched capture or one of given paths keeps the one of the index's checkpoint outside its own paths, or writes none when that one is another checkpoint's, or the index's checkpoint was captured in another mode.
   A watched capture whose base has no `kept.json` of its own walks the whole folder, so the next preview has one.
   The preview walks the whole folder, as a compare does, with no watch, before a base, once the watch may have missed a change or forgot its base, with a base in another mode than X, when `kept.json` is another checkpoint's, missing or unreadable, and when a folder that came or went changes the ignore files or repositories under those paths; so does a preview of given paths or of a checkpoint captured with paths, which walks only those.
 - Every other compare walks the whole folder: one between two checkpoints, one with no watch, one before a capture names a base, and one whose checkpoint is missing or was captured in another mode than the base.
@@ -565,6 +566,7 @@ The restore writes only where the plan says, never through a link and never into
    When the checkpoint would add over 1 GiB, it isn't taken, and the restore ends with `TooLarge`, with that size and the limit, before it changes anything.
 3. Write the journal, `restore.json`, with the whole script ([The journal](#the-journal)).
 4. Stage: write each new content into a folder of the restore's own at the folder's root, `.~<restore id>/`, as `<step>`, and flush each staged file to disk.
+   A write that takes only part of what it is given, as on a disk that fills up, goes on with the rest; when the system takes nothing more, the restore ends before anything moves.
    The temporary names don't grow with the targets' names, so a target whose name is at the system's limit restores too.
    A target on another volume than the folder's root fails its placement, and the restore rolls back.
 5. Mark the journal as applying, then apply in order, writing each action's record first:
@@ -578,6 +580,11 @@ The restore writes only where the plan says, never through a link and never into
      A name that already is the staged item, or a link to the same target, as when a placement stopped before its staged name went, counts as placed; one that holds a copy whose file id the journal recorded, which a stop may have left part written, is removed and made again, but only while it holds nothing but the start of the staged item.
      A file another program put at the name is never taken for the restore's, even with the same bytes.
      A rollback puts a moved-aside item back the same way, and a folder by a rename after a check of the name, made again before each retry, since no other program's file can take a folder's place in a rename.
+     A removal of a file or link the restore put in place, moved aside or staged looks again before each try that the item still is what the restore left, by its file id and content, or by its times where a stop may have left it part written: another program that held it may have saved it before it let go.
+     One that isn't stays, or is kept among the files not put back.
+     A read that is tried again, and a rollback after a file was put in place, compare with that same item too, so one that took its name meanwhile is kept, also with the same content.
+     An item put back or in place loses its other name only while both names still are what the restore left there; when its path holds something else by then, the item is kept.
+     Each try of a removal, a rename or a new folder also checks that the restored folder and the restore's own folder in it are the same ones: in another folder, a copy with the same names too, nothing is changed, and the restore is held up until the restored one is back.
      On Windows a new link is a file link or a folder link by what its target is from its new place, so a junction moved aside comes back as a folder link;
    - remove each folder the checkpoint doesn't hold, deepest first, once it is empty; one that isn't empty holds what another program wrote, and stays.
    A folder that holds a `.git` at any depth, or one above it, is never moved aside or removed, so a nested repository's folder stays with its `.git` even when the checkpoint holds none of its files ([A repository's folders](#a-repositorys-folders)).
@@ -622,7 +629,7 @@ The journal makes a restore finish whole or not at all.
   A placed file or link counts as unchanged while it holds the checkpoint's content or target or is a copy a stop cut off, which holds nothing, or the start of its staged item.
   Anything else is someone's work that no checkpoint has: it stays, and the moved-aside item that can't go back to its path moves to the folder of files not put back ([Files not put back](#files-not-put-back)).
   A target whose moved-aside item is gone, as when another program removed it, is made again: a folder empty, as the restore found it once its items were moved aside, and a file or a link from the checkpoint taken before the restore; when that checkpoint is gone too, its path is held up.
-  Each folder it makes again has a new file id, which the checks of the paths under it take, and its record makes a later try of the rollback take it too.
+  Each folder it makes again has a new file id, which the checks of the paths under it take, and its record makes a later try of the rollback take it too. A folder the restore renamed to the checkpoint's case is not made again: it gets its old name back.
   An undo that fails for any reason, such as a path the system won't let the module read, leaves that path and goes on with the others; so does a failure to read or stage the files of the checkpoint taken before the restore, for each path it would write.
   Then it removes the restore's folder; a failure there is held up too, with the folder's name.
   The journal records the rollback first, so an interrupted rollback resumes the same way.
@@ -673,9 +680,14 @@ A restore, its finish at a later operation and its rollback never delete or over
 - An item that can't be moved there stays where it is, with the journal, and the folder is held up; nothing is deleted.
 - A restore stopped before its journal was marked as applying had moved nothing, and its staged items may be cut off, so those are removed without a compare; anything else in its folder is kept.
 - The result of a restore names each such folder and the files in it, whether the restore finished or rolled back.
+  A restore that rolled back also names, in the restored folder itself, as `.`, each file another program saved at a path that held nothing before the restore: it stays there, and nothing waits to be put back for it.
+  It is named by the path it has once the undo is done, since a folder the restore renamed in letter case gets its old name back with the file in it.
+  Where the system tells letter case apart and another program made the other name again meanwhile, the module tells the renamed folder by its file id.
+  A path under a link isn't in the restored folder, so nothing there is named; a hard link to another file is a file of its own.
   `checkpoints.filesNotPutBack` tells the same, before the journal is removed, also when a later operation finishes or undoes the restore: a stop could keep the result from its caller.
   The journal records the folder, with its file id, before it moves out, so a stop in between loses neither the item nor the report; the report can then come twice.
 - A listener a runtime part gave `onFilesNotPutBack` is told the same, and never holds the folder up: the restore ends, and the folder's calls go on, while the listener works or after it failed.
+  What is still owed for `.` adds up over the folder's restores, each path once, since each names only its own files there.
   While there is one, the module first writes the names to `not-put-back/<identity>.json`, then removes the journal, and removes that note once every listener took them; each listener is told on its own, so one that hangs or fails keeps nothing from the others.
   A listener that fails, which is logged, is told again at the folder's next call and as another is added; after the app stopped, all are told again as they are added.
   The note is outside the folder's store, since giving a restore up deletes the store.

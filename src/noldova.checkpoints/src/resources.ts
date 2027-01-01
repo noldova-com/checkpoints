@@ -105,6 +105,7 @@ export class Resources {
   public static readonly createdRecord: string = "Created";
   public static readonly createField: string = "create";
   public static readonly cruftRepackPhase: string = "cruft repack";
+  public static readonly currentFolderName: string = ".";
   public static readonly daemonRunArgument: string = "run";
   public static readonly databaseExtension: string = ".sqlite";
   public static readonly databaseFileSuffixes: readonly string[] = ["", "-wal", "-shm", "-journal"];
@@ -858,6 +859,10 @@ export class Resources {
 
   public static formatWatchNotStarted(identity: string, reason: string): string {
     return `The watch of the folder ${identity} didn't start, so compares walk it: ${reason}`;
+  }
+
+  public static formatWriteStopped(written: number, length: number): string {
+    return `The system took only ${written} of the ${length} bytes of one write to a file.`;
   }
 
   private static formatConfigValue(value: string): string {

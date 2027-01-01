@@ -9,7 +9,7 @@
 import path from "node:path";
 
 import "@noldova/context.core";
-import { FilesNotPutBackEvent } from "@noldova/checkpoints.protocol";
+import { FilesNotPutBack, FilesNotPutBackEvent } from "@noldova/checkpoints.protocol";
 import type { EventChannel, IModuleLog } from "@noldova/desktop.runtime";
 
 import { Resources } from "../resources.ts";
@@ -51,9 +51,19 @@ export class NotPutBackReport {
     await this.reading;
     const named = new Set(event.notPutBack.map(t => t.folder));
     const known = this.owed.get(event.identity)?.notPutBack ?? [];
-    this.owed.set(event.identity, new FilesNotPutBackEvent(event.identity, [...known.filter(t => !named.has(t.folder)), ...event.notPutBack]));
+    const told = event.notPutBack.map(t => NotPutBackReport.withOwed(t, known));
+    this.owed.set(event.identity, new FilesNotPutBackEvent(event.identity, [...known.filter(t => !named.has(t.folder)), ...told]));
     await this.saveAsync(event.identity);
     this.handOver(event.identity);
+  }
+
+  // Each restore names a folder of its own with all its files, but the restored folder itself only with the files of that restore, so those
+  // still owed for it stay.
+  private static withOwed(files: FilesNotPutBack, known: readonly FilesNotPutBack[]): FilesNotPutBack {
+    if (files.folder !== Resources.currentFolderName)
+      return files;
+    const owed = known.filter(t => t.folder === files.folder).flatMap(t => t.paths);
+    return new FilesNotPutBack(files.folder, [...new Set([...owed, ...files.paths])].sort());
   }
 
   // Never waited for: the folder's calls go on while a listener still works.

@@ -17,6 +17,7 @@ import { UnexpectedStoreObjectException } from "../exceptions/unexpected-store-o
 import type { StagedBlob } from "../models/staged-blob.ts";
 import { Resources } from "../resources.ts";
 import { BlobStager } from "./blob-stager.ts";
+import { WholeWrite } from "./whole-write.ts";
 
 export class BlobBatchWriter {
   private readonly blobs: readonly StagedBlob[];
@@ -52,7 +53,7 @@ export class BlobBatchWriter {
     const piece = chunk.subarray(offset, offset + this.remaining);
     const content = piece.subarray(0, Math.min(piece.length, this.remaining - 1));
     if (!Object.isNull(this.handle))
-      await this.handle.write(content);
+      await WholeWrite.writeAsync(this.handle, content);
     else
       this.link.push(content);
     this.remaining -= piece.length;

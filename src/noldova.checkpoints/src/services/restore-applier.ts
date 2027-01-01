@@ -118,10 +118,17 @@ export class RestoreApplier {
   public async removeAsideAsync(run: RestoreRun): Promise<void> {
     for (const step of run.script.asideOrder) {
       const aside = run.locationOf(step.readAside());
-      const stats = await RestorePaths.lstatAsync(aside);
-      if (!Object.isNull(stats) && !RestorePaths.isFolder(stats) && await this.isWhollyAsBeforeAsync(run, step, stats))
-        await RestorePaths.retryAsync(step.path, () => DiskFiles.promises.unlink(aside));
-      else
+      const isRemoved = await RestorePaths.retryAsync(step.path, async () => {
+        const stats = await RestorePaths.lstatAsync(aside);
+        if (Object.isNull(stats))
+          return true;
+        if (RestorePaths.isFolder(stats) || !await this.isWhollyAsBeforeAsync(run, step, stats))
+          return false;
+        await run.guard.checkFolderAsync(run.script.staging, step.path);
+        await DiskFiles.promises.unlink(aside);
+        return true;
+      });
+      if (!isRemoved)
         await RestoreLeftovers.keepAnyAsync(run, step.path, aside);
     }
     await RestoreLeftovers.endAsync(run, true);
@@ -141,11 +148,11 @@ export class RestoreApplier {
 
   // Whether an item moved aside is as before, a file or link by its content too; one the system won't let the module read isn't.
   private async isWhollyAsBeforeAsync(run: RestoreRun, step: ScriptStep, stats: BigIntStats | null): Promise<boolean> {
-    if (!this.isAsBefore(run, step, stats) || RestorePaths.isFolder(stats))
+    if (Object.isNull(stats) || !this.isAsBefore(run, step, stats) || RestorePaths.isFolder(stats))
       return this.isAsBefore(run, step, stats);
     const entry = run.index.get(step.path);
     return !Object.isUndefined(entry) && await Failures.recoverAsync(
-      RestorePaths.retryAsync(step.path, () => RestorePaths.holdsAsync(run.locationOf(step.readAside()), entry.objectId, entry.kind === EntryKind.Link)),
+      RestorePaths.retryAsync(step.path, () => RestorePaths.holdsAsync(run.locationOf(step.readAside()), stats, entry.objectId, entry.kind === EntryKind.Link)),
       t => t instanceof RestoreStepException, false);
   }
 
@@ -157,8 +164,10 @@ export class RestoreApplier {
     if (Object.isNull(await RestorePaths.lstatAsync(aside))) {
       if (Object.isNull(await RestorePaths.lstatAsync(target)))
         return;
-      await run.guard.checkAsync(step.path);
-      await RestorePaths.retryAsync(step.path, () => DiskFiles.promises.rename(target, aside));
+      await RestorePaths.retryAsync(step.path, async () => {
+        await run.checkAsync(step.path);
+        await DiskFiles.promises.rename(target, aside);
+      });
       await run.guard.checkAsync(step.path);
     }
     if (!await this.isWhollyAsBeforeAsync(run, step, await RestorePaths.lstatAsync(aside)))
@@ -191,8 +200,10 @@ export class RestoreApplier {
       return;
     }
     if (!isThere) {
-      await run.guard.checkAsync(relativePath);
-      await RestorePaths.retryAsync(relativePath, () => DiskFiles.promises.mkdir(target));
+      await RestorePaths.retryAsync(relativePath, async () => {
+        await run.guard.checkAsync(relativePath);
+        await DiskFiles.promises.mkdir(target);
+      });
       const fileId = await run.guard.renewAsync(relativePath);
       if (records.some(t => t.type === JournalRecordType.Renamed && t.path === relativePath)) {
         await run.journal.appendAsync(JournalRecord.created(relativePath, fileId));
@@ -238,9 +249,9 @@ export class RestoreApplier {
     }
     if (ids.length === 0)
       await run.journal.appendAsync(JournalRecord.ofFile(JournalRecordType.Placing, step.index, RestorePaths.fileIdOf(staged)));
-    await run.guard.checkAsync(step.path);
     await RestorePaths.placeAsync(step.path, stage, staged, target, RestorePathInTheWayException,
-      async copy => await run.journal.appendAsync(JournalRecord.ofFile(JournalRecordType.Placed, step.index, RestorePaths.fileIdOf(copy))), this.hardLinkAsync, ids);
+      async copy => await run.journal.appendAsync(JournalRecord.ofFile(JournalRecordType.Placed, step.index, RestorePaths.fileIdOf(copy))),
+      this.hardLinkAsync, ids, () => run.checkAsync(step.path));
     await run.guard.checkAsync(step.path);
   }
 
@@ -256,7 +267,9 @@ export class RestoreApplier {
     if (!await RestorePaths.isEmptyFolderAsync(target) || !await RestorePaths.hasExactNameAsync(target) ||
       created.has(await RestorePaths.folderIdAsync(target)))
       return;
-    await run.guard.checkAsync(relativePath);
-    await RestorePaths.retryAsync(relativePath, () => DiskFiles.promises.rmdir(target));
+    await RestorePaths.retryAsync(relativePath, async () => {
+      await run.guard.checkAsync(relativePath);
+      await DiskFiles.promises.rmdir(target);
+    });
   }
 }
