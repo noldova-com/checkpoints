@@ -669,6 +669,7 @@ A restore, its finish at a later operation and its rollback never delete or over
 - The result of a restore names each such folder and the files in it, whether the restore finished or rolled back.
   A restore that rolled back also names, in the restored folder itself, as `.`, each file another program saved at a path that held nothing before the restore: it stays there, and nothing waits to be put back for it.
   It is named by the path it has once the undo is done, since a folder the restore renamed in letter case gets its old name back with the file in it.
+  Where the system tells letter case apart and another program made the other name again meanwhile, the module tells the renamed folder by its file id.
   A path under a link isn't in the restored folder, so nothing there is named; a hard link to another file is a file of its own.
   `checkpoints.filesNotPutBack` tells the same, before the journal is removed, also when a later operation finishes or undoes the restore: a stop could keep the result from its caller.
   The journal records the folder, with its file id, before it moves out, so a stop in between loses neither the item nor the report; the report can then come twice.

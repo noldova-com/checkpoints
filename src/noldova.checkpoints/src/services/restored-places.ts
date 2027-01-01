@@ -17,7 +17,8 @@ import { RestorePaths } from "./restore-paths.ts";
 
 // Tells where on the disk the paths of a restore's script are now. A folder the restore gave another name, in other letter case, may have its
 // old one back, wherever an undo came to, so each folder is looked up once, from the top. Where the system tells the names apart, a folder
-// in another one with a new name was moved there, so it may also be back in the old one.
+// in another one with a new name was moved there, so it may also be back in the old one. There another program may also have made the other name
+// meanwhile, so the folder the restore renamed is told by its file id, and by its name only when it is gone.
 export class RestoredPlaces {
   private readonly oldPaths: ReadonlyMap<string, string>;
   private readonly places: Map<string, string | null> = new Map([["", ""]]);
@@ -53,11 +54,15 @@ export class RestoredPlaces {
     if (Object.isUndefined(oldPath))
       return await this.isFolderAsync(named) ? named : null;
     const beside = await this.findInAsync(RelativePath.parentOf(relativePath), oldPath);
+    const fileId = this.run.script.folders.get(oldPath);
     let place: string | null = null;
-    for (const candidate of [named, beside, await this.findAsync(oldPath)])
-      if (Object.isNull(place) && !Object.isNull(candidate) && await this.isFolderAsync(candidate) &&
-        await RestorePaths.hasExactNameAsync(this.run.locationOf(candidate)))
-        place = candidate;
+    for (const candidate of [named, beside, await this.findAsync(oldPath)]) {
+      if (Object.isNull(candidate) || !await this.isFolderAsync(candidate) || !await RestorePaths.hasExactNameAsync(this.run.locationOf(candidate)))
+        continue;
+      if (await RestorePaths.folderIdAsync(this.run.locationOf(candidate)) === fileId)
+        return candidate;
+      place ??= candidate;
+    }
     return place;
   }
 
