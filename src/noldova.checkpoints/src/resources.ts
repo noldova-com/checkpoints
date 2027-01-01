@@ -858,6 +858,10 @@ export class Resources {
     return `The watch of the folder ${identity} didn't start, so compares walk it: ${reason}`;
   }
 
+  public static formatWriteStopped(written: number, length: number): string {
+    return `The system took only ${written} of the ${length} bytes of one write to a file.`;
+  }
+
   private static formatConfigValue(value: string): string {
     return `"${value.replaceAll("\\", "\\\\").replaceAll("\"", "\\\"")}"`;
   }
