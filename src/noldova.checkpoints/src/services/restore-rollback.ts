@@ -289,6 +289,6 @@ export class RestoreRollback {
     }
     await run.guard.checkFolderAsync(run.script.staging);
     await Promise.all(blobs.map(t => DiskFiles.promises.rm(t.location, { force: true })));
-    await this.stager.stageAsync(run.store, blobs);
+    await this.stager.stageAsync(run.store, blobs, () => run.guard.checkFolderAsync(run.script.staging));
   }
 }

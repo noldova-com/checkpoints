@@ -473,6 +473,10 @@ export class Resources {
     return `Reading ${folder} stopped: no file or folder in it answered within ${milliseconds} ms.`;
   }
 
+  public static formatHoldUnknown(identity: string, reason: string): string {
+    return `The folder ${identity} counts as held up, as the module couldn't find out whether a restore stopped in it: ${reason}`;
+  }
+
   public static formatObjectHeader(objectId: string, type: string, size: number): string {
     return `${objectId} ${type} ${size}`;
   }

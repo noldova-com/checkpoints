@@ -25,12 +25,13 @@ export class BlobStager {
     this.git = git;
   }
 
-  public async stageAsync(store: FolderStore, blobs: readonly StagedBlob[]): Promise<void> {
+  // Checks the folder the files go into just before it makes each of them, as another one may take its place while Git reads.
+  public async stageAsync(store: FolderStore, blobs: readonly StagedBlob[], checkAsync: () => Promise<unknown>): Promise<void> {
     if (blobs.length === 0)
       return;
     const input = blobs.map(t => `${t.objectId}${Resources.lineFeed}`).join("");
     await this.git.readLongAsync(store, Resources.catFileCommand, [Resources.batchOption, Resources.bufferOption], input, async output => {
-      const writer = new BlobBatchWriter(blobs);
+      const writer = new BlobBatchWriter(blobs, checkAsync);
       try {
         for await (const chunk of output)
           await writer.pushAsync(Buffer.from(chunk));

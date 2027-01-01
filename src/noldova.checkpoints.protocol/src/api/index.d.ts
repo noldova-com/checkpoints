@@ -1086,7 +1086,8 @@ export declare class CaptureOutcome {
   public static readonly FolderMissing: CaptureOutcome;
 
   /**
-   * A restore of the folder is running, or was interrupted and couldn't be rolled back, so no checkpoint was taken.
+   * A restore of the folder is running, or was interrupted and couldn't be rolled back, or the module couldn't find out whether one
+   * holds the folder, for example after a disk error, so no checkpoint was taken.
    */
   public static readonly HeldUp: CaptureOutcome;
 
@@ -2890,7 +2891,8 @@ export declare class PreviewOutcome {
   public static readonly FolderMissing: PreviewOutcome;
 
   /**
-   * A restore of the folder is running, or was interrupted and couldn't be rolled back.
+   * A restore of the folder is running, or was interrupted and couldn't be rolled back, or the module couldn't find out whether one
+   * holds the folder, for example after a disk error.
    */
   public static readonly HeldUp: PreviewOutcome;
 
@@ -3110,7 +3112,8 @@ export declare class RestoreOutcome {
   public static readonly LowDiskSpace: RestoreOutcome;
 
   /**
-   * Another restore of the folder is running, or was interrupted and couldn't be rolled back.
+   * Another restore of the folder is running, or was interrupted and couldn't be rolled back, or the module couldn't find out whether
+   * one holds the folder, for example after a disk error.
    */
   public static readonly HeldUp: RestoreOutcome;
 
@@ -3539,7 +3542,7 @@ export declare class DeleteFolderOutcome {
 
   /**
    * A restore of the folder was interrupted and can't be finished or undone yet, so nothing was deleted: its journal is what puts the
-   * folder's files right.
+   * folder's files right. Also when the module couldn't look the folder of such a restore up, for example after a disk error.
    */
   public static readonly HeldUp: DeleteFolderOutcome;
 
@@ -3977,7 +3980,7 @@ export declare class FinishRestoreOutcome {
 
   /**
    * The restore could be neither finished nor undone, for example while another program holds a file open. The result's paths are
-   * those in the way, and the restore waits.
+   * those in the way, and the restore waits. With no path, the module couldn't look the folder up, for example after a disk error.
    */
   public static readonly HeldUp: FinishRestoreOutcome;
 
@@ -4465,7 +4468,8 @@ export declare class CheckpointsNames {
  * The checkpoints service, which the runtime part publishes as `checkpoints.service` for other runtime parts, and with which it
  * answers the `checkpoints.*` methods. Each folder's operations run one at a time; a request that arrives during one waits for it.
  * Each first finishes or undoes any restore of the folder that was interrupted; while that can't finish, the folder's captures and
- * restores are refused with the outcome `HeldUp`.
+ * restores are refused with the outcome `HeldUp`. So are they when the module can't find out whether a restore holds the folder, as the
+ * lookup of the folder or of the restores that stopped in it fails; an error in reading the store or the folder's files is thrown.
  *
  * Each call takes an optional signal, such as its request's. A call whose signal aborts while it waits never runs; one that runs
  * stops before its next file or Git command, ends the Git commands it started, and rejects with the signal's reason once they have
@@ -4534,7 +4538,8 @@ export declare abstract class CheckpointsService {
    * @param request The folder, the label to attach, the time the turn started, if any, and the paths to read, if limited.
    * @param signal Stops the call; none by default.
    * @returns The checkpoint taken; or the outcome `LowDiskSpace`, with the space free and the space needed in bytes, `TooLarge`,
-   *   with the size of the new and changed files and its limit, `FolderMissing` when the folder's path is missing, or `HeldUp` while an interrupted restore of the folder can't finish.
+   *   with the size of the new and changed files and its limit, `FolderMissing` when the folder's path is missing, or
+   *   `HeldUp` while an interrupted restore of the folder can't finish, or the module can't find out whether one holds the folder.
    * @throws {GitException} When a Git command fails; no checkpoint is left.
    * @throws {StoreException} When the folder's store holds a file the module can't read.
    * @throws {Error} When the system refuses the module a step of its own, such as reading the folder itself (EACCES), writing its
@@ -4593,7 +4598,8 @@ export declare abstract class CheckpointsService {
    * @param request The folder.
    * @param signal Stops the call until the store is moved aside; none by default.
    * @returns The outcome `Deleted`, also for a folder that has no checkpoints, or `HeldUp` while an interrupted restore of the folder
-   *   can't finish and the request doesn't give it up, or while what it had moved aside can't be brought to safety.
+   *   can't finish and the request doesn't give it up, while what it had moved aside can't be brought to safety, or while
+   *   the folder of such a restore can't be looked up.
    * @throws {Error} When the system refuses to move the store aside, after trying for about 5 s while it holds a file; the store is
    *   left whole.
    * @example
@@ -4639,7 +4645,8 @@ export declare abstract class CheckpointsService {
    *
    * @param request The folder, at the path it has now.
    * @param signal Stops the call until it starts; none by default.
-   * @returns How it ended, the paths in the way, and what couldn't be put in its place.
+   * @returns How it ended, the paths in the way, and what couldn't be put in its place; `HeldUp` with no path when the folder can't be
+   *   looked up.
    * @throws {Error} When the system refuses the module a step of its own, such as reading its store.
    * @example
    * ```ts
@@ -4703,7 +4710,8 @@ export declare abstract class CheckpointsService {
    * @param request The folder and the checkpoint to restore.
    * @param signal Stops the call; none by default.
    * @returns The plan, with the state of the folder it was planned on; or the outcome `HeldUp` while a restore holds the folder,
-   *   `CheckpointMissing` when the checkpoint is missing, or `FolderMissing` when the folder's path is missing.
+   *   or the module can't find out whether one does, `CheckpointMissing` when the checkpoint is missing, or `FolderMissing` when the
+   *   folder's path is missing.
    * @throws {GitException} When a Git command fails.
    * @throws {StoreException} When the folder's store holds a checkpoint the module can't read.
    * @throws {Error} When the system refuses the module a step of its own, such as reading its store, finishing an interrupted restore of the folder or
@@ -4779,7 +4787,8 @@ export declare abstract class CheckpointsService {
    * @returns The outcome, with the checkpoint taken before the restore when it restored or rolled back, and, when it restored, the
    *   checkpoint labelled `Recovered after restore` that keeps what another program changed in a file the restore had moved aside;
    *   or `MovedOn` when the folder no longer matches the plan, `LowDiskSpace`, `TooLarge`, with the size of the new and changed files
-   *   and its limit, when the checkpoint taken before the restore would add over 1 GiB, `CheckpointMissing`, `FolderMissing` or `HeldUp`.
+   *   and its limit, when the checkpoint taken before the restore would add over 1 GiB, `CheckpointMissing`, `FolderMissing`, or
+   *   `HeldUp` also when the module can't find out whether another restore holds the folder.
    * @throws {GitException} When a Git command fails before the restore changes anything.
    * @throws {StoreException} When the folder's store holds a file the module can't read.
    * @throws {Error} When the system refuses the module a step of its own before the restore changes anything, such as reading the

@@ -46,9 +46,9 @@ describe("CheckpointsHost's requests cancelled mid-walk", () => {
     ];
 
     for (const requestAsync of requests) {
-      const cancel = new CancelFixture(t, 5);
+      const cancel = new CancelFixture(t, 9);
       await assert.rejects(requestAsync(cancel.signal), cancel.reason);
-      assert.equal(cancel.checks, 5);
+      assert.equal(cancel.checks, 9);
       assert.deepEqual(harness.context.running, []);
     }
 

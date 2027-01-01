@@ -88,6 +88,9 @@ describe("RestoreJournal", { concurrency: true }, () => {
     assert.ok(!Object.isUndefined(second));
 
     await appendFile(journal.file, second.slice(0, 20));
+    const torn = await readFile(journal.file, "utf8");
+    assert.equal((await journal.peekAsync())?.records.length, 2);
+    assert.equal(await readFile(journal.file, "utf8"), torn);
     assert.equal((await journal.readAsync())?.records.length, 2);
     assert.equal(await readFile(journal.file, "utf8"), whole);
     await journal.appendAsync(JournalRecord.Cleaning);
@@ -115,8 +118,10 @@ describe("RestoreJournal", { concurrency: true }, () => {
     for (const text of ["not a record\n", `not a record\n${second}\n`, `${first}\nnot a record\n${second}\n`]) {
       await writeFile(journal.file, text);
       const reading = await journal.readAsync();
+      const peeked = await journal.peekAsync();
 
       assert.deepEqual([reading?.isReadable, reading?.records, journal.records], [false, [], []]);
+      assert.deepEqual([peeked?.isReadable, peeked?.script, peeked?.begun?.restoreId], [false, null, text.startsWith(first) ? "r1" : undefined]);
       assert.equal(await readFile(journal.file, "utf8"), text);
     }
   });
