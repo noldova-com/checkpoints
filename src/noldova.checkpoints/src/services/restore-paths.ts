@@ -7,7 +7,7 @@
  */
 
 import type { BigIntStats } from "node:fs";
-import type { link } from "node:fs/promises";
+import type { FileHandle, link } from "node:fs/promises";
 import path from "node:path";
 import timers from "node:timers/promises";
 
@@ -56,9 +56,9 @@ export class RestorePaths {
     moving: BigIntStats,
     to: string,
     taken: new (relativePath: string) => RestoreStepException,
-    record: (copy: BigIntStats, isFinished: boolean) => Promise<void>,
+    created: (copy: BigIntStats) => Promise<void>,
     createLink: typeof link,
-    recorded: ReadonlyMap<string, boolean>,
+    recorded: readonly (string | null)[],
     check: () => Promise<void>): Promise<void> {
     if (moving.isDirectory()) {
       await RestorePaths.retryAsync(relativePath, async () => {
@@ -69,17 +69,15 @@ export class RestorePaths {
       });
       return;
     }
-    const own = new Map(recorded);
+    const own = [...recorded];
     const made = await RestorePaths.retryAsync(relativePath, async () => {
       await check();
       const earlier = await RestorePaths.lstatAsync(to);
-      const isFinished = Object.isNull(earlier) ? undefined : own.get(RestorePaths.fileIdOf(earlier));
-      if (!moving.isSymbolicLink() && !Object.isNull(earlier) && !Object.isUndefined(isFinished) && (!isFinished || earlier.size === moving.size) &&
-        await RestorePaths.isCutOffCopyAsync(to, earlier, from))
+      if (!Object.isNull(earlier) && own.includes(RestorePaths.fileIdOf(earlier)) && await RestorePaths.isWholeCopyAsync(to, earlier, from, moving))
         await DiskFiles.promises.unlink(to);
-      return await RestorePaths.makeAsync(from, moving, to, createLink, async (copy, isWritten) => {
-        own.set(RestorePaths.fileIdOf(copy), isWritten);
-        await record(copy, isWritten);
+      return await RestorePaths.makeAsync(from, moving, to, createLink, async copy => {
+        own.push(RestorePaths.fileIdOf(copy));
+        await created(copy);
       });
     });
     const there = await RestorePaths.lstatAsync(to);
@@ -107,15 +105,6 @@ export class RestorePaths {
     return ids.some(t => t === objectId) && RestorePaths.isUnchanged(found, await RestorePaths.lstatAsync(location));
   }
 
-  // Whether a file is a copy of another that a stop may have cut off: it holds nothing, or nothing but the other's start, or all of it.
-  public static async isCutOffCopyAsync(location: string, before: BigIntStats, whole: string): Promise<boolean> {
-    const source = await RestorePaths.lstatAsync(whole);
-    if (!before.isFile() || (!Object.isNull(source) && RestorePaths.fileIdOf(source) === RestorePaths.fileIdOf(before)))
-      return false;
-    const isCutOff = before.size === 0n || (source?.isFile() === true && await FolderFileReader.isStartOfAsync(location, whole));
-    return isCutOff && RestorePaths.isUnchanged(before, await RestorePaths.lstatAsync(location));
-  }
-
   public static async retryAsync<T>(relativePath: string, change: () => Promise<T>): Promise<T> {
     return await RestorePaths.attemptAsync(relativePath, change, 1);
   }
@@ -125,9 +114,9 @@ export class RestorePaths {
     moving: BigIntStats,
     to: string,
     createLink: typeof link,
-    record: (copy: BigIntStats, isFinished: boolean) => Promise<void>): Promise<boolean> {
+    created: (copy: BigIntStats) => Promise<void>): Promise<boolean> {
     try {
-      await (moving.isSymbolicLink() ? RestorePaths.relinkAsync(from, to, record) : RestorePaths.linkOrCopyAsync(from, moving, to, createLink, record));
+      await (moving.isSymbolicLink() ? RestorePaths.relinkAsync(from, to, created) : RestorePaths.linkOrCopyAsync(from, moving, to, createLink, created));
       return true;
     }
     catch (error) {
@@ -137,12 +126,12 @@ export class RestorePaths {
     }
   }
 
-  private static async relinkAsync(from: string, to: string, record: (copy: BigIntStats, isFinished: boolean) => Promise<void>): Promise<void> {
+  private static async relinkAsync(from: string, to: string, created: (copy: BigIntStats) => Promise<void>): Promise<void> {
     const target = await DiskFiles.promises.readlink(from, Resources.bufferEncoding);
     const pointed = await Failures.recoverAsync(DiskFiles.promises.stat(path.resolve(path.dirname(to), target.toString(Resources.utf8Encoding))), t => RestorePaths.isUnresolved(t), null);
     return await DiskFiles.promises.symlink(target, to, pointed?.isDirectory() === true ? Resources.folderLinkType : Resources.fileLinkType)
       .then(async () => await DiskFiles.promises.lstat(to, { bigint: true }))
-      .then(async made => await record(made, false));
+      .then(created);
   }
 
   private static async linkOrCopyAsync(
@@ -150,7 +139,7 @@ export class RestorePaths {
     moving: BigIntStats,
     to: string,
     createLink: typeof link,
-    record: (copy: BigIntStats, isFinished: boolean) => Promise<void>): Promise<void> {
+    created: (copy: BigIntStats) => Promise<void>): Promise<void> {
     try {
       await createLink(from, to);
       return;
@@ -160,26 +149,40 @@ export class RestorePaths {
         throw error;
     }
     const copy = await DiskFiles.promises.open(to, Resources.exclusiveWriteFlag);
-    const empty = await copy.stat({ bigint: true });
     try {
-      await record(empty, false);
-    }
-    catch (error) {
-      await copy.close();
-      if (await RestorePaths.isCutOffCopyAsync(to, empty, from))
-        await DiskFiles.promises.unlink(to);
-      throw error;
-    }
-    try {
+      await created(await copy.stat({ bigint: true }));
       await copy.writeFile(DiskFiles.createReadStream(from));
       await copy.utimes(moving.atime, moving.mtime);
       await copy.chmod(Number(moving.mode & Resources.modeBits));
       await copy.sync();
     }
+    catch (error) {
+      await Failures.recoverAsync(RestorePaths.retryAsync(to, () => RestorePaths.removeCutOffAsync(copy, from, to)), () => true, undefined);
+      throw error;
+    }
     finally {
       await copy.close();
     }
-    await record(empty, true);
+  }
+
+  // Takes away a copy whose writing failed, while the restore still has it open and so knows that it is its own. Once it is closed, as after a
+  // stop, nothing tells a copy that was cut off from a file someone emptied or shortened, so only one that is whole counts as the restore's.
+  private static async removeCutOffAsync(copy: FileHandle, from: string, to: string): Promise<void> {
+    const own = await copy.stat({ bigint: true });
+    const there = await RestorePaths.lstatAsync(to);
+    if (!Object.isNull(there) && RestorePaths.fileIdOf(there) === RestorePaths.fileIdOf(own) && await RestorePaths.isStartOfAsync(to, there, from))
+      await DiskFiles.promises.unlink(to);
+  }
+
+  // Whether the file a look found at a location is a copy of another that holds all of it, as one whose original a stop left beside it.
+  private static async isWholeCopyAsync(location: string, before: BigIntStats, from: string, moving: BigIntStats): Promise<boolean> {
+    return moving.isFile() && RestorePaths.fileIdOf(before) !== RestorePaths.fileIdOf(moving) && before.size === moving.size &&
+      await RestorePaths.isStartOfAsync(location, before, from);
+  }
+
+  // Whether the file a look found at a location holds nothing but the start of another file, or all of it, and still is as the look found it.
+  private static async isStartOfAsync(location: string, before: BigIntStats, whole: string): Promise<boolean> {
+    return before.isFile() && await FolderFileReader.isStartOfAsync(location, whole) && RestorePaths.isUnchanged(before, await RestorePaths.lstatAsync(location));
   }
 
   private static isUnresolved(error: unknown): boolean {

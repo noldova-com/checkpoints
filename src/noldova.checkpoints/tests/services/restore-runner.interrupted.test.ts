@@ -276,34 +276,44 @@ describe("RestoreRunner, interrupted", { concurrency: true }, () => {
     const at = journal?.appended.findLastIndex(u => u.type === type && !Object.isNull(u.step)) ?? -1;
     assert.ok(at > 0, type.value);
 
-    const harness = await CheckpointsHarness.startAsync(t);
-    const prepared = await PreparedRestore.prepareAsync(harness);
-    const plan = await harness.planAsync(prepared.checkpoint);
-    const now = await harness.snapshotAsync();
+    for (const kept of [Number.POSITIVE_INFINITY, 1, 0]) {
+      const harness = await CheckpointsHarness.startAsync(t);
+      const prepared = await PreparedRestore.prepareAsync(harness);
+      const plan = await harness.planAsync(prepared.checkpoint);
+      const now = new Map(await harness.snapshotAsync());
 
-    await StoppedRestore.stopAsync(harness, plan, StopPoint.after(at), action, true);
-    const stopped = (await RestoreFolder.of(harness).recordsAsync()).at(-1) ?? null;
-    assert.equal(stopped?.type, type);
-    const folder = RestoreFolder.of(harness);
-    const copy = await lstat(folder.locationOf(RestoreFolder.presentOf((await folder.scriptAsync()).steps[RestoreFolder.presentOf(stopped?.step ?? null)]?.path ?? null)), { bigint: true });
-    assert.deepEqual([RestorePaths.fileIdOf(copy), copy.size], [stopped?.fileId, 0n], type.value);
-    await harness.listAsync();
+      await StoppedRestore.stopAsync(harness, plan, StopPoint.after(at), action, true);
+      const folder = RestoreFolder.of(harness);
+      const stopped = RestoreFolder.presentOf((await folder.recordsAsync()).at(-1) ?? null);
+      const copied = RestoreFolder.presentOf((await folder.scriptAsync()).steps[RestoreFolder.presentOf(stopped.step)]?.path ?? null);
+      const copy = await lstat(folder.locationOf(copied), { bigint: true });
+      assert.deepEqual([stopped.type, RestorePaths.fileIdOf(copy), copy.size], [type, stopped.fileId, 0n], type.value);
+      const whole = restores ? new Map(prepared.saved) : now;
+      const left = Buffer.from(RestoreFolder.presentOf(whole.get(copied) ?? null), "base64").subarray(0, kept);
+      await writeFile(folder.locationOf(copied), left);
+      await harness.listAsync();
 
-    assert.deepEqual(await harness.snapshotAsync(), restores ? prepared.saved : now, type.value);
-    await RestoreFolder.of(harness).assertCleanAsync();
+      const ended = Number.isFinite(kept) ? new Map(now) : whole;
+      if (Number.isFinite(kept)) {
+        ended.set(copied, left.toString("base64")).set("Files not put back", null);
+        for (let parent = path.posix.dirname(copied); parent !== "."; parent = path.posix.dirname(parent))
+          ended.set(`Files not put back/${parent}`, null);
+        ended.set(`Files not put back/${copied}`, RestoreFolder.presentOf(now.get(copied) ?? null));
+      }
+      assert.deepEqual(new Map(await harness.snapshotAsync()), ended, `${type.value}, ${kept}`);
+      await folder.assertCleanAsync();
+    }
   };
 
-  it("makes again a copy a restore placed on a volume without hard links, when it stopped right after recording the copy", async t => {
-    await stopAtCopyAsync(t, JournalRecordType.Placed, "none", true);
-  });
-
-  it("makes again a copy a rollback returned on a volume without hard links, when it stopped right after recording the copy", async t => {
-    await stopAtCopyAsync(t, JournalRecordType.Returned, "loseStageOnPlaced", false);
-  });
-
-  it("makes again a copy a rollback made again from the checkpoint taken before the restore on a volume without hard links, when it stopped right after recording the copy", async t => {
-    await stopAtCopyAsync(t, JournalRecordType.Made, "loseAsides", false);
-  });
+  const copies = [
+    { copy: "a restore placed", type: JournalRecordType.Placed, action: "none", restores: true },
+    { copy: "a rollback returned", type: JournalRecordType.Returned, action: "loseStageOnPlaced", restores: false },
+    { copy: "a rollback made again from the checkpoint taken before the restore", type: JournalRecordType.Made, action: "loseAsides", restores: false }
+  ];
+  for (const { copy, type, action, restores } of copies)
+    it(`makes again a whole copy ${copy} on a volume without hard links when it stopped before its original went, and leaves one that holds nothing or only the start, with the earlier file beside it`, async t => {
+      await stopAtCopyAsync(t, type, action, restores);
+    });
 
   it("leaves nothing a stopped restore started running once it ends what the stopped restore's processes recorded", async t => {
     const { started } = await StoppedRun.stopAsync(t, StopPoint.before(1));

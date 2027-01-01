@@ -57,16 +57,6 @@ export class RestoreRun {
     return made;
   }
 
-  // The ids a journal has for the files a step put in place, each with whether its copy was finished. A copy without that record may
-  // have been cut off, also one whose id an earlier finished copy had.
-  public static copiesOf(records: readonly JournalRecord[], step: number, types: readonly JournalRecordType[]): ReadonlyMap<string, boolean> {
-    const copies = new Map<string, boolean>();
-    for (const { fileId, type } of records.filter(t => t.step === step))
-      if (!Object.isNull(fileId) && (types.includes(type) || type === JournalRecordType.Copied && copies.has(fileId)))
-        copies.set(fileId, type === JournalRecordType.Copied);
-    return copies;
-  }
-
   // Checks the folders of a change between a path and the restore's own folder. A change that is tried again checks them before each try,
   // since another folder, even a copy with the same names, may have taken their place between two.
   public async checkAsync(relativePath: string): Promise<void> {

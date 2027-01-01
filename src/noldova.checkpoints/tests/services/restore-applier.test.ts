@@ -373,9 +373,7 @@ describe("RestoreApplier", { concurrency: true }, () => {
 
     await copying.applyAsync(run, []);
 
-    const copy = await fileIdAsync(path.join(folder, "c.txt"));
-    assert.deepEqual(journalOf(run), jsonOf(JournalRecord.ofFile(JournalRecordType.Placing, 0, staged), JournalRecord.ofFile(JournalRecordType.Placed, 0, copy),
-      JournalRecord.ofFile(JournalRecordType.Copied, 0, copy)));
+    assert.deepEqual(journalOf(run), jsonOf(JournalRecord.ofFile(JournalRecordType.Placing, 0, staged), JournalRecord.ofFile(JournalRecordType.Placed, 0, await fileIdAsync(path.join(folder, "c.txt")))));
     assert.equal(await readFile(path.join(folder, "c.txt"), "utf8"), "c restored");
     assert.deepEqual(await readdir(path.join(folder, ".~r1")), []);
   });

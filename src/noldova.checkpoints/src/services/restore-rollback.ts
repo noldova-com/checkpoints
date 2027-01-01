@@ -6,7 +6,6 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import type { BigIntStats } from "node:fs";
 import type { link } from "node:fs/promises";
 import path from "node:path";
 
@@ -146,7 +145,7 @@ export class RestoreRollback {
         const there = await RestorePaths.lstatAsync(location);
         if (Object.isNull(there) || RestorePaths.fileIdOf(there) !== record.fileId)
           return;
-        if (!await RestoreRollback.isAsPlacedAsync(run, step, records, there))
+        if (!await RestorePaths.holdsAsync(location, there, step.objectId, step.kind === PathKind.Link))
           throw new RestorePathChangedException(step.path);
         await run.guard.checkAsync(step.path);
         await DiskFiles.promises.unlink(location);
@@ -189,15 +188,6 @@ export class RestoreRollback {
     return record.type === JournalRecordType.Aside ? run.locationOf(run.script.stepAt(record.readStep()).readAside()) : null;
   }
 
-  // Whether what the restore put in place still is only what the restore wrote: all of it, or a file's copy that was cut off, which the journal
-  // doesn't have as finished, and which holds nothing, or the start of its staged item while that is there. No stop cuts a link off. Anything
-  // else is another program's change, which no checkpoint holds.
-  private static async isAsPlacedAsync(run: RestoreRun, step: ScriptStep, records: readonly JournalRecord[], there: BigIntStats): Promise<boolean> {
-    const location = run.locationOf(step.path);
-    return await RestorePaths.holdsAsync(location, there, step.objectId, step.kind === PathKind.Link) ||
-      (step.kind !== PathKind.Link && RestoreRun.copiesOf(records, step.index, [JournalRecordType.Placed]).get(RestorePaths.fileIdOf(there)) === false && await RestorePaths.isCutOffCopyAsync(location, there, run.locationOf(step.readStage())));
-  }
-
   private static identityOf(run: RestoreRun): string {
     return path.basename(run.store.folder);
   }
@@ -207,13 +197,17 @@ export class RestoreRollback {
     return null;
   }
 
+  private static copyIdsOf(records: readonly JournalRecord[], type: JournalRecordType, step: number): readonly (string | null)[] {
+    return records.filter(t => t.type === type && t.step === step).map(t => t.fileId);
+  }
+
   private async placeBackAsync(run: RestoreRun, step: ScriptStep, from: string, type: JournalRecordType, records: readonly JournalRecord[]): Promise<void> {
     const moving = await RestorePaths.lstatAsync(from);
     if (Object.isNull(moving))
       throw new StagedFileMissingException(step.path);
     await RestorePaths.placeAsync(step.path, from, moving, run.locationOf(step.path), RestorePathOccupiedException,
-      (copy, isFinished) => run.journal.appendAsync(JournalRecord.ofCopy(type, step.index, RestorePaths.fileIdOf(copy), isFinished)),
-      this.hardLinkAsync, RestoreRun.copiesOf(records, step.index, [type]), () => run.checkAsync(step.path));
+      copy => run.journal.appendAsync(JournalRecord.ofFile(type, step.index, RestorePaths.fileIdOf(copy))),
+      this.hardLinkAsync, RestoreRollback.copyIdsOf(records, type, step.index), () => run.checkAsync(step.path));
     await run.guard.checkAsync(step.path);
   }
 
@@ -234,7 +228,7 @@ export class RestoreRollback {
         return;
       if (Object.isNull(there) && run.script.folders.has(step.path))
         await RestoreRollback.makeFolderAsync(run, step.path);
-      else if (Object.isNull(there) || RestoreRun.copiesOf(records, step.index, [JournalRecordType.Made]).has(RestorePaths.fileIdOf(there)))
+      else if (Object.isNull(there) || RestoreRollback.copyIdsOf(records, JournalRecordType.Made, step.index).includes(RestorePaths.fileIdOf(there)))
         missing.push(step);
       return;
     }
