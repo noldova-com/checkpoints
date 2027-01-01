@@ -3119,8 +3119,9 @@ export declare class RestoreOutcome {
 
   /**
    * The restore started, then undid what it had changed: another program wrote a path it was changing, or a step failed. Every path is
-   * as it was before the restore, but for what other programs changed since: such a file stays, and the earlier one it took the place of
-   * is beside it, named in the result's `notPutBack`.
+   * as it was before the restore, or its earlier file is beside the one that stands there, named in the result's `notPutBack`. A file
+   * stays there in two cases: another program changed it since, or it is a copy of the restore's own that was cut off and couldn't be
+   * taken away, or that nothing tells from a file another program changed.
    */
   public static readonly RolledBack: RestoreOutcome;
 
@@ -4007,8 +4008,9 @@ export declare class FinishRestoreOutcome {
   public static readonly Restored: FinishRestoreOutcome;
 
   /**
-   * The restore was undone: what it had changed is as it was before it, but for what other programs changed since, whose earlier files
-   * the result's `notPutBack` names.
+   * The restore was undone: every path it had changed is as it was before it, or its earlier file is beside the one that stands there,
+   * named in the result's `notPutBack`. A file stays there in two cases: another program changed it since, or it is a copy of the
+   * restore's own that was cut off and couldn't be taken away, or that nothing tells from a file another program changed.
    */
   public static readonly RolledBack: FinishRestoreOutcome;
 

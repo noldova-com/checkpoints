@@ -19,6 +19,7 @@ import { Resources } from "../resources.ts";
 import { DiskFiles } from "./disk-files.ts";
 import { Failures } from "./failures.ts";
 import { FolderFileReader } from "./folder-file.reader.ts";
+import { WholeWrite } from "./whole-write.ts";
 
 export class RestorePaths {
   public static locationOf(folder: string, relativePath: string): string {
@@ -149,15 +150,19 @@ export class RestorePaths {
         throw error;
     }
     const copy = await DiskFiles.promises.open(to, Resources.exclusiveWriteFlag);
+    let written = 0;
     try {
       await created(await copy.stat({ bigint: true }));
-      await copy.writeFile(DiskFiles.createReadStream(from));
+      for await (const chunk of DiskFiles.createReadStream(from))
+        await WholeWrite.writeAsync(copy, Buffer.from(chunk), t => {
+          written += t;
+        });
       await copy.utimes(moving.atime, moving.mtime);
       await copy.chmod(Number(moving.mode & Resources.modeBits));
       await copy.sync();
     }
     catch (error) {
-      await Failures.recoverAsync(RestorePaths.retryAsync(to, () => RestorePaths.removeCutOffAsync(copy, from, to)), () => true, undefined);
+      await Failures.recoverAsync(RestorePaths.retryAsync(to, () => RestorePaths.removeUnfinishedAsync(copy, BigInt(written), from, to)), () => true, undefined);
       throw error;
     }
     finally {
@@ -165,14 +170,15 @@ export class RestorePaths {
     }
   }
 
-  // Takes away a copy whose writing failed, while the restore still has it open and so knows that it is its own. Once it is closed, as after a
-  // stop, nothing tells a copy that was cut off from a file someone emptied or shortened, so only one that is whole counts as the restore's.
-  // An empty one goes also when its original is gone, which a read of the original can't tell.
-  private static async removeCutOffAsync(copy: FileHandle, from: string, to: string): Promise<void> {
+  // Takes away a copy that failed before it was finished, while the restore still has it open and knows how many bytes it wrote: only one that
+  // holds exactly those goes, so one someone emptied or shortened meanwhile stays, whichever try this is. Once it is closed, as after a stop,
+  // nothing tells a copy that was cut off from such a file, so only one that is whole counts as the restore's. One it wrote nothing to goes also
+  // when its original is gone, which a read of the original can't tell.
+  private static async removeUnfinishedAsync(copy: FileHandle, written: bigint, from: string, to: string): Promise<void> {
     const own = await copy.stat({ bigint: true });
     const there = await RestorePaths.lstatAsync(to);
-    if (!Object.isNull(there) && RestorePaths.fileIdOf(there) === RestorePaths.fileIdOf(own) &&
-      (there.size === 0n || await RestorePaths.isStartOfAsync(to, there, from)))
+    if (!Object.isNull(there) && RestorePaths.fileIdOf(there) === RestorePaths.fileIdOf(own) && there.size === written &&
+      (written === 0n || await RestorePaths.isStartOfAsync(to, there, from)))
       await DiskFiles.promises.unlink(to);
   }
 

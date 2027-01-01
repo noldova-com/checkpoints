@@ -12,7 +12,7 @@ import path from "node:path";
 import { describe, it, type TestContext } from "node:test";
 
 import "@noldova/context.core";
-import { CaptureOutcome, RestoreOutcome } from "@noldova/checkpoints.protocol";
+import { CaptureOutcome, FilesNotPutBack, FinishRestoreOutcome, RestoreOutcome } from "@noldova/checkpoints.protocol";
 import { ProcessPresence } from "@noldova/desktop.runtime";
 
 import { JournalRecordType } from "../../src/models/journal-record-type.ts";
@@ -293,7 +293,7 @@ describe("RestoreRunner, interrupted", { concurrency: true }, () => {
       const left = content.subarray(0, kept);
       const isWhole = left.length === content.length;
       await writeFile(folder.locationOf(copied), left);
-      await harness.listAsync();
+      const finished = await harness.finishRestoreAsync();
 
       const ended = isWhole ? whole : new Map(now);
       if (!isWhole) {
@@ -302,6 +302,8 @@ describe("RestoreRunner, interrupted", { concurrency: true }, () => {
           ended.set(`Files not put back/${parent}`, null);
         ended.set(`Files not put back/${copied}`, RestoreFolder.presentOf(now.get(copied) ?? null));
       }
+      assert.deepEqual([finished.outcome, finished.notPutBack.map(u => u.toJson())], [restores && isWhole ? FinishRestoreOutcome.Restored : FinishRestoreOutcome.RolledBack,
+        isWhole ? [] : [new FilesNotPutBack("Files not put back", [copied]).toJson()]]);
       assert.deepEqual(new Map(await harness.snapshotAsync()), ended, `${type.value}, ${kept}`);
       await folder.assertCleanAsync();
     }

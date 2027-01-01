@@ -260,6 +260,9 @@ Every pull request into `main` must pass "Check / Linked issue" and "Build and t
   It changes no production code.
 - One mock of `DiskFiles.createReadStream`, in `restore-runner.cut-off-copy.test.ts`, gives the first 5 bytes of one file and then fails with ENOSPC, as a copy onto a full disk does; no test can fill a disk at that moment, and every other read is real.
   It changes no production code.
+- One mock of `utimes` on one open handle, in `restore-runner.cut-off-copy.test.ts`, which a wrapper of `DiskFiles.promises.open` picks, fails with EIO once the copy it writes is whole, as a failing disk can, after the test shortened that file as another program could; no test can make a disk fail at that moment, and every other handle is real.
+  `FileHandle`'s `write`, mocked there as in the other tests with `ShortWrites`, takes only part of the copy.
+  It changes no production code.
 - One mock of `isFile` on Node's bigint stats, reached through a stats object's class, in `folder-walker.socket.test.ts`, tells the walker, for one file only, that it is no file, as a socket or a named pipe is, which Windows can't make in a folder; every other item gets its real kind, from its mode.
   It changes no production code.
 - One mock each of `isDirectory` and `isSymbolicLink` on Node's `Dirent`, in `folder-walker.mounted.test.ts`, gives one folder as a link, as a listing on Windows gives a mounted volume, which a test can't mount; every other entry gets its real answer.
