@@ -165,7 +165,7 @@ describe("RestorePaths", { concurrency: true }, () => {
       await assert.rejects(RestorePaths.placeAsync(name, path.join(folder, "staged"), staged, path.join(folder, name), taken, async u => void copies.push(u), noHardLinksAsync, [], noCheckAsync),
         (error: unknown) => error instanceof RestorePathInTheWayException);
     assert.deepEqual([await readFile(path.join(folder, "same-size.txt"), "utf8"), await readFile(path.join(folder, "same-bytes.txt"), "utf8")], ["old", "new"]);
-    assert.deepEqual(copies, []);
+    assert.equal(copies.length, 0);
 
     const whole = RestorePaths.fileIdOf(await lstat(path.join(folder, "whole.txt"), { bigint: true }));
     await RestorePaths.placeAsync("whole.txt", path.join(folder, "staged"), staged, path.join(folder, "whole.txt"), taken, async u => void copies.push(u), noHardLinksAsync, [RestorePaths.fileIdOf(staged), whole], noCheckAsync);
