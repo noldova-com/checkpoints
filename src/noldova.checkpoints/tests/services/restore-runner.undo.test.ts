@@ -7,7 +7,7 @@
  */
 
 import assert from "node:assert/strict";
-import { writeFile } from "node:fs/promises";
+import { rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, it } from "node:test";
 
@@ -20,6 +20,7 @@ import { AccessFixture } from "../fixtures/access.fixture.ts";
 import { CheckpointsContext } from "../fixtures/checkpoints-context.fixture.ts";
 import { CheckpointsHarness } from "../fixtures/checkpoints-harness.fixture.ts";
 import { PreparedRestore } from "../fixtures/prepared-restore.fixture.ts";
+import { RemovedJournal } from "../fixtures/removed-journal.fixture.ts";
 import { RestoreFolder } from "../fixtures/restore-folder.fixture.ts";
 import { ScriptedJournal } from "../fixtures/scripted-journal.fixture.ts";
 import { ServiceSeams } from "../fixtures/service-seams.fixture.ts";
@@ -77,6 +78,20 @@ describe("RestoreRunner's undo", { concurrency: true }, () => {
     const logged = CheckpointsContext.messagesOf(harness.context.log).filter(u => u.startsWith("The restore of the folder"));
     assert.equal(logged.length, 1);
     assert.ok(logged[0]?.startsWith(Resources.formatUndoNotPlanned(CheckpointsHarness.identity, "")) === true, String(logged[0]));
+  });
+
+  it("returns no undo, with nothing logged, when the folder is moved away just after its restore ended", async t => {
+    const harness = await CheckpointsHarness.startAsync(t);
+    const { checkpoint } = await PreparedRestore.prepareAsync(harness);
+    const plan = await harness.planAsync(checkpoint);
+    const service = await harness.createServiceAsync(ServiceSeams.system.withJournals(file => new RemovedJournal(file, () =>
+      rename(harness.folder, path.join(harness.root, "moved")))));
+
+    const result = await service.restoreAsync(new RestoreRequest(harness.reference, plan, true));
+
+    assert.equal(result.outcome, RestoreOutcome.Restored);
+    assert.equal(result.undo, null);
+    assert.deepEqual(CheckpointsContext.messagesOf(harness.context.log).filter(u => u.startsWith("The restore of the folder")), []);
   });
 
   it("returns no undo, with nothing logged, for a restore that finished but holds the folder up while it can't clean up", { skip: AccessFixture.isRoot ? "root reads past any file mode" : false }, async t => {

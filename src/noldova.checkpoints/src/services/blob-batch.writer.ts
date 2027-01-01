@@ -21,6 +21,7 @@ import { WholeWrite } from "./whole-write.ts";
 
 export class BlobBatchWriter {
   private readonly blobs: readonly StagedBlob[];
+  private readonly checkAsync: () => Promise<unknown>;
   private blob: StagedBlob | null = null;
   private handle: FileHandle | null = null;
   private header: Buffer[] = [];
@@ -28,8 +29,9 @@ export class BlobBatchWriter {
   private link: Buffer[] = [];
   private remaining: number = 0;
 
-  public constructor(blobs: readonly StagedBlob[]) {
+  public constructor(blobs: readonly StagedBlob[], checkAsync: () => Promise<unknown>) {
     this.blobs = blobs;
+    this.checkAsync = checkAsync;
   }
 
   public async closeAsync(): Promise<void> {
@@ -68,8 +70,10 @@ export class BlobBatchWriter {
       await this.handle.close();
       this.handle = null;
     }
-    else
+    else {
+      await this.checkAsync();
       await BlobStager.linkAsync(blob, Buffer.concat(this.link));
+    }
     this.blob = null;
     this.index++;
   }
@@ -95,7 +99,10 @@ export class BlobBatchWriter {
     this.blob = blob;
     this.remaining = Number(size) + 1;
     this.link = [];
-    this.handle = blob.kind === PathKind.Link ? null : await BlobStager.createAsync(blob);
+    if (blob.kind !== PathKind.Link) {
+      await this.checkAsync();
+      this.handle = await BlobStager.createAsync(blob);
+    }
     return end + 1;
   }
 }

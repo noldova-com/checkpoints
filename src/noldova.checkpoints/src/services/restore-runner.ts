@@ -151,19 +151,24 @@ export class RestoreRunner {
     await journal.createAsync(script);
     const run = new RestoreRun(store, request.folder.path, script, journal, new PathGuard(request.folder.path, script.folders), index);
     try {
+      await run.guard.checkFolderAsync("");
       await DiskFiles.promises.mkdir(run.locationOf(script.staging));
+      await run.guard.checkFolderAsync(script.staging);
       await this.stager.stageAsync(store, script.steps.filter(t => !Object.isNull(t.stage)).map(t =>
-        new StagedBlob(t.readObjectId(), run.locationOf(t.readStage()), t.readKind(), t.linkKind)));
+        new StagedBlob(t.readObjectId(), run.locationOf(t.readStage()), t.readKind(), t.linkKind)), () => run.guard.checkFolderAsync(script.staging));
+      await run.guard.checkFolderAsync("");
       await journal.appendAsync(JournalRecord.applying(await RestoreMark.writeAsync(run)));
     }
     catch (error) {
       this.log.write(Resources.formatRestoreFailed(request.folder.identity, Failures.messageOf(error)));
-      const discarded = await this.discardAsync(run, request.folder.identity);
+      const discarded = await this.endPreparedAsync(run, request.folder.identity);
+      if (discarded.outcome === RestoreOutcome.MovedOn || discarded.outcome === RestoreOutcome.FolderMissing)
+        return new RestoreResult(discarded.outcome, null, null);
       return discarded.isClosed ? new RestoreResult(RestoreOutcome.RolledBack, before, null, null, null, null, discarded.notPutBack)
         : new RestoreResult(RestoreOutcome.HeldUp, null, null);
     }
     const finished = await this.finishAsync(run, request.folder.identity, journal.records);
-    const undo = request.withUndo && finished.outcome.isRestored ? await this.planUndoAsync(store, request.folder, before, planned, signal) : null;
+    const undo = request.withUndo && finished.isClosed && finished.outcome.isRestored ? await this.planUndoAsync(store, request.folder, before, planned, signal) : null;
     return new RestoreResult(finished.outcome, finished.outcome === RestoreOutcome.HeldUp ? null : before, finished.recovered, null, null, undo, finished.notPutBack);
   }
 
@@ -192,8 +197,10 @@ export class RestoreRunner {
     const finished = await this.endAsync(store, identity, folder);
     if (Object.isNull(script))
       return new FinishRestoreResult(FinishRestoreOutcome.RecordUnreadable, [], []);
-    if (finished.isClosed)
+    if (finished.isClosed) {
+      await this.journals(store.restoreFile).removeAsync();
       return new FinishRestoreResult(finished.outcome.isRestored ? FinishRestoreOutcome.Restored : FinishRestoreOutcome.RolledBack, [], finished.notPutBack);
+    }
     if (finished.paths.length === 0)
       return new FinishRestoreResult(RestorePaths.isFolder(await RestorePaths.lstatAsync(folder)) ? FinishRestoreOutcome.OtherFolder : FinishRestoreOutcome.FolderMissing, [], []);
     const isOwnFolder = finished.paths.every(t => t === script.staging);
@@ -268,10 +275,10 @@ export class RestoreRunner {
     }
     const script = Object.isNull(change) ? reading.script : reading.script.onDevice(change);
     const run = new RestoreRun(store, folder, script, journal, new PathGuard(folder, script.folders), await RestoreRunner.readIndexAsync(store));
+    if (!reading.records.some(t => t.type === JournalRecordType.Applying))
+      return await this.endPreparedAsync(run, identity);
     if (!await this.isInPlaceAsync(run, identity))
       return FinishedRestore.HeldUp;
-    if (!reading.records.some(t => t.type === JournalRecordType.Applying))
-      return await this.discardAsync(run, identity);
     return await this.finishAsync(run, identity, journal.records);
   }
 
@@ -379,14 +386,46 @@ export class RestoreRunner {
     return id;
   }
 
+  // Ends a restore that didn't begin to change the folder. A folder that can't be read is told as held up, and so is another one while the
+  // journal says after all that the restore had begun, as when the folder went away just as that was recorded.
+  private async endPreparedAsync(run: RestoreRun, identity: string): Promise<FinishedRestore> {
+    if (await RestoreRunner.isOtherFolderAsync(run) && !await this.isHeldUpAsync(run.store))
+      return await this.leaveOtherAsync(run, identity);
+    return await this.isInPlaceAsync(run, identity) ? await this.discardAsync(run, identity) : FinishedRestore.HeldUp;
+  }
+
+  private static async isOtherFolderAsync(run: RestoreRun): Promise<boolean> {
+    return await run.guard.checkFolderAsync("").then(() => false, (error: unknown) => error instanceof RestoreFolderChangedException);
+  }
+
+  // Removes the restore's own folder from another one that has the restored one's place, whether it was made there or came with a copy. Its name
+  // is random and it is removed only while it is empty, so nobody loses anything. The restored folder may hold one too, so the journal stays
+  // until that one is back, while the calls on the other one go on.
+  private async leaveOtherAsync(run: RestoreRun, identity: string): Promise<FinishedRestore> {
+    const { staging } = run.script;
+    try {
+      await RestorePaths.retryAsync(staging, () => Failures.recoverAsync(DiskFiles.promises.rmdir(run.locationOf(staging)), t => Failures.isAbsent(t), undefined));
+      const isMissing = Object.isNull(await RestorePaths.folderIdAsync(run.folder));
+      return new FinishedRestore(isMissing ? RestoreOutcome.FolderMissing : RestoreOutcome.MovedOn, null, true, []);
+    }
+    catch (error) {
+      return this.holdOwnUp(run, identity, error);
+    }
+  }
+
+  private holdOwnUp(run: RestoreRun, identity: string, error: unknown): FinishedRestore {
+    const { staging } = run.script;
+    this.log.write(Resources.formatDiscardFailed(identity, Failures.messageOf(error)));
+    this.heldUp.publish(new RestoreHeldUpEvent(identity, [staging]).toJson());
+    return new FinishedRestore(RestoreOutcome.HeldUp, null, false, [], [staging]);
+  }
+
   private async discardAsync(run: RestoreRun, identity: string): Promise<FinishedRestore> {
     try {
       await RestoreLeftovers.endAsync(run, false);
     }
     catch (error) {
-      this.log.write(Resources.formatDiscardFailed(identity, Failures.messageOf(error)));
-      this.heldUp.publish(new RestoreHeldUpEvent(identity, [run.script.staging]).toJson());
-      return new FinishedRestore(RestoreOutcome.HeldUp, null, false, [], [run.script.staging]);
+      return this.holdOwnUp(run, identity, error);
     }
     return await this.closeAsync(run, identity, RestoreOutcome.RolledBack, null);
   }
