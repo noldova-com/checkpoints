@@ -148,11 +148,11 @@ export class RestoreApplier {
 
   // Whether an item moved aside is as before, a file or link by its content too; one the system won't let the module read isn't.
   private async isWhollyAsBeforeAsync(run: RestoreRun, step: ScriptStep, stats: BigIntStats | null): Promise<boolean> {
-    if (!this.isAsBefore(run, step, stats) || RestorePaths.isFolder(stats))
+    if (Object.isNull(stats) || !this.isAsBefore(run, step, stats) || RestorePaths.isFolder(stats))
       return this.isAsBefore(run, step, stats);
     const entry = run.index.get(step.path);
     return !Object.isUndefined(entry) && await Failures.recoverAsync(
-      RestorePaths.retryAsync(step.path, () => RestorePaths.holdsAsync(run.locationOf(step.readAside()), entry.objectId, entry.kind === EntryKind.Link)),
+      RestorePaths.retryAsync(step.path, () => RestorePaths.holdsAsync(run.locationOf(step.readAside()), stats, entry.objectId, entry.kind === EntryKind.Link)),
       t => t instanceof RestoreStepException, false);
   }
 

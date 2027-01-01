@@ -97,14 +97,14 @@ export class RestorePaths {
     });
   }
 
-  // Whether a location holds exactly the file or link of an object id, and nothing changed it while it was read. Windows gives a
-  // link's target with its own separator.
-  public static async holdsAsync(location: string, objectId: string | null, isLink: boolean): Promise<boolean> {
-    const before = await RestorePaths.lstatAsync(location);
-    if (Object.isNull(before) || !(isLink ? before.isSymbolicLink() : before.isFile()))
+  // Whether the item a look found at a location is exactly the file or link of an object id, and still is that item after it was read. A read
+  // that is tried again compares with the same look, so another item that took its place between two tries doesn't pass, whatever it holds.
+  // Windows gives a link's target with its own separator.
+  public static async holdsAsync(location: string, found: BigIntStats, objectId: string | null, isLink: boolean): Promise<boolean> {
+    if (!(isLink ? found.isSymbolicLink() : found.isFile()) || !RestorePaths.isUnchanged(found, await RestorePaths.lstatAsync(location)))
       return false;
     const ids = isLink ? await RestorePaths.linkIdsOfAsync(location) : [await FolderFileReader.objectIdOfAsync(location, false)];
-    return ids.some(t => t === objectId) && RestorePaths.isUnchanged(before, await RestorePaths.lstatAsync(location));
+    return ids.some(t => t === objectId) && RestorePaths.isUnchanged(found, await RestorePaths.lstatAsync(location));
   }
 
   // Whether a file is a copy of another that a stop may have cut off: it holds nothing, or nothing but the other's start, or all of it.

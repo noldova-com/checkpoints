@@ -90,7 +90,8 @@ export class RestoreRollback {
       return;
     for (const step of gone) {
       const blob = this.beforeOf(run, step, loaded);
-      if (Object.isNull(blob) || await RestorePaths.holdsAsync(run.locationOf(step.path), blob.objectId, blob.kind === PathKind.Link))
+      const there = await RestorePaths.lstatAsync(run.locationOf(step.path));
+      if (Object.isNull(blob) || (!Object.isNull(there) && await RestorePaths.holdsAsync(run.locationOf(step.path), there, blob.objectId, blob.kind === PathKind.Link)))
         continue;
       if (!Object.isNull(await this.unlessLostAsync(run, this.stageAsync(run, [blob]))))
         await RestoreLeftovers.keepAnyAsync(run, step.path, blob.location);
@@ -152,11 +153,10 @@ export class RestoreRollback {
       });
     }
     else if (record.type === JournalRecordType.Renamed) {
-      const target = run.locationOf(record.readPath());
-      if (!made.has(record.readPath()) && RestorePaths.isFolder(await RestorePaths.lstatAsync(target)) && await RestorePaths.hasExactNameAsync(target))
+      if (await RestoreRollback.isRenamedAsync(run, record, made))
         await RestorePaths.retryAsync(record.readPath(), async () => {
           await run.guard.checkFolderAsync(record.readPath());
-          await DiskFiles.promises.rename(target, run.locationOf(record.readFrom()));
+          await DiskFiles.promises.rename(run.locationOf(record.readPath()), run.locationOf(record.readFrom()));
         });
     }
     else if (record.type === JournalRecordType.Created) {
@@ -170,11 +170,19 @@ export class RestoreRollback {
       }
     }
     else if (record.type === JournalRecordType.Removing) {
-      if (Object.isNull(await RestorePaths.lstatAsync(run.locationOf(record.readPath()))))
+      const renamed = records.find(t => t.type === JournalRecordType.Renamed && t.readFrom() === record.readPath());
+      const comesBack = !Object.isUndefined(renamed) && await RestoreRollback.isRenamedAsync(run, renamed, made);
+      if (!comesBack && Object.isNull(await RestorePaths.lstatAsync(run.locationOf(record.readPath()))))
         await RestoreRollback.makeFolderAsync(run, record.readPath());
     }
     else if (record.type === JournalRecordType.Aside)
       await this.moveBackAsync(run, run.script.stepAt(record.readStep()), records, missing);
+  }
+
+  // Whether the folder a restore renamed is still there under its new name, so the rollback gives it its old one back.
+  private static async isRenamedAsync(run: RestoreRun, record: JournalRecord, made: ReadonlyMap<string, string | null>): Promise<boolean> {
+    const target = run.locationOf(record.readPath());
+    return !made.has(record.readPath()) && RestorePaths.isFolder(await RestorePaths.lstatAsync(target)) && await RestorePaths.hasExactNameAsync(target);
   }
 
   private static asideOf(run: RestoreRun, record: JournalRecord): string | null {
@@ -186,7 +194,7 @@ export class RestoreRollback {
   // else is another program's change, which no checkpoint holds.
   private static async isAsPlacedAsync(run: RestoreRun, step: ScriptStep, records: readonly JournalRecord[], there: BigIntStats): Promise<boolean> {
     const location = run.locationOf(step.path);
-    return await RestorePaths.holdsAsync(location, step.objectId, step.kind === PathKind.Link) ||
+    return await RestorePaths.holdsAsync(location, there, step.objectId, step.kind === PathKind.Link) ||
       (step.kind !== PathKind.Link && RestoreRun.copiesOf(records, step.index, [JournalRecordType.Placed]).get(RestorePaths.fileIdOf(there)) === false && await RestorePaths.isCutOffCopyAsync(location, there, run.locationOf(step.readStage())));
   }
 
