@@ -5,7 +5,7 @@
 [![License: MIT](https://badgen.net/static/license/MIT/blue)](LICENSE)
 
 The checkpoints module for Noldova's desktop apps.
-A checkpoint keeps a working folder's files at one moment, so an app can show what changed since and put them back when the person asks.
+A checkpoint keeps copies of a working folder's files, so an app can show what changed since and put them back when the person asks.
 
 It keeps its own copies with its own Git, in the app's data folder: it never runs the installed Git and never reads or changes the person's repository, branches or settings.
 Apps built on [Noldova Desktop](https://github.com/noldova-com/desktop) add the module; it names no app and works the same in each.

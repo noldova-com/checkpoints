@@ -1431,7 +1431,7 @@ export declare class CaptureRequest {
    * folder: the checkpoint keeps the earlier checkpoint's copy,
    * or leaves the file out when that has none. So a capture taken beside the turn, which finishes after the turn changed files, keeps
    * the folder as the turn began, but for a file changed both since the earlier checkpoint and as the turn began, which it keeps as the
-   * earlier checkpoint had it.
+   * earlier checkpoint had it. A file over 10 MiB when it's read is left out, also when the earlier checkpoint has a smaller copy.
    */
   public readonly asOf: Date | null;
 
@@ -1446,12 +1446,12 @@ export declare class CaptureRequest {
   public readonly label: string | null;
 
   /**
-   * The paths the capture is limited to, relative to the folder with "/" between names, or `null` for the whole folder. Each must equal
-   * the module's own path for it exactly, letter case and Unicode normalisation included; one holding "\" is refused on every system. The
+   * The paths the capture is limited to, relative to the folder with "/" between names, or `null` for the whole folder. Each must equal the
+   * module's own path for it exactly, letter case and Unicode normalisation included; one holding "\" is refused on every system. The
    * checkpoint holds each path, and everything at or under one that is a folder, as the capture reads it, an absent path as absent, and
-   * every other path as the newest checkpoint held it; the content limit and the free space count only what the capture reads. A preview
-   * or restore of the checkpoint changes only those paths. The wire form holds the paths, as `null` for the whole folder, and a wire form
-   * without them reads as `null`.
+   * every other path as the newest checkpoint held it, but for a file that became a folder above one of them, which it drops; the content
+   * limit and the free space count only what the capture reads. A preview or restore of the checkpoint changes only those paths. The wire
+   * form holds the paths, as `null` for the whole folder, and a wire form without them reads as `null`.
    */
   public readonly paths: readonly string[] | null;
 
@@ -4530,17 +4530,17 @@ export declare abstract class CheckpointsService {
 
   /**
    * Takes a checkpoint of a folder: every file, link and folder in it but each `.git`, or, while the setting
-   * `checkpoints.followIgnoreFiles` is on, only those its `.gitignore` files don't ignore, matched as Git matches them. The
-   * checkpoint's `mode` says which. It needs, on the store's volume, 2 GiB free beyond the size of the new and changed files it
-   * adds, before it streams and while it does; one without the space takes no checkpoint, posts the folder's
-   * `checkpoints.lowDiskSpace` notification and raises `checkpoints.capturePaused`, and the folder's next capture that is taken
-   * dismisses the notification and raises `checkpoints.captureResumed`. It leaves out each file over 10 MiB, listing it as
-   * `TooLarge`, and takes no checkpoint when the new and changed files come to over 1 GiB. With the request's `asOf`, it keeps each
-   * file changed at or after that time, less two seconds, as the folder's last checkpoint had it, and leaves out one that checkpoint
-   * didn't hold, so an app can take a turn's checkpoint after the turn has started, without holding the turn. With the request's
-   * `paths`, it reads only those paths and keeps every other path as the folder's last checkpoint had it, and the size of the new and
-   * changed files, for the limit and the free space, counts only what it reads, so a capture of a few files succeeds in a folder too
-   * large to capture whole.
+   * `checkpoints.followIgnoreFiles` is on, only those its `.gitignore` files don't ignore, matched as Git matches them. The checkpoint's
+   * `mode` says which. It needs, on the store's volume, 2 GiB free beyond the size of the new and changed files it adds, before it streams
+   * and while it does; one without the space takes no checkpoint, posts the folder's `checkpoints.lowDiskSpace` notification and raises
+   * `checkpoints.capturePaused`, and the folder's next capture that is taken dismisses the notification and raises
+   * `checkpoints.captureResumed`. It leaves out each file over 10 MiB, listing it as `TooLarge`, and takes no checkpoint when the new and
+   * changed files come to over 1 GiB. With the request's `asOf`, it keeps each file changed at or after that time, less two seconds, as the
+   * folder's last checkpoint had it, and leaves out one that checkpoint didn't hold, or one over 10 MiB now, so an app can take a turn's
+   * checkpoint after the turn has started, without holding the turn. With the request's `paths`, it reads only those paths and keeps every
+   * other path as the folder's last checkpoint had it, but for a file that became a folder above one of them, which it drops, and the size
+   * of the new and changed files, for the limit and the free space, counts only what it reads, so a capture of a few files succeeds in a
+   * folder too large to capture whole.
    *
    * @param request The folder, the label to attach, the time the turn started, if any, and the paths to read, if limited.
    * @param signal Stops the call; none by default.
@@ -4779,13 +4779,14 @@ export declare abstract class CheckpointsService {
   public abstract releaseFolderAsync(request: ReleaseFolderRequest, signal?: AbortSignal): Promise<void>;
 
   /**
-   * Restores one of a folder's checkpoints by the plan its preview gave, whole or not at all. It plans again and refuses a plan the
-   * folder has moved on from, then takes a checkpoint of the folder labelled `Before restore`, limited to the paths the restore may
-   * change when it is limited, which undoes the restore. A checkpoint captured with paths restores only those. It stages
-   * new content in a folder of its own at the folder's root, moves each file it replaces or deletes aside and compares it with that
-   * checkpoint, so a file another program wrote is never lost; it never writes through a link, never changes a `.git`, and never
-   * moves, renames or removes a folder that holds one. A restore that fails rolls back; one interrupted is finished or undone when the folder is next
-   * opened. It raises `checkpoints.restored` when it finishes, and `checkpoints.restoreHeldUp` when its rollback can't.
+   * Restores one of a folder's checkpoints by the plan its preview gave. It plans again and refuses a plan the folder has moved on from,
+   * then takes a checkpoint of the folder labelled `Before restore`, limited to the paths the restore may change when it is limited, which
+   * undoes the restore. A checkpoint captured with paths restores only those. It stages new content in a folder of its own at the folder's
+   * root, moves each file it replaces or deletes aside and compares it with that checkpoint, so a file another program wrote is never lost;
+   * it never writes through a link, never changes a `.git`, and never moves, renames or removes a folder that holds one. A restore that
+   * fails rolls back; one interrupted is finished or undone when the folder is next opened. While the rollback can't finish either, such as
+   * when another program holds a file, part of the folder may stay changed: the outcome is `HeldUp`, and the next call on the folder goes
+   * on. It raises `checkpoints.restored` when it finishes, and `checkpoints.restoreHeldUp` when its rollback can't.
    * A file it can't put in its place, since another program changed what is there, goes into a new folder at the folder's root,
    * which the result names, and `checkpoints.filesNotPutBack` too, also when the restore is finished or undone later.
    *

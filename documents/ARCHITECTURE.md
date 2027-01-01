@@ -22,12 +22,13 @@ A whole `npm test` run fails when a cited name matches no test it ran, or a "Tes
 
 ## Noldova's decisions
 
-- A checkpoint follows the folder's `.gitignore` files by default, by the maintainer's decision of 2026-12-04, so the build output and installed packages of the clones a folder holds never count; a setting makes it keep every file instead, and either way there is no cap on the number of files, and each file is streamed, never held in memory.
+- A checkpoint follows the folder's `.gitignore` files by default, by the maintainer's decision of 2026-12-04, so build output and installed packages are left out where those files name them; a setting turns that off, and either way there is no cap on the number of files, and each file is streamed, never held in memory.
   It leaves out a file over 10 MiB, listing it as too large, and takes no checkpoint when the new and changed files it keeps come to over 1 GiB, so a build's output or a download never makes a checkpoint hold up a turn; both limits are fixed.
 - Every `.git` in the folder, its own and each nested repository's or submodule's, is never kept, read or restored, in either mode, so a restore never touches the person's branches, commits or stashes.
 - The store lives outside the folder, in the app's data directory under `~/.noldova/<app>/`, and the person never sees it.
 - Every checkpoint is kept until the person deletes it; when disk space is low, no new checkpoint is taken, and a visible note says why.
-- A restore runs only on the person's request, through a preview, and finishes whole or not at all.
+- A restore runs only on the person's request, through a preview.
+  It finishes or is undone; while neither can finish, such as when another program holds a file, it answers `HeldUp`, part of the folder may stay changed, and the next call on the folder goes on ([An interrupted restore](#an-interrupted-restore)).
 - The app ships a Git build for each target, with its licences and signed with the app, as it ships Electron and its other programs: Git for Windows' MinGit, and a ready-made macOS and Linux build.
   It runs with the system's and the person's configuration, hooks and settings switched off.
   The module never runs an installed Git, in a packaged app, in development or in tests.
@@ -69,7 +70,7 @@ The runtime part publishes one service, and the same calls as `checkpoints.*` me
   Compare, preview and restore answer `HomeFolder` for it the same way, before any recovery or walk, so a store that an earlier version filled with a checkpoint of the home folder walks and watches nothing either; a restore then takes no `Before restore` checkpoint.
   Since they answer before recovery, an interrupted restore of the home folder that an earlier version left in its store is never finished or discarded by capture, compare, preview or restore; `list`, `read` and `deleteFolder` still recover it from its journal, which reaches only the paths that restore changed and walks nothing.
   The app may also give the time a turn started, `asOf`, and take the checkpoint after the turn starts, which keeps the folder as it was at that time ([The turn's start](#the-turns-start)).
-  It may limit the capture to given paths, `paths`, such as the files a discard changes, which keeps every other path as the last checkpoint had it ([Given paths](#given-paths)).
+  It may limit the capture to given paths, `paths`, such as the files a discard changes, which keeps every other path as the last checkpoint had it, but for a file that became a folder above one of them ([Given paths](#given-paths)).
 - `list` returns a folder's checkpoints, newest first.
 - `compare` gives the changes between two checkpoints, or between one and the folder now, and `read` gives one file's content at a checkpoint, or its line diff against another checkpoint or the folder now, up to a size the caller sets.
   `compare` answers `Compared` with its changes, or `CheckpointMissing`, `FolderMissing` or `HomeFolder`, and says whether it walked the folder or took its changes from a watch ([Comparing with the folder through a watch](#comparing-with-the-folder-through-a-watch)); `read` answers `Read` with the bytes, the whole size and whether the bytes are cut, or `CheckpointMissing`, `FolderMissing`, `PathMissing`, `Unknown` or `Binary` ([Changes](#changes)).
@@ -384,6 +385,7 @@ A capture that would add over 1 GiB is refused within seconds, however many file
 - An app that takes a checkpoint for each turn of an agent gives the time the turn started, `asOf`, and takes the checkpoint once the turn is under way or done, in the background, so the turn never waits for it.
   The checkpoint then keeps each file the turn changed as the last checkpoint had it, as far as the files' times tell, not as it was when the turn started: a restore of it undoes the turn and, with it, any change the person made to those files after the last checkpoint and before the turn.
 - A file whose modification or change time is at or after `asOf`, less two seconds, is the turn's: the checkpoint keeps it as the checkpoint before had it, and leaves it out when that one didn't hold it.
+  One over 10 MiB now is left out as too large all the same, also when the checkpoint before holds a smaller copy.
   The two seconds cover a file system that keeps times to two seconds, such as FAT, as the index's do ([The module's index](#the-modules-index)).
 - A file the turn deletes, rewrites or keeps changing while the capture reads it, and a link it retargets then, is kept the same way: a read that finds the file changed reads it again, and keeps the earlier copy when its time is now at or after the cutoff.
 - A file gone before the walk from a folder whose time is at or after the cutoff, or from under a folder gone with it, is kept as the checkpoint before had it; one gone from an older folder is left out, since it went before the turn.
@@ -401,8 +403,8 @@ A capture that would add over 1 GiB is refused within seconds, however many file
 - An app that changes a few files itself, such as a discard in a source control app, gives those paths, `paths`, relative to the folder with `/` between names, and the capture reads only them, so it neither waits for nor is refused by the rest of a large folder.
   A path may name a folder, and the capture then reads everything under it; a path that is absent is kept as absent, so a restore of it deletes what is there then.
 - The checkpoint holds the given paths as the capture reads them, and every other path as the index holds it, which is the folder as the last capture read it; with no earlier capture, it holds only the given paths.
-  So a compare with the checkpoint before shows only the given paths changing.
-  A file, a link or a file left out as too large that something captured is now under became a folder, so the checkpoint and the index drop it: Git's tree can't hold both, and an index that did would make the next capture delete the folder it had just kept.
+  So a compare with the checkpoint before shows only the given paths changing, and a file that had to go for one of them:
+  a file, a link or a file left out as too large that something captured is now under became a folder, so the checkpoint and the index drop it: Git's tree can't hold both, and an index that did would make the next capture delete the folder it had just kept.
   Any other path the last capture couldn't read stays unread, since it may have been a folder whose other files are still unknown.
 - `TooLarge` and the free space count only the new and changed files inside the paths, so a capture of a few files succeeds in a folder too large to capture whole.
   A refused capture writes nothing, the index included, so a later capture that fits, such as one of given paths, is taken as usual.
@@ -630,7 +632,7 @@ The restore writes only where the plan says, never through a link and never into
 
 ### An interrupted restore
 
-The journal makes a restore finish whole or not at all.
+The journal lets a stopped restore be finished or undone later, as soon as nothing is in the way.
 
 - Every operation on a folder first reads any journal left behind.
 - A journal not yet marked as applying means the folder is unchanged: the module removes the restore's folder and the journal.
