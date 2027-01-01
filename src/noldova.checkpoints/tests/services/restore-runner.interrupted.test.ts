@@ -289,12 +289,14 @@ describe("RestoreRunner, interrupted", { concurrency: true }, () => {
       const copy = await lstat(folder.locationOf(copied), { bigint: true });
       assert.deepEqual([stopped.type, RestorePaths.fileIdOf(copy), copy.size], [type, stopped.fileId, 0n], type.value);
       const whole = restores ? new Map(prepared.saved) : now;
-      const left = Buffer.from(RestoreFolder.presentOf(whole.get(copied) ?? null), "base64").subarray(0, kept);
+      const content = Buffer.from(RestoreFolder.presentOf(whole.get(copied) ?? null), "base64");
+      const left = content.subarray(0, kept);
+      const isWhole = left.length === content.length;
       await writeFile(folder.locationOf(copied), left);
       await harness.listAsync();
 
-      const ended = Number.isFinite(kept) ? new Map(now) : whole;
-      if (Number.isFinite(kept)) {
+      const ended = isWhole ? whole : new Map(now);
+      if (!isWhole) {
         ended.set(copied, left.toString("base64")).set("Files not put back", null);
         for (let parent = path.posix.dirname(copied); parent !== "."; parent = path.posix.dirname(parent))
           ended.set(`Files not put back/${parent}`, null);
