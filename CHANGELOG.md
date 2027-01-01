@@ -4,6 +4,23 @@
 
 Each version's section is written by the pull request that changes the version, from the pull requests merged since the previous version; other pull requests don't edit this file.
 
+## 0.0.32
+
+- **A checkpoint is whole while another restore of the folder runs or stopped:** one folder can have two identities, and a checkpoint under one of them could miss the files that a restore under the other had just moved aside. A restore, and the end of one that stopped, now has the folder to itself, whatever name or identity leads to it: checkpoints and previews wait for it, and go on side by side otherwise. A restore that stopped is ended first (#360).
+- **A restore leaves nothing in a folder that took the restored one's place:** when that happened while the restore was being prepared, its temporary files could land there and stay. The restore now checks the folder before each file it prepares, and removes its own folder from the other one while that is empty; checkpoints and restores of the other folder then go on. When it can't be removed, because it holds files already, as in a copy, or another program holds it, nothing there is touched, and the restore answers `HeldUp` (#364, #373).
+- **A file saved during a restore is kept:** when another program held a file, the restore tried several times to remove it, but looked only once whether it was still its own file. A program that saved the file in between lost that work. The restore now looks again before each try, keeps a file that isn't its own and names it in the result. A file saved where nothing was before stays in place, and the result names it in the folder `.`, which means the restored folder itself (#359, #372).
+- **A restore writes a file whole or not at all:** on a disk that fills up, a restore could put a shortened file in place and say it worked. It now fails before it changes anything in the folder (#361).
+- **A whole checkpoint after a change of mode is whole:** after a checkpoint of single files in another mode, the next whole one walked only what had changed, so it could miss files or keep ones it should leave out. It now walks the whole folder (#363).
+- **Undoing a rename by letter case works on Linux too:** where the system tells letter case apart, undoing a restore that had renamed a folder such as `Docs` to `docs` kept the folder's files beside it. The folder now gets its old name back (#359).
+- **New answers, for the apps that use the module:**
+  - A checkpoint, a preview and a restore answer `HeldUp` also while a stopped restore of the same folder under another identity can't be ended, and when the module can't find out whether a restore holds the folder, as after a disk error.
+  - `finishRestore` answers `HeldUp` with no path, and `deleteFolder` answers `HeldUp`, when the folder of a stopped restore can't be looked up.
+  - A checkpoint, a preview and a restore answer `FolderMissing` when the folder is missing at their turn, also when it comes back before they end; the next call looks again. So a preview and a restore answer it too when the checkpoint is missing as well, where they answered `CheckpointMissing`. A stopped restore that had begun to change the folder and can't be ended comes first, with `HeldUp`.
+  - When another folder took the restored one's place while the restore was being prepared, and the restore's own folder there could be removed, the restore answers `MovedOn`, or `FolderMissing` when nothing is in its place.
+  - For a restore that stopped while it was being prepared, a checkpoint of the other folder then goes on, where it answered `HeldUp`, and `finishRestore` answers `RolledBack`, where it answered `OtherFolder` or `FolderMissing`.
+  - The files not put back can name the folder `.`, which means the restored folder itself. An older version can't read `.`: it refuses such an answer, and a saved note that holds one, which a later report writes anew. The files stay where they are.
+- **Newer packages:** the module needs Desktop 0.0.100 or newer.
+
 ## 0.0.31
 
 - **Folders with built Electron apps get checkpoints again:** an app built with Electron keeps its code in an `.asar` file, which Electron itself shows as a folder. A checkpoint of a folder that held one failed each time, so the folder got none. Such a file is now kept and restored byte for byte, like any other (#348).
