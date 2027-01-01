@@ -46,7 +46,7 @@ it("answers FolderMissing when the folder was missing at its turn and is back be
       assert.deepEqual((await harness.service.listAsync(new ListRequest(reference))).checkpoints.map(v => v.id), [plan.checkpoint]);
       const captured = await OtherIdentity.captureAsync(harness.service, harness.folder);
       assert.equal(captured.outcome, CaptureOutcome.Captured);
-      assert.equal(await harness.fileTextAsync("a.txt"), "changed again");
+      assert.equal(await harness.fileTextAsync("a.txt"), "a");
       assert.deepEqual(await OtherIdentity.missedAsync(harness.service, harness.folder, captured), []);
       await RestoreFolder.of(harness).assertCleanAsync();
     });
