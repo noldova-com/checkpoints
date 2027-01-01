@@ -11,6 +11,7 @@ It keeps its own copies with its own Git, in the app's data folder: it never run
 Apps built on [Noldova Desktop](https://github.com/noldova-com/desktop) add the module; it names no app and works the same in each.
 
 It runs on Windows, macOS and Linux, on x64 and ARM64.
+On Linux it needs glibc 2.34 or newer, as Debian 12 and Ubuntu 22.04 have; on an older system its Git doesn't start, so no checkpoint can be taken.
 Every package is below 1.0 for now, and its API may change from one version to the next.
 To report a bug or ask for a change, open an issue in this repository, as the organization's [contributing guide](https://github.com/noldova-com/.github/blob/main/CONTRIBUTING.md) says.
 Report a security problem privately, as its [security policy](https://github.com/noldova-com/.github/blob/main/SECURITY.md) says.

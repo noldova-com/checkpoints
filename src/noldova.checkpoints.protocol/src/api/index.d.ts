@@ -1086,6 +1086,13 @@ export declare class CaptureOutcome {
   public static readonly FolderMissing: CaptureOutcome;
 
   /**
+   * The capture failed, and the module's Git didn't start when the module tried it again right after, so no checkpoint was taken; the log
+   * says why. It may not run on this system, such as a Linux older than it needs, or its program may be damaged, missing or blocked. The
+   * next capture tries it again.
+   */
+  public static readonly GitUnavailable: CaptureOutcome;
+
+  /**
    * A restore of the folder is running, or was interrupted and couldn't be rolled back, or the module couldn't find out whether one
    * holds the folder, for example after a disk error, so no checkpoint was taken.
    */
@@ -4545,9 +4552,10 @@ export declare abstract class CheckpointsService {
    * @param request The folder, the label to attach, the time the turn started, if any, and the paths to read, if limited.
    * @param signal Stops the call; none by default.
    * @returns The checkpoint taken; or the outcome `LowDiskSpace`, with the space free and the space needed in bytes, `TooLarge`,
-   *   with the size of the new and changed files and its limit, `FolderMissing` when the folder's path is missing, or
-   *   `HeldUp` while an interrupted restore of the folder can't finish, or the module can't find out whether one holds the folder.
-   * @throws {GitException} When a Git command fails; no checkpoint is left.
+   *   with the size of the new and changed files and its limit, `FolderMissing` when the folder's path is missing, `GitUnavailable`
+   *   when the capture failed and the module's Git doesn't start, or `HeldUp` while an interrupted restore of the folder can't finish, or
+   *   the module can't find out whether one holds the folder.
+   * @throws {GitException} When a Git command fails though Git starts; no checkpoint is left.
    * @throws {StoreException} When the folder's store holds a file the module can't read.
    * @throws {Error} When the system refuses the module a step of its own, such as reading the folder itself (EACCES), writing its
    *   store (ENOSPC) or finishing an interrupted restore of the folder; a path the capture can't read is listed in the checkpoint instead.
