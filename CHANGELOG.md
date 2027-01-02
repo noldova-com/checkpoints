@@ -4,6 +4,13 @@
 
 Each version's section is written by the pull request that changes the version, from the pull requests merged since the previous version; other pull requests don't edit this file.
 
+## 0.0.34
+
+- **A capture says when its Git doesn't start:** it answers the new outcome `GitUnavailable`, and the log holds the reason. Before, such a capture threw. An app that uses the module may not know the outcome yet. The next capture tries Git again (#380).
+- **The oldest Linux that works is named:** the README says that the module's Git needs glibc 2.34 or newer, which Debian 12 and Ubuntu 22.04 have (#377).
+- **The documents promise what the code does:** a restore that can neither finish nor be undone yet answers `HeldUp`, and the next call goes on with it; a checkpoint holds copies of the files, not the folder at one moment. The README, the architecture document and the API's comments now also say exactly what `asOf` and `paths` leave out, and that build output and installed packages are left out only where the folder's `.gitignore` files name them (#380).
+- **Newer packages:** the module needs Desktop 0.0.102 or newer.
+
 ## 0.0.33
 
 On a volume without hard links a restore puts files in place by copying them. Undoing such a restore is safer now (#362):
