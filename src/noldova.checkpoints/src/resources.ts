@@ -669,6 +669,10 @@ export class Resources {
     return `Git's ${command} was stopped at its limit of ${milliseconds} ms, with no answer within it.`;
   }
 
+  public static formatGitUnavailable(identity: string, kind: string, reason: string): string {
+    return `No checkpoint of the folder ${identity} was taken (${kind}), because Git didn't start: ${reason}`;
+  }
+
   public static formatHexEscape(byte: number): string {
     return `\\x${byte.toString(16).padStart(2, "0")}`;
   }

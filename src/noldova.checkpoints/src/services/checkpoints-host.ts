@@ -193,7 +193,8 @@ export class CheckpointsHost extends CheckpointsService {
           if (hold === FolderHold.Missing)
             return new CaptureResult(CaptureOutcome.FolderMissing, null, null, null);
           const result = await this.capture.captureAsync(store, request.folder.path, request.label,
-            this.settings.read(Resources.followIgnoreFilesSetting) === true ? CaptureMode.IgnoreFiles : CaptureMode.EveryFile, request.asOf, stopped, request.paths, times);
+            this.settings.read(Resources.followIgnoreFilesSetting) === true ? CaptureMode.IgnoreFiles : CaptureMode.EveryFile, request.asOf, stopped, request.paths, times)
+            .catch((error: unknown) => this.answerFailedAsync(error, request.folder.identity, stopped));
           this.pause.report(request.folder.identity, result);
           return result;
         }
@@ -364,6 +365,19 @@ export class CheckpointsHost extends CheckpointsService {
           return answer.value;
       }
     }, signal);
+  }
+
+  // A capture that failed asks Git for its version once more: an app can tell the person that Git doesn't start, and any other failure
+  // stays the error it was.
+  private async answerFailedAsync(error: unknown, identity: string, signal: AbortSignal): Promise<CaptureResult> {
+    if (signal.aborted)
+      throw error;
+    const reason = await this.git.startOnceAsync(this.moduleFolder, signal).then(() => null, (t: unknown) => Failures.messageOf(t));
+    signal.throwIfAborted();
+    if (Object.isNull(reason))
+      throw error;
+    this.log.write(Resources.formatGitUnavailable(identity, Failures.kindOf(error), reason));
+    return new CaptureResult(CaptureOutcome.GitUnavailable, null, null, null);
   }
 
   // Whether a restore that stopped, or may have, holds a folder up, of another identity or its own, which it first tries to end. What reads the
