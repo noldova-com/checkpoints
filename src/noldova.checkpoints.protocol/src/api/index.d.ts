@@ -1456,9 +1456,9 @@ export declare class CaptureRequest {
    * The paths the capture is limited to, relative to the folder with "/" between names, or `null` for the whole folder. Each must equal the
    * module's own path for it exactly, letter case and Unicode normalisation included; one holding "\" is refused on every system. The
    * checkpoint holds each path, and everything at or under one that is a folder, as the capture reads it, an absent path as absent, and
-   * every other path as the newest checkpoint held it, but for a file that became a folder above one of them, which it drops; the content
-   * limit and the free space count only what the capture reads. A preview or restore of the checkpoint changes only those paths. The wire
-   * form holds the paths, as `null` for the whole folder, and a wire form without them reads as `null`.
+   * every other path as the newest checkpoint held it, but for a file or link that became a folder in which the capture kept something,
+   * which it drops; the content limit and the free space count only what the capture reads. A preview or restore of the checkpoint changes
+   * only those paths. The wire form holds the paths, as `null` for the whole folder, and a wire form without them reads as `null`.
    */
   public readonly paths: readonly string[] | null;
 
@@ -4545,9 +4545,9 @@ export declare abstract class CheckpointsService {
    * changed files come to over 1 GiB. With the request's `asOf`, it keeps each file changed at or after that time, less two seconds, as the
    * folder's last checkpoint had it, and leaves out one that checkpoint didn't hold, or one over 10 MiB now, so an app can take a turn's
    * checkpoint after the turn has started, without holding the turn. With the request's `paths`, it reads only those paths and keeps every
-   * other path as the folder's last checkpoint had it, but for a file that became a folder above one of them, which it drops, and the size
-   * of the new and changed files, for the limit and the free space, counts only what it reads, so a capture of a few files succeeds in a
-   * folder too large to capture whole.
+   * other path as the folder's last checkpoint had it, but for a file or link that became a folder in which the capture kept something,
+   * which it drops, and the size of the new and changed files, for the limit and the free space, counts only what it reads, so a capture
+   * of a few files succeeds in a folder too large to capture whole.
    *
    * @param request The folder, the label to attach, the time the turn started, if any, and the paths to read, if limited.
    * @param signal Stops the call; none by default.

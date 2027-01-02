@@ -376,7 +376,7 @@ export class CheckpointsHost extends CheckpointsService {
     signal.throwIfAborted();
     if (Object.isNull(reason))
       throw error;
-    this.log.write(Resources.formatGitUnavailable(identity, reason));
+    this.log.write(Resources.formatGitUnavailable(identity, Failures.kindOf(error), reason));
     return new CaptureResult(CaptureOutcome.GitUnavailable, null, null, null);
   }
 

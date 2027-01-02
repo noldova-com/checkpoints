@@ -41,9 +41,24 @@ describe("CheckpointsHost whose Git doesn't start", { concurrency: true }, () =>
       const taken = await harness.captureAsync("Second");
 
       assert.deepEqual([refused.outcome, refused.checkpoint], [CaptureOutcome.GitUnavailable, null]);
-      assert.ok(messages.includes(`No checkpoint of the folder project-1 was taken, because Git didn't start: ${reason}`), messages.join("\n"));
+      assert.ok(messages.some(u => u.startsWith("No checkpoint of the folder project-1 was taken (") && u.endsWith(`), because Git didn't start: ${reason}`)),
+        messages.join("\n"));
       assert.deepEqual([taken.outcome, (await harness.listAsync()).map(u => u.label)], [CaptureOutcome.Captured, ["Second"]]);
     });
+
+  it("logs the failure the capture ended with beside the reason Git doesn't start", async t => {
+    const harness = await CheckpointsHarness.startAsync(t);
+    await harness.writeAsync("a.txt", "alpha");
+    const failure = Object.assign(new TypeError("The command failed."), { code: "ERR_INVALID_ARG_TYPE" });
+    harness.context.answer("startProcessAsync", (request: ProcessRequest): Promise<OwnedProcess> =>
+      Promise.reject(isVersion(request) ? new Error("spawn EACCES") : failure));
+
+    const refused = await harness.captureAsync(null);
+
+    assert.equal(refused.outcome, CaptureOutcome.GitUnavailable);
+    assert.deepEqual(CheckpointsContext.messagesOf(harness.context.log).filter(u => u.startsWith("No checkpoint of")),
+      ["No checkpoint of the folder project-1 was taken (TypeError ERR_INVALID_ARG_TYPE), because Git didn't start: spawn EACCES"]);
+  });
 
   it("throws a capture's failure as it is while Git starts", async t => {
     const harness = await CheckpointsHarness.startAsync(t);
